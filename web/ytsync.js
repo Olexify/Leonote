@@ -65,7 +65,7 @@ export function syncSaid(name, s, loud = false) {
   if (s.added) parts.push(`${s.added} new from YouTube`);
   if (s.dropped) parts.push(`${s.dropped} taken out, as on YouTube`);
   // said plainly and without guessing why (deleted, made private, taken out of the list): gone from the online list, still here
-  if (loud && s.kept) parts.push(`${s.kept} ${s.kept === 1 ? "video was" : "videos were"} removed from the online playlist - still here`);
+  if (loud && s.kept) parts.push((s.kept === 1 ? `${s.kept} video was removed from the online playlist - still here` : `${s.kept} videos were removed from the online playlist - still here`));
   if (loud && s.skipped) parts.push("none taken out: YouTube listed it much shorter than before, which looks like a failed read");
   return parts.length ? `“${name}”: ${parts.join(" · ")}` : `“${name}” is up to date`;
 }

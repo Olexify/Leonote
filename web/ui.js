@@ -11,7 +11,8 @@ const backFromToast = () => { const t = toastReturn; toastReturn = null; if (t &
 
 export function toast(text, { action, actions, ms, kind } = {}) {
   ms ??= kind === "error" ? 10000 : 4200; // why something failed takes longer to read
-  if (kind === "error") text = plainError(text); // "(os error 32)" said as a person would
+  // "(os error 32)" said as a person would - also where a caller shows a failure without marking it an error
+  if (kind === "error" || (typeof text === "string" && text.includes("(os error "))) text = plainError(text);
   const root = document.getElementById("toasts");
   let timer = null;
   const close = () => {
@@ -30,6 +31,10 @@ export function toast(text, { action, actions, ms, kind } = {}) {
     h("span", { class: "toast-text", text }),
     ...(actions || [action]).filter(Boolean).map((a) => h("button", { class: "toast-btn", text: a.label, onmousedown: (e) => e.preventDefault(), onclick: () => { const kb = el.contains(document.activeElement); close(); a.run(); if (kb) backFromToast(); else toastReturn = null; } }))
   );
+  // an error from the system often starts in lower case ("a commit needs a message"): it begins with a capital,
+  // after translation, unless its first word is a file name (notes.md, C:\x)
+  const tt = kind === "error" && el.querySelector(".toast-text");
+  if (tt && /^\p{Ll}/u.test(tt.textContent) && !/^[^\s]*[./\\:]/.test(tt.textContent)) tt.textContent = tt.textContent[0].toUpperCase() + tt.textContent.slice(1);
   root.append(el);
   // four at most: the oldest goes, but never the one being used from the keyboard (F6)
   while (root.children.length > 4) { const old = [...root.children].find((c) => !c.contains(document.activeElement)); if (!old) break; old.remove(); }
@@ -119,6 +124,8 @@ export function menu(x, y, items, { anchor } = {}) {
       if (it === "sep") { into.append(h("div", { class: "menu-sep" })); continue; }
       // a row of the caller's own making (a strip of buttons, say): it stays open under the clicks
       if (it.el) { into.append(it.el); continue; }
+      // two or three short items side by side in one row
+      if (it.row) { const r = h("div", { class: "menu-split" }); into.append(r); fill(r, it.row, depth); continue; }
       if (it.header) { into.append(h("div", { class: "menu-header" + (it.plain ? " is-plain" : ""), text: it.header })); continue; }
       const b = h(
         "button",
@@ -630,3 +637,38 @@ if (typeof document !== "undefined" && document.addEventListener) document.addEv
   if (!document.getElementById("toasts").contains(document.activeElement)) toastReturn = document.activeElement;
   b.focus();
 }, true); // first, before anything that keeps the key to itself
+
+/* ── hints: one quiet card instead of Windows' boxy tooltip ─────────────────
+   Every `title` in the app shows here. The attribute is lifted off only while
+   the pointer is on the element (so the native tooltip never comes up) and put
+   back when it leaves, so selectors and code that read `title` keep working. */
+(() => {
+  if (typeof document === "undefined" || typeof window === "undefined" || !document.addEventListener) return;
+  let el = null, card = null, timer = 0;
+  const put = () => { if (el && el.dataset.ttl != null && !el.hasAttribute("title")) el.setAttribute("title", el.dataset.ttl); if (el) delete el.dataset.ttl; };
+  const hide = () => { clearTimeout(timer); card?.remove(); card = null; put(); el = null; };
+  function show() {
+    if (!el || !el.isConnected || !el.dataset.ttl) return;
+    card = h("div", { class: "hint-tip", role: "tooltip", text: el.dataset.ttl });
+    document.body.append(card);
+    const r = el.getBoundingClientRect(), c = card.getBoundingClientRect(), pad = 6;
+    let top = r.bottom + 6;
+    if (top + c.height > innerHeight - pad) top = Math.max(pad, r.top - c.height - 6);
+    const left = Math.min(Math.max(pad, r.left + r.width / 2 - c.width / 2), innerWidth - c.width - pad);
+    card.style.left = left + "px"; card.style.top = top + "px";
+    requestAnimationFrame(() => card?.classList.add("is-in"));
+  }
+  document.addEventListener("pointerover", (e) => {
+    const t = e.target.closest?.("[title]");
+    if (!t || t === el) return;
+    hide();
+    if (t.dataset.tip) return; // the ribbon draws its own card
+    const text = t.getAttribute("title");
+    if (!text) return;
+    el = t; el.dataset.ttl = text; el.removeAttribute("title");
+    timer = setTimeout(show, 450);
+  }, true);
+  document.addEventListener("pointerout", (e) => { if (el && !el.contains(e.relatedTarget)) hide(); }, true);
+  for (const ev of ["pointerdown", "wheel", "keydown"]) document.addEventListener(ev, hide, { capture: true, passive: true });
+  window.addEventListener?.("blur", hide);
+})();

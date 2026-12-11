@@ -25,7 +25,6 @@ const MAX_TABS = 12;
 const MAX_LABELS = 450;
 const K_MIN = 0.02;
 const K_MAX = 8;
-const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? "" : "s"}`;
 const clampNum = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const noteOnly = (nodes) => (k) => nodes[k].kind === "note";
 const FRAME_NAMES = ["Blue", "Teal", "Rose", "Violet", "Green", "Orange", "Cyan", "Pink"];
@@ -217,7 +216,7 @@ export function mountGraph(app, el, opts = {}) {
     if (!lens.on) {
       if (!v) return;
       toggleLens(true);
-      app.toast("Reading lens on — hover a cluster, then Ctrl+Shift+P keeps its cards", { ms: 3000 });
+      app.toast("Reading lens on - hover a cluster, then Ctrl+Shift+P keeps its cards", { ms: 3000 });
       return;
     }
     lens.pinAll(v);
@@ -932,7 +931,7 @@ export function mountGraph(app, el, opts = {}) {
     list.forEach((i, t) => (byLab[lab[t]] || (byLab[lab[t]] = [])).push(i));
     for (const l of byLab) makeHome(l, null, "", false);
     homesChanged(0.3);
-    app.toast(`Gave ${plural(byLab.length, "cluster")} a home`);
+    app.toast(`Gave ${`${(byLab.length).toLocaleString()} cluster${byLab.length === 1 ? "" : "s"}`} a home`);
   }
 
   function flyToHome(k) {
@@ -968,8 +967,8 @@ export function mountGraph(app, el, opts = {}) {
     const ago = (t) => { const d = Math.round((Date.now() - t) / 864e5); return d < 1 ? "today" : d === 1 ? "yesterday" : d < 60 ? `${d} days ago` : new Date(t).toLocaleDateString(); };
     homeCard.replaceChildren(
       h("div", { class: "gx-hc-title" }, icon("home"), h("span", { text: homeName(k) })),
-      h("div", { class: "gx-hc-row", text: `${plural(ids.length, "note")}${last ? ` · changed ${ago(last)}` : ""}` }),
-      h("div", { class: "gx-hc-row", text: open ? plural(open, "open task") : "No open tasks" }),
+      h("div", { class: "gx-hc-row", text: `${`${(ids.length).toLocaleString()} note${ids.length === 1 ? "" : "s"}`}${last ? ` · changed ${ago(last)}` : ""}` }),
+      h("div", { class: "gx-hc-row", text: open ? `${(open).toLocaleString()} open task${open === 1 ? "" : "s"}` : "No open tasks" }),
       core ? h("button", { class: "gx-hc-core", title: "Open the note it centres on", onclick: () => app.openNote(core.id) }, icon("target"), h("span", { text: core.label })) : "",
       h("div", { class: "gx-btnrow" },
         h("button", { class: "gx-chip", onclick: () => { flyToHome(k); homeCard.hidden = true; } }, icon("expand"), "Fly there"),
@@ -1000,7 +999,7 @@ export function mountGraph(app, el, opts = {}) {
     kick();
     const notesIn = Array.from(hMembers[k]).filter((i) => G.nodes[i].kind === "note");
     app.menu(x, y, [
-      { header: `${homeName(k)} · ${plural(hMembers[k].length, "note")}`, plain: true },
+      { header: `${homeName(k)} · ${`${(hMembers[k].length).toLocaleString()} note${hMembers[k].length === 1 ? "" : "s"}`}`, plain: true },
       { label: "Rename home…", icon: "edit", run: () => renameHome(hm.id) },
       { label: "Show bridges from here", icon: "link", run: () => showBridges("home", hm.id) },
       { label: "Select its notes", icon: "check", run: () => selectHome(k) },
@@ -1109,7 +1108,7 @@ export function mountGraph(app, el, opts = {}) {
       h("div", { class: "gx-pathhead" },
         icon("link"),
         h("span", { class: "gx-pathtitle", text: `Bridges from ${b.label}` }),
-        h("span", { class: "gx-leg-n", text: plural(b.edges.length, "link") }),
+        h("span", { class: "gx-leg-n", text: `${(b.edges.length).toLocaleString()} link${b.edges.length === 1 ? "" : "s"}` }),
         h("button", { class: "gx-icon-btn", title: "Close (Esc)", onclick: clearBridges }, icon("x"))),
       list,
       h("div", { class: "gx-pathfoot" },
@@ -2989,20 +2988,20 @@ export function mountGraph(app, el, opts = {}) {
         tipH = tip.offsetHeight;
       };
       kids.push(h("div", { class: "gx-tip-meta" },
-        h("button", { class: "gx-tip-lk", title: "Show its links - add or remove one", onclick: () => show("out") }, icon("arrowUp"), plural(nd.out, "link")),
-        h("button", { class: "gx-tip-lk", title: "Show the notes that link here", onclick: () => show("in") }, icon("arrowDown"), plural(nd.inn, "backlink")),
+        h("button", { class: "gx-tip-lk", title: "Show its links - add or remove one", onclick: () => show("out") }, icon("arrowUp"), `${(nd.out).toLocaleString()} link${nd.out === 1 ? "" : "s"}`),
+        h("button", { class: "gx-tip-lk", title: "Show the notes that link here", onclick: () => show("in") }, icon("arrowDown"), `${(nd.inn).toLocaleString()} backlink${nd.inn === 1 ? "" : "s"}`),
         pins.has(nd.id) ? h("span", {}, icon("pin"), "Pinned") : null,
         h("span", { class: "fit-fill" }),
         h("button", { class: "gx-tip-lk", title: "All of the note's text in the card, or the start of it again", onclick: () => { tip.classList.toggle("is-full"); fillTip(i); tipW = tip.offsetWidth; tipH = tip.offsetHeight; placeTip(); } }, tip.classList.contains("is-full") ? "Less" : "All")),
         list);
     } else if (nd.kind === "file") {
       kids.push(h("div", { class: "gx-tip-body", text: `${nd.fileKind ? nd.fileKind[0].toUpperCase() + nd.fileKind.slice(1) : "File"} attachment` }));
-      kids.push(h("div", { class: "gx-tip-meta" }, h("span", {}, icon("link"), `Used in ${plural(nd.refs, "note")}`)));
+      kids.push(h("div", { class: "gx-tip-meta" }, h("span", {}, icon("link"), `Used in ${`${(nd.refs).toLocaleString()} note${nd.refs === 1 ? "" : "s"}`}`)));
     } else if (nd.kind === "tag") {
-      kids.push(h("div", { class: "gx-tip-meta" }, h("span", {}, icon("fileText"), plural(nd.refs, "note"))));
+      kids.push(h("div", { class: "gx-tip-meta" }, h("span", {}, icon("fileText"), `${(nd.refs).toLocaleString()} note${nd.refs === 1 ? "" : "s"}`)));
     } else {
       kids.push(h("div", { class: "gx-tip-body", text: "Not created yet. Right-click to create it." }));
-      kids.push(h("div", { class: "gx-tip-meta" }, h("span", {}, icon("link"), `Linked from ${plural(nd.refs, "note")}`)));
+      kids.push(h("div", { class: "gx-tip-meta" }, h("span", {}, icon("link"), `Linked from ${`${(nd.refs).toLocaleString()} note${nd.refs === 1 ? "" : "s"}`}`)));
     }
     tip.replaceChildren(...kids);
   }
@@ -3604,7 +3603,7 @@ export function mountGraph(app, el, opts = {}) {
     const boards = app.boards() || [];
     const name = (p) => p.slice(p.lastIndexOf("/") + 1).replace(/\.canvas$/i, "");
     app.menu(x, y, [
-      { header: `Add ${plural(list.length, "note")} to` },
+      { header: `Add ${`${(list.length).toLocaleString()} note${list.length === 1 ? "" : "s"}`} to` },
       ...boards.slice(0, 24).map((p) => ({ label: name(p), icon: "grid", run: () => app.addToBoard(p, boardNotes(list)) })),
       boards.length ? "sep" : null,
       { label: "New board", icon: "plus", run: () => openAsBoard(list) },
@@ -3701,7 +3700,7 @@ export function mountGraph(app, el, opts = {}) {
 
   function unpinAll() {
     const was = [...pins];
-    if (was.length) undoable(`${plural(was.length, "note")} unpinned`, () => { for (const id of was) pins.add(id); for (let i = 0; i < n; i++) refix(i); syncPins(); heat(0.2); renderPanel(); });
+    if (was.length) undoable(`${`${(was.length).toLocaleString()} note${was.length === 1 ? "" : "s"}`} unpinned`, () => { for (const id of was) pins.add(id); for (let i = 0; i < n; i++) refix(i); syncPins(); heat(0.2); renderPanel(); });
     pins.clear();
     for (let i = 0; i < n; i++) L.fixed[i] = S.scope === "around" && i === G.focus ? 1 : 0;
     syncPins();
@@ -3935,13 +3934,13 @@ export function mountGraph(app, el, opts = {}) {
     const notesIn = inside.filter((i) => G.nodes[i].kind === "note");
     const at = frames.indexOf(f);
     app.menu(x, y, [
-      { header: `${f.title || "Comment"} · ${plural(inside.length, "node")}`, plain: true },
+      { header: `${f.title || "Comment"} · ${`${(inside.length).toLocaleString()} node${inside.length === 1 ? "" : "s"}`}`, plain: true },
       { label: "Rename", icon: "edit", keys: "F2", run: () => editFrame(f, "title") },
       { label: f.note ? "Edit description" : "Add description", icon: "list", run: () => editFrame(f, "note") },
       { label: `Colour: ${FRAME_NAMES[f.c]}…`, swatch: frameColor(f.c), run: () => colourMenu(f, x, y) },
       "sep",
       { label: "Select nodes inside", icon: "check", run: () => selectIn(f) },
-      notesIn.length ? { label: `Open ${plural(notesIn.length, "note")} in tabs`, icon: "fileText", run: () => openInTabs(notesIn) } : null,
+      notesIn.length ? { label: `Open ${`${(notesIn.length).toLocaleString()} note${notesIn.length === 1 ? "" : "s"}`} in tabs`, icon: "fileText", run: () => openInTabs(notesIn) } : null,
       notesIn.length && app.openSplit ? { label: "Open side by side", icon: "panelRight", run: () => openSideBySide(notesIn) } : null,
       notesIn.length ? { label: "Make research board", icon: "sparkles", run: () => openAsBoard(notesIn, false, f.title) } : null,
       notesIn.length ? { label: "Add to board…", icon: "grid", run: () => boardMenu(x, y, notesIn) } : null,
@@ -4427,9 +4426,9 @@ export function mountGraph(app, el, opts = {}) {
       lens.on ? { label: "Reading lens…", icon: "search", keys: "M", run: () => lens.settings(x, y) } : null,
       !lens.on ? { label: "Hover cards…", icon: "settings", run: () => lens.settings(x, y, "tip") } : null,
       "sep",
-      selIdx.length && homesOn() ? { label: `Give ${plural(selIdx.length, "selected node")} a home`, icon: "home", run: () => homeWithUndo(selIdx.slice(), w) } : null,
+      selIdx.length && homesOn() ? { label: `Give ${`${(selIdx.length).toLocaleString()} selected node${selIdx.length === 1 ? "" : "s"}`} a home`, icon: "home", run: () => homeWithUndo(selIdx.slice(), w) } : null,
       outliers ? { label: `Give pinned clusters a home (${outliers})`, icon: "home", run: homesForPinned } : null,
-      selIdx.length ? { label: `Comment around ${plural(selIdx.length, "selected node")}`, icon: "square", keys: "C", run: () => commentAround() } : null,
+      selIdx.length ? { label: `Comment around ${`${(selIdx.length).toLocaleString()} selected node${selIdx.length === 1 ? "" : "s"}`}`, icon: "square", keys: "C", run: () => commentAround() } : null,
       { label: "New comment here", icon: "plus", run: () => commentAt(w) },
       "sep",
       { label: "Zoom to fit", icon: "expand", keys: "F", run: () => fit() },
@@ -4723,7 +4722,7 @@ export function mountGraph(app, el, opts = {}) {
           paint();
           b.append(h("div", { class: "gx-subhead" }, h("span", { text: "Exclude folders" }), S.exclude.length ? h("button", { class: "gx-link", onclick: () => { set("exclude", []); rebuild(); renderPanel(); } }, "Clear") : null), filter, list);
         }
-        if (hidden.size) b.append(h("button", { class: "gx-chip is-wide", onclick: showHidden }, icon("eye"), `Show ${plural(hidden.size, "hidden node")}`));
+        if (hidden.size) b.append(h("button", { class: "gx-chip is-wide", onclick: showHidden }, icon("eye"), `Show ${`${(hidden.size).toLocaleString()} hidden node${hidden.size === 1 ? "" : "s"}`}`));
       }, filterCount ? String(filterCount) : ""),
       section("groups", "Groups", (b) => {
         b.append(segmented([["none", "None"], ["folder", "Folder"], ["tag", "Tag"], ["rules", "Custom"]], S.colorBy, (v) => {
@@ -4802,7 +4801,7 @@ export function mountGraph(app, el, opts = {}) {
             h("button", { class: "gx-chip", disabled: !lens.pinnable(), title: "Pin every open card (Ctrl+Shift+P, or Shift-click a card's pin)", onclick: () => pinAllCards(true) }, icon("pin"), "Pin all"),
             h("button", { class: "gx-chip", disabled: !lens.unpinnable(), title: "Let every card go (Ctrl+Shift+U, or Alt-click a card's pin)", onclick: () => pinAllCards(false) }, icon("x"), "Unpin all")),
           h("button", {
-            class: "gx-chip is-wide", title: "Size, how many cards, how long they linger — also on a right-click in the graph",
+            class: "gx-chip is-wide", title: "Size, how many cards, how long they linger - also on a right-click in the graph",
             onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); lens.settings(r.right, r.top); },
           }, icon("settings"), "Lens settings…"),
           h("div", { class: "gx-hint", text: "Hover a note to read it. Drag the link handle onto another card or note to write a link; hold Shift to link both ways, and Ctrl+Z takes the last link back." }),
@@ -4850,7 +4849,7 @@ export function mountGraph(app, el, opts = {}) {
           toggleRow("Only show bridges", "bridgesOnly", () => { vis2(); kick(); }),
           !bridgeN ? h("div", { class: "gx-hint", text: S.crossBy === "homes" ? (homes.size ? "No links between homes and the pool." : "No homes yet. Drag a cluster out of the pool to give it one.") : "No links between colour groups." }) : "",
         );
-      }, bridgeN ? plural(bridgeN, "bridge") : ""),
+      }, bridgeN ? `${(bridgeN).toLocaleString()} bridge${bridgeN === 1 ? "" : "s"}` : ""),
       section("forces", "Forces", (b) => {
         const again = () => { syncForces(); heat(0.5); };
         b.append(
@@ -4898,23 +4897,23 @@ export function mountGraph(app, el, opts = {}) {
     ["Drag a note", "Move it; P pins it where it is"],
     ["Right / middle drag", "Pan"],
     ["Wheel", "Zoom at the pointer"],
-    ["Shift + wheel", "Pan sideways"],
+    ["Shift+wheel", "Pan sideways"],
     ["Right-click", "Menu for a note, comment or the canvas"],
-    ["Alt + click", "Open a note to the side"],
+    ["Alt+click", "Open a note to the side"],
     ["Double-click", "Open a note · rename a comment · fit"],
     ["C", "Comment around the selection"],
     ["M", "Switch between hover cards and the reading lens"],
     ["Lens · hover", "Read the note under the pointer on a card"],
     ["Lens · right-click", "Its own settings: size, cards, hints"],
     ["Lens · drag the link", "Drop on a card or note to link them"],
-    ["Lens · Shift drop", "Link both notes to each other"],
-    ["Ctrl Z  ·  Ctrl Shift Z", "Undo the last link · redo it"],
-    ["Ctrl Shift P  ·  U", "Pin every card · let them all go"],
+    ["Lens · Shift+drop", "Link both notes to each other"],
+    ["Ctrl+Z  ·  Ctrl+Shift+Z", "Undo the last link · redo it"],
+    ["Ctrl+Shift+P  ·  U", "Pin every card · let them all go"],
     ["Drag a comment title", "Move it with everything inside"],
     ["Drag a cluster out", "It gets a home and settles round its core"],
-    ["Alt + drag a homed note", "Move its whole home (or drag the core)"],
+    ["Alt+drag a homed note", "Move its whole home (or drag the core)"],
     ["Drag its edge or corner", "Resize"],
-    ["F  ·  Shift F", "Fit all · fit the selection"],
+    ["F  ·  Shift+F", "Fit all · fit the selection"],
     ["/  ·  Esc", "Search · clear"],
   ].map(([k, v]) => h("div", { class: "gx-help-row" }, h("kbd", { text: k }), h("span", { text: v }))));
 
@@ -4996,7 +4995,7 @@ export function mountGraph(app, el, opts = {}) {
     return h("button", {
       class: "gx-leg" + (isOff ? " is-off" : "") + (r.g ? "" : " is-parent"),
       style: r.depth ? { paddingLeft: 6 + r.depth * 12 + "px" } : null,
-      title: `${r.path || label}${parent ? `\nin ${parent}` : ""}\n${plural(r.count, "node")}. ${isOff ? "Click to show" : "Click to hide"}, Alt+click to show only this, right-click for more`,
+      title: `${r.path || label}${parent ? `\nin ${parent}` : ""}\n${`${(r.count).toLocaleString()} node${r.count === 1 ? "" : "s"}`}. ${isOff ? "Click to show" : "Click to hide"}, Alt+click to show only this, right-click for more`,
       onclick: (e) => {
         if (e.altKey) return setHiddenGroups(groups.filter((x) => !keys.includes(x.key)).map((x) => x.key));
         const next = new Set(S.hiddenGroups);
@@ -5159,8 +5158,8 @@ export function mountGraph(app, el, opts = {}) {
   }
 
   function paintChrome() {
-    stats.textContent = G ? `${plural(G.stats.notes, "note")} · ${plural(G.stats.links, "link")}` : "";
-    stats.title = G ? `${plural(G.stats.notes, "note")} and ${plural(G.stats.links, "link")} shown` : "";
+    stats.textContent = G ? `${`${(G.stats.notes).toLocaleString()} note${G.stats.notes === 1 ? "" : "s"}`} · ${`${(G.stats.links).toLocaleString()} link${G.stats.links === 1 ? "" : "s"}`}` : "";
+    stats.title = G ? `${`${(G.stats.notes).toLocaleString()} note${G.stats.notes === 1 ? "" : "s"}`} and ${`${(G.stats.links).toLocaleString()} link${G.stats.links === 1 ? "" : "s"}`} shown` : "";
     search.placeholder = picking ? (picking.link ? "Search for the note to link to" : "Search for where the path ends") : "Search the graph";
     // one banner at a time: picking a path end, or a focused selection
     if (picking) {
@@ -5173,7 +5172,7 @@ export function mountGraph(app, el, opts = {}) {
         h("button", { class: "gx-chip", onclick: cancelPick }, "Cancel"));
     } else if (only) {
       banner.hidden = false;
-      banner.replaceChildren(icon("focus"), h("span", { text: `Showing ${plural(only.size, "selected note")}` }), h("button", { class: "gx-chip", onclick: exitFocusSelection }, "Show everything"));
+      banner.replaceChildren(icon("focus"), h("span", { text: `Showing ${`${(only.size).toLocaleString()} selected note${only.size === 1 ? "" : "s"}`}` }), h("button", { class: "gx-chip", onclick: exitFocusSelection }, "Show everything"));
     } else banner.hidden = true;
     renderPath();
     renderBridges();
@@ -5184,7 +5183,8 @@ export function mountGraph(app, el, opts = {}) {
       let sub = "Create a few notes and link them with [[double brackets]].";
       if (S.scope === "around" && !focusShown) { msg = "No note in focus"; sub = "Open a note, or pick one in Scope, to see what surrounds it."; }
       else if (vault.notes.size) { msg = "Nothing matches these filters"; sub = "Loosen the scope or filters in the panel."; }
-      emptyEl.replaceChildren(icon("graph", "gx-empty-ico"), h("div", { class: "gx-empty-t", text: msg }), h("div", { class: "gx-empty-s", text: sub }));
+      emptyEl.replaceChildren(icon("graph", "gx-empty-ico"), h("div", { class: "gx-empty-t", text: msg }), h("div", { class: "gx-empty-s", text: sub }),
+        vault.notes.size ? null : h("button", { class: "btn btn-primary", onclick: () => app.newNote({}) }, icon("filePlus"), "New note"));
     }
   }
 

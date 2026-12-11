@@ -107,7 +107,7 @@ export const joinPath = (dir, name) => (dir ? dir + "/" + name : name);
 export function safeName(s) {
   // the same characters written as escapes (not raw control bytes); a name kept under 200 so Windows' 255
   // still holds it with a trash stamp or a temp mark around it
-  const out = s.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/, "").replace(/[. ]+$/, "");
+  const out = s.replace(/[<>:"/\\|?*#^[\]\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200).replace(/[\uD800-\uDBFF]$/, "").replace(/[. ]+$/, "").replace(/^[. ]+/, ""); // a leading dot hides it: Leonote skips ".name"
   return out || "Untitled";
 }
 
@@ -308,8 +308,32 @@ const OS_WORDS = {
   64: "the network place cannot be reached",
   67: "the network place cannot be reached",
   206: "the name or path is too long",
+  15: "that drive is not there - is it plugged in?",
+  21: "the drive is not ready - is it plugged in?",
+  123: "the name has a character Windows does not allow (\\ / : * ? \" < > |)",
+  145: "the folder is not empty",
+  183: "something with that name is already there",
+  1224: "another program has it open - close it there and try again",
+  362: "it is in OneDrive and not downloaded - OneDrive is not running",
+  1920: "Windows cannot reach it - if it is in OneDrive, let it download first",
 };
 /** An error's text with the system's own wording ("… (os error 32)") put in plain words; anything else as it was. */
 export function plainError(e) {
-  return String((e && e.message) || e).replace(/[^:]*?\s*\(os error (\d+)\)\.?/g, (m, n) => (OS_WORDS[n] ? " " + OS_WORDS[n] : m));
+  if (e == null || e === "") return "something went wrong";
+  const s = String((e && e.message) || e).replace(/(^|: )Error: /g, "$1").replace(/[^:]*?\s*\(os error (\d+)\)\.?/g, (m, n) => (OS_WORDS[n] ? " " + OS_WORDS[n] : m)).trim();
+  return trTail(s);
 }
+/** The longest end of "a: b: c" that the language file knows, put in that language (the Rust side's own messages). */
+function trTail(s) {
+  const tr = typeof window !== "undefined" && window.__tr;
+  if (!tr) return s;
+  const parts = s.split(": ");
+  for (let i = 0; i < parts.length; i++) {
+    const tail = parts.slice(i).join(": "), t = tr(tail);
+    if (t !== tail) return [...parts.slice(0, i), t].join(": ");
+  }
+  return s;
+}
+
+/** Minutes to read or say so many words at wpm: at least 1 once there is a word, 0 for none. */
+export const minutesFor = (words, wpm = 230) => (words > 0 ? Math.max(1, Math.round(words / wpm)) : 0);

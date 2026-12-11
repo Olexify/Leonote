@@ -1,6 +1,6 @@
 // Passwords behind a master password (pw.rs keeps them encrypted, and unlocked only in memory).
 // The list never holds a password: one is asked for when it is shown or copied. Closing locks it.
-import { h } from "./util.js";
+import { h, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { confirmDialog, menu } from "./ui.js";
 
@@ -36,13 +36,13 @@ export async function openPasswords(app, { onUnlock } = {}) {
       if (b && a.value !== b.value) { err.textContent = "The two do not match"; return; }
       err.textContent = st.exists ? "Opening…" : "Making the vault…";
       try { opened(await host.pwUnlock(a.value)); }
-      catch (e) { err.textContent = String(e) === "wrong password" ? "Wrong master password" : String(e); a.select(); }
+      catch (e) { err.textContent = String(e) === "wrong password" ? "Wrong master password" : plainError(e); a.select(); }
     };
     const opened = (list0) => { items = list0; if (onUnlock) { back.remove(); document.removeEventListener("keydown", onKey, true); onUnlock(); } else list(); };
     // a forgotten master password: the old vault is put aside, never deleted - remembered later, it still opens it
     const forgot = async () => {
       if (!(await confirmDialog("Start a new vault?", "Without the master password nobody can open the saved passwords - not Leonote, not anyone. The old vault is kept as a file beside the new one (in .leonote, \"passwords forgotten <date>.age\"): if the password comes back to you, it still opens it. The new vault starts empty; the sites themselves let you reset a password with their own \"Forgot password\" link.", { ok: "Start a new vault" }))) return;
-      try { const kept = await host.pwReset(); if (kept) app.toast("The old vault is kept: " + kept, { ms: 8000 }); unlockForm(); } catch (e) { err.textContent = String(e); }
+      try { const kept = await host.pwReset(); if (kept) app.toast("The old vault is kept: " + kept, { ms: 8000 }); unlockForm(); } catch (e) { err.textContent = plainError(e); }
     };
     keys = { Escape: close, Enter: go };
     body.replaceChildren(

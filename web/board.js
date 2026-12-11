@@ -79,7 +79,6 @@ const firstLine = (t) => (String(t || "").split("\n").find((l) => l.trim()) || "
   .replace(/[*_~=`]/g, "")
   .trim()
   .slice(0, 80);
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /**
  * Mount a board into `el`. Resolves once every card exists (built in small
@@ -1221,7 +1220,7 @@ export async function mountBoard(el, text, opts = {}) {
         items.push(btn("link", `Write [[${noteTitle(b)}]] into ${noteTitle(a)}`, () => writeLink(a.file, b.file)));
       }
     }
-    items.push(btn("trash", "Remove (Delete)", () => removeSelection()));
+    items.push(btn("trash", "Remove (Del)", () => removeSelection()));
     selbar.replaceChildren(...items);
   }
 
@@ -2247,7 +2246,7 @@ export async function mountBoard(el, text, opts = {}) {
     edit(() => canvas.nodes.push(...made));
     setSelection(made.map((n) => n.id));
     if (!at) reveal(M.bounds(made));
-    if (list.length < wanted.length) toast(`${plural(wanted.length - list.length, "note")} already here, skipped`);
+    if (list.length < wanted.length) toast(`${`${(wanted.length - list.length)} note${(wanted.length - list.length) === 1 ? "" : "s"}`} already here, skipped`);
   }
 
   function linkEdge(from, to, map) {
@@ -2404,8 +2403,8 @@ export async function mountBoard(el, text, opts = {}) {
     if (!commit(before)) return;
     const after = undo[undo.length - 1];
     const what = nodes.length
-      ? nodes.length === 1 ? `Removed "${cardName(nodes[0])}" from the board` : `Removed ${plural(nodes.length, "card")}`
-      : `Removed ${plural(eset.size, "connection")}`;
+      ? nodes.length === 1 ? `Removed "${cardName(nodes[0])}" from the board` : `Removed ${`${nodes.length} card${nodes.length === 1 ? "" : "s"}`}`
+      : `Removed ${`${eset.size} connection${eset.size === 1 ? "" : "s"}`}`;
     toast(what, { action: { label: "Undo", run: () => { if (undo[undo.length - 1] === after) undoStep(); } } });
   }
 
@@ -2661,8 +2660,8 @@ export async function mountBoard(el, text, opts = {}) {
     const over = out.length + inn.length - here - made.length;
     const notes = [here ? `${here} already on the board` : "", over > 0 ? `${over} more not shown` : ""].filter(Boolean).join(", ");
     toast(made.length
-      ? `Added ${plural(made.length, "linked note")}` + (notes ? ` (${notes})` : "")
-      : linked ? `Connected ${plural(linked, "card")} already on the board` : "Everything it links to is already here");
+      ? `Added ${`${made.length} linked note${made.length === 1 ? "" : "s"}`}` + (notes ? ` (${notes})` : "")
+      : linked ? `Connected ${`${linked} card${linked === 1 ? "" : "s"}`} already on the board` : "Everything it links to is already here");
   }
 
   function whatConnects(x, y) {
@@ -2685,10 +2684,10 @@ export async function mountBoard(el, text, opts = {}) {
     } else if (path) {
       items.push({ header: `Linked in ${path.length - 1} steps` });
       items.push({ header: path.map(titleOf).join("  →  "), plain: true });
-      items.push({ label: `Add the path (${plural(path.length - 2, "note")} between)`, icon: "plus", run: () => addPath(path, A, B, map) });
+      items.push({ label: `Add the path (${`${(path.length - 2)} note${(path.length - 2) === 1 ? "" : "s"}`} between)`, icon: "plus", run: () => addPath(path, A, B, map) });
     }
     if (shared.length) {
-      items.push("sep", { header: `Both link with ${plural(shared.length, "note")}` });
+      items.push("sep", { header: `Both link with ${`${shared.length} note${shared.length === 1 ? "" : "s"}`}` });
       for (const p of shared.slice(0, 8)) {
         items.push({ label: titleOf(p), icon: present.has(p) ? "check" : "fileText", run: () => addBetween([p], A, B, map) });
       }
@@ -2917,7 +2916,7 @@ export async function mountBoard(el, text, opts = {}) {
       .slice(0, 3);
     search.results = [...notes.map((n) => ({ path: n.path, title: n.title, sub: n.folder, icon: "fileText" })),
       ...files.map((f) => ({ path: f.path, title: f.path.slice(f.path.lastIndexOf("/") + 1), sub: dirname(f.path), icon: f.kind === "image" ? "image" : "file" }))];
-    const rows = [h("div", { class: "bd-res-head", text: search.hits.length ? `${plural(search.hits.length, "card")} on this board · Enter steps through` : "Nothing on this board matches" })];
+    const rows = [h("div", { class: "bd-res-head", text: search.hits.length ? `${`${search.hits.length} card${search.hits.length === 1 ? "" : "s"}`} on this board · Enter steps through` : "Nothing on this board matches" })];
     if (search.results.length) rows.push(h("div", { class: "bd-res-head", text: "Add from the vault · click or drag onto the board" }));
     search.results.forEach((r, i) => {
       const row = h("button", {
@@ -3214,7 +3213,7 @@ export async function mountBoard(el, text, opts = {}) {
     notice.hidden = false;
   } else if (parsed.dropped) {
     notice.replaceChildren(
-      h("span", { text: `${parsed.dropped} broken ${parsed.dropped === 1 ? "entry" : "entries"} in this file could not be shown and will be left out when it is saved.` }),
+      h("span", { text: (parsed.dropped === 1 ? `${parsed.dropped} broken entry in this file could not be shown and will be left out when it is saved.` : `${parsed.dropped} broken entries in this file could not be shown and will be left out when it is saved.`) }),
       h("button", { class: "bd-btn", title: "Dismiss", onclick: () => { notice.hidden = true; } }, ic("x")));
     notice.hidden = false;
   }

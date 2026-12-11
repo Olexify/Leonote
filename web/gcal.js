@@ -13,7 +13,7 @@
 // Pushed events carry a private extended property naming the task or rule,
 // so the view never shows one twice (the task is shown, the event is not).
 
-import { makeVerifier, challengeOf, authUrl, tokenRecord, tokenError, tokenStore, revokeGoogle, SIGNIN_NOTE, CONSOLE_PAGE } from "./ytaccount.js";
+import { makeVerifier, challengeOf, authUrl, tokenRecord, tokenError, tokenStore, revokeGoogle, SIGNIN_NOTE, CONSOLE_PAGE, clientIdProblem } from "./ytaccount.js";
 import * as R from "./recurring.js";
 import { dayKey, parseDay, addDays, localIso, debounce, deadline } from "./util.js";
 
@@ -177,13 +177,14 @@ export function createGcal(app) {
   const warn = (e) => { if (Date.now() - lastWarn < 60000) return; lastWarn = Date.now(); app.toast(String((e && e.message) || e), { kind: "error", ms: 6000 }); };
 
   async function connect() {
-    if (!creds().clientId) throw new Error("Paste your Google app's Client ID first.");
+    const bad = clientIdProblem(creds().clientId);
+    if (bad) throw new Error(bad);
     const verifier = makeVerifier(), state = makeVerifier(24);
     const { port, redirect } = await app.host.oauthListen(state);
     app.toast(SIGNIN_NOTE, { ms: 9000 });
     app.host.openUrl(authUrl({ clientId: creds().clientId, redirect, challenge: await challengeOf(verifier), state, scopes: SCOPES }));
     const r = await app.host.oauthWait(port, 240000);
-    if (r.error) throw new Error(r.error === "access_denied" ? "Sign-in was refused." : `Sign-in failed: ${r.error}`);
+    if (r.error) throw new Error(r.error === "access_denied" ? "Sign-in was refused." : `Could not sign in: ${r.error}`);
     if (r.state !== state) throw new Error("The sign-in answer did not belong to this request.");
     const j = await token({ grant_type: "authorization_code", code: r.code, redirect_uri: redirect, code_verifier: verifier });
     save({ ...tokenRecord(j), calendars: [], show: null, push: "", who: "", expired: false });

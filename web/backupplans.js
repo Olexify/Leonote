@@ -72,7 +72,7 @@ async function runPlanOnce(app, plan, { quiet = false } = {}) {
     return r;
   } catch (e) {
     off(); close();
-    app.toast(`Backup ${plan.name} failed: ${e}`, { kind: "error", ms: 9000 });
+    app.toast(`Could not back up ${plan.name}: ${e}`, { kind: "error", ms: 9000 });
     // remembered on the plan and shown on its row, and once said by Windows: a toast is missed while Leonote sits in
     // the tray, and a plan whose drive is unplugged would fail unseen for weeks
     const was = plans(app.settings).find((p) => p.id === plan.id) || plan;
@@ -252,7 +252,7 @@ export async function recoveryDialog(app) {
   const box = h("div", { class: "dlg dlg-trashbin bp-recover", role: "dialog", "aria-modal": "true" },
     h("div", { class: "dlg-head" }, h("h3", { class: "dlg-title", text: "Data recovery" }), h("button", { class: "icon-btn", title: "Close (Esc)", onclick: close }, icon("x"))),
     h("p", { class: "dlg-text", text: "Every compaction keeps a copy of the task list first; here they are, newest first. Notes deleted go to the trash; earlier versions of a note are in its menu. Earlier versions of the settings and state files are in history/settings beside them, plain JSON to copy back." }),
-    h("div", { class: "trash-bar" }, h("b", { text: failed ? "The copies of the task list" : `${copies.length} cop${copies.length === 1 ? "y" : "ies"} of the task list` }), h("span", { class: "trash-gap" }),
+    h("div", { class: "trash-bar" }, h("b", { text: failed ? "The copies of the task list" : (copies.length === 1 ? `${copies.length} copy of the task list` : `${copies.length} copies of the task list`) }), h("span", { class: "trash-gap" }),
       h("button", { class: "btn btn-sm", onclick: () => { close(); app.openTrash(); } }, icon("trash"), "The trash"),
       h("button", { class: "btn btn-sm", onclick: () => app.host.externalReveal(app.dataRoot ? app.dataRoot + (app.dataRoot.includes("\\") ? "\\history" : "/history") : "").catch(() => {}) }, icon("reveal"), "History folder")),
     h("div", { class: "trash-list" }, ...(rows.length ? rows : [h("div", { class: "trash-none", text: failed ? `Could not read the copies: ${failed}. They are kept in the history folder - open it above.` : "No copies yet - one is kept at every compaction" })])));

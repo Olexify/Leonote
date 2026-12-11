@@ -219,7 +219,7 @@ pub(crate) fn public_builder() -> ureq::AgentBuilder {
         let all: Vec<std::net::SocketAddr> = netloc.to_socket_addrs()?.filter(|a| crate::linkcard::public_ip(a.ip())).collect();
         if all.is_empty() { Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "not an address on the internet")) } else { Ok(all) }
     };
-    ureq::AgentBuilder::new()
+    crate::net::builder()
         .timeout_connect(Duration::from_secs(15))
         .timeout_read(Duration::from_secs(120))
         .redirects(5)

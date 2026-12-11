@@ -33,6 +33,7 @@ static READY: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>> = Mutex::ne
 /// Downloads the newest version (signature checked by the updater) and keeps it until `update_apply`. On a click only.
 #[tauri::command]
 pub async fn update_fetch(app: tauri::AppHandle) -> Result<String, String> {
+    if crate::net::offline() { return Err(crate::net::OFF.into()); }
     #[cfg(mobile)] { let _ = app; Err("A phone updates from its app store.".into()) }
     #[cfg(desktop)] {
     if !installable() { return Err("This copy is updated by downloading the new version.".into()); }
@@ -48,6 +49,7 @@ pub async fn update_fetch(app: tauri::AppHandle) -> Result<String, String> {
 /// Installs what `update_fetch` got and starts the new version (on Windows the installer closes this one).
 #[tauri::command]
 pub fn update_apply(app: tauri::AppHandle) -> Result<(), String> {
+    if crate::net::offline() { return Err(crate::net::OFF.into()); }
     #[cfg(mobile)] { let _ = app; Err("A phone updates from its app store.".into()) }
     #[cfg(desktop)] {
     let (up, bytes) = READY.lock().map_err(|e| e.to_string())?.take().ok_or("No update is downloaded.")?;
@@ -90,6 +92,7 @@ pub fn clean_version(v: &str) -> Option<String> {
 /// { current, latest, newer, url, notes, security } - latest/url/notes only when the file says something sound.
 #[tauri::command]
 pub async fn update_check(app: tauri::AppHandle) -> Result<Value, String> {
+    if crate::net::offline() { return Err(crate::net::OFF.into()); }
     let current = app.package_info().version.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = crate::webext::fetch_public(VERSION_URL, 64 << 10, "").map_err(|e| format!("Could not ask leonote.app: {e}"))?;

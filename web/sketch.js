@@ -179,7 +179,6 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const typing = (el) => !!el && (el.isContentEditable || el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT");
 const isLinear = (el) => el.type === "arrow" || el.type === "line";
 const hasPoints = (el) => isLinear(el) || el.type === "freedraw";
-const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 const now = () => Date.now();
 
 async function sha1(text) {
@@ -1615,7 +1614,7 @@ export async function mountSketch(el, text, opts = {}) {
     if (on) setSelection([]);
     commit(before);
     invalidate();
-    if (on) toast(`${plural(list.length, "element")} locked. Right-click to unlock`, { ms: 2200 });
+    if (on) toast(`${`${list.length} element${list.length === 1 ? "" : "s"}`} locked. Right-click to unlock`, { ms: 2200 });
   }
 
   function toggleLock() {

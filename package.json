@@ -1,7 +1,7 @@
 {
   "name": "leonote",
   "private": true,
-  "version": "1.0.7",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "build": "node web/build.mjs",
@@ -27,6 +27,7 @@
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.1",
     "@tauri-apps/cli": "^2",
+    "acorn": "^8.19.0",
     "esbuild": "^0.28.2",
     "exceljs": "^4.4.0",
     "jszip": "^3.10.2",

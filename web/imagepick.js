@@ -18,7 +18,7 @@ export function deleteAction(paths, trash) {
   if (!paths.length || !trash) return null;
   const one = paths.length === 1;
   return { label: "Delete", run: async () => {
-    const ok = await confirmDialog(one ? "Delete the file too?" : `Delete ${paths.length} files too?`, `${one ? "It goes" : "They go"} to the trash, where ${one ? "it" : "they"} can be brought back from.`, { ok: "Move to the trash", danger: true });
+    const ok = await confirmDialog(one ? "Delete the file too?" : `Delete ${paths.length} files too?`, (one ? `${one ? "It goes" : "They go"} to the trash, where it can be brought back from.` : `${one ? "It goes" : "They go"} to the trash, where they can be brought back from.`), { ok: "Move to trash", danger: true });
     if (ok) trash(paths);
   } };
 }
@@ -264,6 +264,8 @@ export function pictureMenu(view, opts) {
   return [
     { header: many ? `${n} pictures` : "Picture" },
     !many ? { label: "Open", icon: "expand", keys: "Enter", run: () => { const p = picks(view)[0]; if (p && opts.onImageOpen) opts.onImageOpen(view, p.from); } } : null,
+    !many && opts.editPicture ? { label: "Draw on it, layers and filters", icon: "brush", run: () => { const p = picks(view)[0]; if (p) opts.editPicture(targetOf(p)); } } : null,
+    !many && opts.editLink ? { label: "Edit the link", icon: "edit", run: () => opts.editLink() } : null,
     !many ? { label: edits === "on" ? "Copy picture with my edits" : edits === "off" ? "Copy picture as on disk" : "Copy picture", icon: "clipboard", keys: "Ctrl C", run: () => copyPicked(view, opts) } : null,
     edits ? { label: edits === "on" ? "Copy it without my edits" : "Copy it with my edits", icon: "layers", run: () => { const p = picks(view)[0]; if (p && opts.copyPicture) opts.copyPicture(targetOf(p), edits === "on" ? "original" : "edited"); } } : null,
     { label: many ? "Copy paths" : "Copy path", icon: "link", run: () => copyPath(view, opts) },
@@ -299,7 +301,7 @@ export function pictureMenu(view, opts) {
     "sep",
     { label: many ? "Remove from the note (the files stay)" : "Remove from the note (the file stays)", icon: "x", danger: true, run: () => unlinkPicked(view, opts) },
     { label: many ? "Remove and move the files to the trash" : "Remove and move the file to the trash", icon: "trash", danger: true, run: () => trashPicked(view, opts) },
-    { label: many ? "Delete the files permanently…" : "Delete the file permanently…", icon: "trash", keys: "Shift Del", danger: true, run: () => foreverPicked(view, opts) },
+    { label: many ? "Delete the files for good…" : "Delete the file for good…", icon: "trash", keys: "Shift Del", danger: true, run: () => foreverPicked(view, opts) },
   ].filter(Boolean);
 }
 

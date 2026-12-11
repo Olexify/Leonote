@@ -3,7 +3,7 @@
 // the browser's menus. An add-on comes from the Chrome Web Store or Edge
 // Add-ons (a link or an id: the store's own download of the .crx), from a
 // maker's GitHub release, or from a folder or file of your own.
-import { h } from "./util.js";
+import { h, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { toast, menu, closeMenu, confirmDialog, askDialog, sortable } from "./ui.js";
 
@@ -125,7 +125,7 @@ export function addonsPanel(app, { onDone } = {}) {
   const busy = (on, what) => { list.classList.toggle("is-busy", on); if (on) list.dataset.busy = what || ""; };
   const paint = async () => {
     let have = [];
-    try { have = await app.host.webExtList(); } catch (e) { list.replaceChildren(h("div", { class: "set-note", text: String(e) })); return; }
+    try { have = await app.host.webExtList(); } catch (e) { list.replaceChildren(h("div", { class: "set-note", text: plainError(e) })); return; }
     list.replaceChildren(
       ...have.map((x) => h("div", { class: "set-addon" + (x.enabled ? "" : " is-off") },
         h("button", { class: "wt-ext-icobtn", title: "Set an icon for it", onclick: () => setIcon(app, x.id) }, iconOf(app, x)),

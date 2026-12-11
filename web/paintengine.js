@@ -315,7 +315,7 @@ export class Engine {
    * Start a stroke. Everything lands on the scratch canvas first, so opacity
    * applies to the stroke as a whole rather than piling up where it crosses
    * itself. `onMask` paints the layer's mask instead of its pixels: there the
-   * colour's lightness is what counts — black hides, white shows.
+   * colour's lightness is what counts - black hides, white shows.
    */
   beginStroke(layerId, brush, colour, x, y, pressure, tilt, { onMask = false } = {}) {
     const ctx = this.ensureScratch();
@@ -481,7 +481,7 @@ export class Engine {
     s.lastY = y1;
   }
 
-  /** Wipe the live stroke but keep it going — a shape being dragged redraws every move. */
+  /** Wipe the live stroke but keep it going - a shape being dragged redraws every move. */
   restartStroke() {
     const s = this.stroke;
     if (!s || !this.scratchCtx) return;
@@ -528,8 +528,8 @@ export class Engine {
 
   /**
    * Put the finished stroke onto its layer and clear the scratch.
-   * Returns { key, rect, before } — the surface, the rectangle that changed
-   * and the pixels that were there, ready for the undo stack — or null if
+   * Returns { key, rect, before } - the surface, the rectangle that changed
+   * and the pixels that were there, ready for the undo stack - or null if
    * nothing was drawn.
    */
   endStroke() {
@@ -595,7 +595,7 @@ export class Engine {
 
   /* ── pixel operations ─────────────────────────────────────────────────── */
 
-  /** Swap a rectangle of a surface with stored pixels — the undo primitive. */
+  /** Swap a rectangle of a surface with stored pixels - the undo primitive. */
   swapRegion(key, x, y, w, h, data) {
     const bm = this.layers.get(key);
     if (!bm) return data;
@@ -612,7 +612,7 @@ export class Engine {
     return { key, rect: { x: 0, y: 0, w: this.doc.width, h: this.doc.height }, before: bm.ctx.getImageData(0, 0, this.doc.width, this.doc.height) };
   }
 
-  /** The colour under a point, composited — what the eyedropper should give you. */
+  /** The colour under a point, composited - what the eyedropper should give you. */
   pick(x, y, layerOnly = null) {
     const px = Math.floor(x);
     const py = Math.floor(y);
@@ -631,7 +631,7 @@ export class Engine {
     return d[3] === 0 ? null : rgbToHex(d[0], d[1], d[2]);
   }
 
-  /** The whole picture (or one layer) as bytes — for the wand, the bucket and the histogram. */
+  /** The whole picture (or one layer) as bytes - for the wand, the bucket and the histogram. */
   readPixels({ layerId = null, scale = 1 } = {}) {
     const w = Math.max(1, Math.round(this.doc.width * scale));
     const h = Math.max(1, Math.round(this.doc.height * scale));
@@ -796,7 +796,7 @@ export class Engine {
   }
 
   /**
-   * Run something over a surface's own pixels — a blur, a sharpen, an
+   * Run something over a surface's own pixels - a blur, a sharpen, an
    * adjustment applied for good. `draw(ctx, source)` paints the result;
    * the selection limits where it lands.
    */
@@ -1277,7 +1277,7 @@ export class Engine {
 
   /* ── whole-document operations ────────────────────────────────────────── */
 
-  /** Everything that a crop, a resize or a turn replaces — for undo. */
+  /** Everything that a crop, a resize or a turn replaces - for undo. */
   docSnapshot() {
     return {
       width: this.doc.width,
@@ -1421,7 +1421,7 @@ export class Engine {
   /**
    * Draw a document-space rectangle into a context, scaled by `scale`, with
    * every visible layer's blend mode and opacity. Used for export, the
-   * thumbnail, the eyedropper and the bucket's colour sample — everything that
+   * thumbnail, the eyedropper and the bucket's colour sample - everything that
    * needs to see the picture as a whole.
    */
   compositeInto(ctx, x, y, w, h, scale = 1, { background = true, live = null } = {}) {
@@ -1573,8 +1573,8 @@ export class Engine {
   }
 
   /**
-   * One layer's own content — a group with everything in it, a layer with its
-   * mask applied — as a full-size canvas. What "rasterise" and "merge group"
+   * One layer's own content - a group with everything in it, a layer with its
+   * mask applied - as a full-size canvas. What "rasterise" and "merge group"
    * put on a new layer.
    */
   rasterise(id) {
@@ -1596,7 +1596,7 @@ export class Engine {
 
   /**
    * The studio path: one region of the document, composited through buffers.
-   * Returns a pooled buffer — hand it back with `pool.give`.
+   * Returns a pooled buffer - hand it back with `pool.give`.
    */
   renderRegion(region, scale = 1, { background = true } = {}) {
     const R = regionOf(region, scale);
@@ -1647,7 +1647,7 @@ export class Engine {
     return buf;
   }
 
-  /** A layer's own content over the region — pixels, mask and all — unblended. */
+  /** A layer's own content over the region - pixels, mask and all - unblended. */
   contentOf(node, R) {
     const l = node.layer;
     const buf = this.pool.take(R.pw, R.ph);
@@ -1824,8 +1824,8 @@ export class Engine {
   /**
    * An adjustment layer: everything composited so far, run through the
    * filter, and blended back in through the mask (and the clip) at the
-   * layer's opacity. The blend is an exact cross-fade — `acc·(1 − c) + adj·c`
-   * — done with two composites and an add, so a half-masked adjustment never
+   * layer's opacity. The blend is an exact cross-fade - `acc·(1 − c) + adj·c`
+   * - done with two composites and an add, so a half-masked adjustment never
    * thickens a soft edge.
    */
   renderAdjust(l, adjust, acc, R, clipTo) {
@@ -1896,7 +1896,7 @@ export class Engine {
     return c;
   }
 
-  /** A surface on its own, at a scale — the layers panel's thumbnails. */
+  /** A surface on its own, at a scale - the layers panel's thumbnails. */
   layerThumb(key, w, h) {
     const bm = this.layers.get(key);
     const c = makeCanvas(w, h);

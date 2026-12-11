@@ -4,7 +4,7 @@
 import { h, dayKey } from "./util.js";
 import { icon } from "./icons.js";
 import { XP, RANKS, rankOf, costOf, badgesOf, dayBonus, CHALLENGE_ALL, RANK_COLORS } from "./stats.js";
-import { ACCENTS, ACCENT_UNLOCKS } from "./settings.js";
+import { ACCENTS, ACCENT_UNLOCKS } from "./settingsdata.js";
 
 const EARN = [
   ["Finish a task", XP.taskDone], ["Add a task", XP.taskCreated], ["Tick a step of a task", XP.subtaskDone],

@@ -295,7 +295,7 @@ export function mountSidebar(app, el) {
     { id: "search", name: "Search", icon: "search", keys: "Alt 8" },
     { id: "assistant", name: "Assistant", icon: "sparkles", keys: "Alt 0" },
     { id: "room", name: "Workspace room", icon: "briefcase", keys: "Alt R" },
-    { id: "daily", name: "Today's note", icon: "note", keys: "Alt D" },
+    { id: "daily", name: "Today's note", icon: "today", keys: "Alt D" },
     { id: "sketch", name: "Drawing", icon: "brush", keys: "Paint, Studio, Filter or Animate - new, or a recent one" },
     { id: "video", name: "Video", icon: "film", keys: "a reel or meme: new, or a recent one" },
   ];
@@ -331,7 +331,7 @@ export function mountSidebar(app, el) {
   const navEls = new Map();
   for (const it of navItems) {
     const badge = h("span", { class: "sb-badge" });
-    const b = h("button", { class: "sb-item", draggable: true, dataset: { id: it.id, tip: it.name, keys: it.keys || "" }, onclick: (e) => ACTIONS[it.id] ? ACTIONS[it.id]() : app.openView(it.id, { newTab: e.ctrlKey }) },
+    const b = h("button", { class: "sb-item", draggable: true, "aria-label": it.name, dataset: { id: it.id, tip: it.name, keys: it.keys || "" }, onclick: (e) => ACTIONS[it.id] ? ACTIONS[it.id]() : app.openView(it.id, { newTab: e.ctrlKey }) },
       icon(it.icon), h("span", { class: "sb-label", text: it.name }), badge);
     navEls.set(it.id, { b, badge, it });
     b.addEventListener("contextmenu", (e) => navMenu(e, it));
@@ -372,7 +372,8 @@ export function mountSidebar(app, el) {
   // Hidden buttons are a setting, and the last visible one can't be hidden -
   // it is the way back to the rest.
   const hiddenNav = () => new Set(app.settings.navHidden || []);
-  const setHiddenNav = (s) => { app.setSetting("navHidden", [...s]); renderNav(); };
+  const setHiddenNav = (s) => app.setSetting("navHidden", [...s]); // the settings listener below redraws
+  app.bus.on("settings", (k) => { if (k === "navHidden") renderNav(); });
 
   function navMenu(e, it) {
     e.preventDefault();
@@ -407,6 +408,7 @@ export function mountSidebar(app, el) {
       { header: "Buttons shown" },
       ...order.map((n) => ({ label: n.name, icon: n.icon, checked: !hidden.has(n.id), run: () => flip(n.id) })),
       "sep",
+      app.settings.navRibbon ? sizeRow() : null,
       app.settings.navRibbon ? spacingRow() : null,
       app.settings.navRibbon
         ? { label: "Move back into the sidebar", icon: "sidebar", run: () => app.setSetting("navRibbon", false) }
@@ -417,6 +419,12 @@ export function mountSidebar(app, el) {
   const RIBBON_GAPS = [["tight", "Tight"], ["small", "Small"], ["medium", "Medium"], ["roomy", "Roomy"]];
   const ribbonGap = () => (RIBBON_GAPS.some(([id]) => id === app.settings.ribbonGap) ? app.settings.ribbonGap : "small");
   const applyRibbonGap = () => { ribbon.dataset.gap = ribbonGap(); };
+  // the buttons' own size, apart from the space between them: a small UI zoom can still have big buttons here
+  const RIBBON_SIZES = [["small", "Small"], ["normal", "Normal"], ["large", "Large"], ["huge", "Huge"]];
+  const ribbonSize = () => (RIBBON_SIZES.some(([id]) => id === app.settings.ribbonSize) ? app.settings.ribbonSize : "normal");
+  const applyRibbonSize = () => { document.documentElement.dataset.ribbonSize = ribbonSize(); };
+  applyRibbonSize();
+  const sizeRow = () => ({ label: "Button size", icon: "expand", sub: RIBBON_SIZES.map(([id, label]) => ({ label, checked: ribbonSize() === id, run: () => app.setSetting("ribbonSize", id) })) });
   const spacingRow = () => ({ label: "Space between buttons", icon: "list", sub: RIBBON_GAPS.map(([id, label]) => ({ label, checked: ribbonGap() === id, run: () => app.setSetting("ribbonGap", id) })) });
 
   // Obsidian-style ribbon: the views as an always-visible icon strip left of
@@ -440,7 +448,7 @@ export function mountSidebar(app, el) {
   const tipCard = h("div", { class: "rb-tip", hidden: true });
   let tipTimer = 0;
   function showTip(b) {
-    const name = b.dataset.tip || b.title;
+    const name = b.dataset.tip || b.title || b.dataset.ttl;
     if (!name || !app.settings.navRibbon) return;
     const keys = (b.dataset.keys || "").trim();
     tipCard.replaceChildren(h("span", { class: "rb-tip-name", text: name }), ...(keys ? [kbd(keys)] : [])); // a null child would read "null"
@@ -480,7 +488,7 @@ export function mountSidebar(app, el) {
   ribbon.addEventListener("contextmenu", (e) => {
     if (e.target.closest(".sb-item")) return;
     e.preventDefault();
-    menu(e.clientX, e.clientY, [spacingRow(), "sep", { label: "Move back into the sidebar", icon: "sidebar", run: () => app.setSetting("navRibbon", false) }]);
+    menu(e.clientX, e.clientY, [sizeRow(), spacingRow(), "sep", { label: "Move back into the sidebar", icon: "sidebar", run: () => app.setSetting("navRibbon", false) }]);
   });
 
   function renderNav() {
@@ -1319,7 +1327,7 @@ export function mountSidebar(app, el) {
       menu(e.clientX, e.clientY, [
         { label: "New note here", icon: "filePlus", run: () => { expanded.add(path); app.newNote({ dir: path }); } },
         { label: "New subfolder (inside)", icon: "folderPlus", keys: "Ctrl Shift N", run: () => newFolder(path) },
-        { label: "New parent folder (around it)", icon: "folder", run: () => newParent(path) },
+        { label: "New parent folder (around it)", icon: "folderUp", run: () => newParent(path) },
         { label: "New research board here", icon: "grid", run: () => app.newBoard({ dir: path }) },
         { label: "New sketch here", icon: "brush", run: () => app.newSketch({ dir: path }) },
         { label: "New drawing here", icon: "palette", run: () => import("./paintmode.js").then((m) => m.newDrawing(app, { dir: path })) },
@@ -1842,6 +1850,7 @@ export function mountSidebar(app, el) {
     if (k === "navRibbon" || k === "settingsInRibbon") placeNav();
     if (k === "navSize") applyNavH(navH());
     if (k === "ribbonGap") applyRibbonGap();
+    if (k === "ribbonSize") applyRibbonSize();
     if (TREE_KEYS.has(k)) schedule();
   });
   // a renamed folder keeps its look and its open state

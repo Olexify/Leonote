@@ -285,7 +285,7 @@ export function mountTasks(app, el) {
     store.reorder(next);
     const back = () => store.reorder(was);
     pushUndo(`sorted ${open.length} tasks`, back);
-    app.toast(`${open.length} tasks sorted ${by === "due" ? "by due date" : "by priority"}`, { ms: 4000, action: { label: "Undo", run: back } });
+    app.toast((by === "due" ? `${open.length} tasks sorted by due date` : `${open.length} tasks sorted by priority`), { ms: 4000, action: { label: "Undo", run: back } });
   }
 
   el.append(h("div", { class: "view-inner tasks-view" },
@@ -700,7 +700,7 @@ export function mountTasks(app, el) {
     const t = store.get(id);
     if (!t) return;
     const completing = !t.done;
-    pushUndo(`${completing ? "finished" : "reopened"} “${short(t.text)}”`, () => { const now = store.get(id); if (now && now.done === completing) store.toggle(id); });
+    pushUndo((completing ? `finished “${short(t.text)}”` : `reopened “${short(t.text)}”`), () => { const now = store.get(id); if (now && now.done === completing) store.toggle(id); });
     // a tick by mistake: a moment to take it back, right there
     if (completing) app.toast(`Done: “${short(t.text)}”`, { ms: 5000, action: { label: "Undo", run: () => { const now = store.get(id); if (now && now.done) store.toggle(id); } } });
     if (completing && (seg === "inbox" || seg === "today" || seg === "upcoming")) {
@@ -944,7 +944,7 @@ export function mountTasks(app, el) {
         clearSel();
         // several at once: one Undo for all of them (the toast and Ctrl+Z)
         const back = () => { for (const id of changed) { const t = store.get(id); if (t && !!t.done === anyOpen) store.toggle(id); } };
-        pushUndo(`${anyOpen ? "completed" : "put back"} ${changed.length} tasks`, back);
+        pushUndo((anyOpen ? `completed ${changed.length} tasks` : `put back ${changed.length} tasks`), back);
         app.toast(`${anyOpen ? "Completed" : "Put back"} ${changed.length} task${changed.length === 1 ? "" : "s"}`, { ms: 5000, action: { label: "Undo", run: back } });
       } }, icon("check"), anyOpen ? "Complete" : "Put back"),
       h("button", { class: "btn btn-sm", onclick: (e) => priorityMenu(ids, e.currentTarget) }, icon("flag"), "Priority"),

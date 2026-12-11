@@ -138,7 +138,7 @@ export async function addMyCommand(app, was = null) {
 export function forgetMyCommand(app, c) { app.setSetting("aiCommands", myCommands(app).filter((x) => x.label !== c.label)); }
 
 const QUICK = [
-  ["Summarise", "Summarise this in a few plain sentences, then the key points as a short list."],
+  ["Summarize", "Summarize this in a few plain sentences, then the key points as a short list."],
   ["Action items", "List every action item in this as Markdown checkboxes (- [ ] ...), most urgent first. Only what the text supports."],
   ["Explain simply", "Explain this simply, as to a bright person new to the subject."],
   ["Find the gaps", "What is missing, weak or unproven here? Give the strongest counter-arguments and what evidence would settle them."],
@@ -219,7 +219,7 @@ export function runVaultTool(app, name, input) {
     const words = a.query.toLowerCase().split(/\s+/).filter(Boolean);
     const limit = Math.max(1, Math.min(60, Number(a.limit) || 12));
     const hits = notes().filter((n) => { const hay = (n.path + "\n" + n.content).toLowerCase(); return words.every((w) => hay.includes(w)); });
-    if (!hits.length) return { text: "No note matches.", say: `Searched for “${a.query}” - nothing` };
+    if (!hits.length) return { text: "No note matches", say: `Searched for “${a.query}” - nothing` };
     const body = hits.slice(0, limit).map((n) => n.path + "\n" + n.content.split("\n").map((l, i) => [i + 1, l]).filter(([, l]) => words.some((w) => l.toLowerCase().includes(w))).slice(0, 5).map(([i, l]) => `  ${i}: ${l.trim().slice(0, 200)}`).join("\n")).join("\n\n");
     return { text: `${hits.length} note${hits.length === 1 ? " matches" : "s match"}${hits.length > limit ? `, newest ${limit} shown` : ""}\n\n${body}`, say: `Searched for “${a.query}” - ${hits.length} note${hits.length === 1 ? "" : "s"}`, paths: hits.slice(0, limit).map((n) => n.path) };
   }

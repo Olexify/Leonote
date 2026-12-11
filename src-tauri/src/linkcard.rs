@@ -194,7 +194,7 @@ pub async fn source_fetch(app: tauri::AppHandle, url: String) -> Result<Value, S
         use std::io::Read;
         // a page on the internet may not redirect into this computer or the local network; a local address pasted on purpose still opens
         let agent = if public_host(&u) { crate::webext::public_agent() } else {
-            ureq::AgentBuilder::new()
+            crate::net::builder()
                 .timeout_connect(std::time::Duration::from_secs(15))
                 .timeout_read(std::time::Duration::from_secs(120))
                 .build()

@@ -212,7 +212,7 @@ export function createPomodoro(app) {
         while (over >= len(phase)) { over -= len(phase); phase = phase === "work" ? "break" : "work"; }
         remaining = len(phase) - over;
         api.start();
-        app.toast(`The timer kept going while Leonote was closed - ${phase === "work" ? "focus" : "break"} block, ${api.label()} left`, { ms: 4500 });
+        app.toast((phase === "work" ? `The timer kept going while Leonote was closed - focus block, ${api.label()} left` : `The timer kept going while Leonote was closed - break block, ${api.label()} left`), { ms: 4500 });
         return;
       } else if (was.remaining > 0) {
         remaining = Math.min(was.remaining, full());

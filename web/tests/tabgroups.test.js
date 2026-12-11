@@ -124,11 +124,22 @@ test("drop: onto a chip joins (or goes before it at the left edge)", () => {
   assert.equal(names(applyDrop(tabs, collapsed, 0, { slot: 3, group: "g1" }).tabs), "b:g1 c:g1 a:g1 x");
 });
 
-test("drop: pinned stay first, loose tabs stay after them", () => {
+test("drop: among the pinned tabs a tab is pinned, past them it is unpinned; pinned stay first", () => {
   const tabs = strip("P", "Q", "a", "b");
-  assert.deepEqual(dropPlan(tabs, [], 3, { tab: 0, after: false }), { slot: 2, group: null });
-  assert.deepEqual(dropPlan(tabs, [], 0, { tab: 3, after: true }), { slot: 2, group: null });
-  assert.deepEqual(dropPlan(tabs, [], 0, { end: true }), { slot: 2, group: null });
+  // a loose tab dropped in front of the pinned ones becomes pinned there
+  let plan = dropPlan(tabs, [], 3, { tab: 0, after: false });
+  assert.deepEqual(plan, { slot: 0, group: null, pin: true });
+  let r = applyDrop(strip("P", "Q", "a", "b"), [], 3, plan).tabs;
+  assert.equal(r.map((t) => t.name).join(" "), "b P Q a");
+  assert.ok(r[0].pinned);
+  // a pinned tab dropped past the pinned ones is unpinned there
+  plan = dropPlan(tabs, [], 0, { tab: 3, after: true });
+  assert.deepEqual(plan, { slot: 4, group: null, pin: false });
+  r = applyDrop(strip("P", "Q", "a", "b"), [], 0, plan).tabs;
+  assert.equal(r.map((t) => t.name).join(" "), "Q a b P");
+  assert.ok(!r[3].pinned);
+  // moved among the pinned ones it stays pinned
+  assert.deepEqual(dropPlan(tabs, [], 0, { tab: 1, after: true }), { slot: 2, group: null });
   assert.equal(names(applyDrop(tabs, [], 0, { slot: 2, group: null }).tabs), "Q P a b");
 });
 

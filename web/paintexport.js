@@ -135,7 +135,7 @@ export function exportDialog(ed) {
       const blob = await S.canvasBlob(c, fmt.mime, fmt.quality ? st.quality : undefined);
       const tpl = tplOf(st.tpl);
       const over = tpl && tpl.maxBytes && blob.size > tpl.maxBytes;
-      note.textContent = `about ${kb(blob.size)}${over ? ` — over the ${kb(tpl.maxBytes)} this site accepts. Try JPEG, or a lower quality.` : ""}`;
+      note.textContent = `about ${kb(blob.size)}${over ? ` - over the ${kb(tpl.maxBytes)} this site accepts. Try JPEG, or a lower quality.` : ""}`;
       note.classList.toggle("pt-warn", !!over);
     } catch { note.textContent = ""; }
     free(c);
@@ -198,7 +198,7 @@ export function exportDialog(ed) {
       st.bg === "colour" ? h("label", { class: "pt-field" }, h("span", { text: "Colour" }), h("input", { class: "pt-colour-in", type: "color", value: st.bgColour, oninput: (e) => { st.bgColour = e.target.value; paintPreview(); } })) : null,
       h("div", { class: "pt-adj-sub", text: "Format" }),
       seg(D.EXPORT_FORMATS.map((f) => [f.id, f.name, f.note]), st.format, (v) => { st.format = v; app.setSetting("paintExportFormat", v); drawSide(); paintPreview(); }),
-      h("p", { class: "pt-adj-note", text: fmt.note + (st.format === "jpeg" && st.bg === "transparent" ? " — JPEG cannot be clear, so it gets white." : "") }),
+      h("p", { class: "pt-adj-note", text: fmt.note + (st.format === "jpeg" && st.bg === "transparent" ? " - JPEG cannot be clear, so it gets white." : "") }),
       fmt.quality ? h("label", { class: "pt-field" }, h("span", { text: "Quality" }),
         h("input", { class: "pt-range", type: "range", min: 30, max: 100, step: 1, value: Math.round(st.quality * 100), oninput: (e) => { st.quality = Number(e.target.value) / 100; qOut.textContent = `${e.target.value}%`; clearTimeout(sizeTimer); sizeTimer = setTimeout(measure, 320); } }), qOut) : null,
       h("div", { class: "pt-exp-foot" },
@@ -315,7 +315,7 @@ export function libraryDialog(app, { pick = false, current = null, tab: startTab
       count.textContent = list.length > 400 ? `showing 400 of ${list.length}` : "";
       grid.replaceChildren(...(list.length
         ? list.slice(0, 400).map(card)
-        : [h("div", { class: "pt-lib-empty", text: query ? "Nothing by that name." : tab === "photos" ? "No pictures in this vault yet. Drop one into the sidebar and it shows up here." : "No drawings yet." })]));
+        : [h("div", { class: "pt-lib-empty", text: query ? "Nothing by that name" : tab === "photos" ? "No pictures in this vault yet. Drop one into the sidebar and it shows up here." : "No drawings yet." })]));
       if (tab === "photos" && !pick) grid.prepend(h("p", { class: "pt-lib-hint", text: "Pick a photo to open it in Studio. It becomes a new drawing beside the photo; the photo itself is never changed." }));
     }
 

@@ -443,11 +443,16 @@ export function openPalette(app, mode = "switcher", opts = {}) {
       // what is not a command may be a setting: the last row opens Settings already searched for it
       const inSettings = { icon: "settings", title: `Find “${q.trim()}” in Settings`, run: () => {
         app.openView("settings");
-        setTimeout(() => { const s = document.querySelector(".set-search"); if (s) { s.readOnly = false; s.value = q.trim(); s.dispatchEvent(new Event("input")); s.focus(); } }, 50);
+        // the page loads on first use: its search box is waited for (two seconds at most)
+        const fill = (n) => { const s = document.querySelector(".set-search"); if (s) { s.readOnly = false; s.value = q.trim(); s.dispatchEvent(new Event("input")); s.focus(); } else if (n < 40) setTimeout(() => fill(n + 1), 50); };
+        setTimeout(() => fill(0), 50);
       } };
-      return [...cmds
-        .map((c) => [fuzzy(q, c.name), c])
-        .filter(([f]) => f)
+      const found = cmds.map((c) => [fuzzy(q, c.name), c]).filter(([f]) => f);
+      // once a command has the typed text as written, letters scattered across other names ("phone" in
+      // "Set uP tHe zettelkasten fOlders aNd tEmplates") are noise
+      const exact = found.some(([f]) => f.exact);
+      return [...found
+        .filter(([f]) => !exact || f.exact)
         .sort((a, b) => b[0].score - a[0].score)
         .map(([f, c]) => ({ icon: c.icon || "command", title: highlight(c.name, f.hits), right: c.keys ? kbd(c.keys) : null, run: go(c) })), inSettings];
     },
@@ -484,7 +489,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
       chip.textContent = pcIdxText();
       if (!query) {
         return [
-          { icon: "monitor", title: "Type a file or folder name", sub: "Names only — nothing inside the files is read", run: () => app.openSearch({ scope: "pc" }) },
+          { icon: "monitor", title: "Type a file or folder name", sub: "Names only - nothing inside the files is read", run: () => app.openSearch({ scope: "pc" }) },
           { icon: "settings", title: "Choose which folders are searched", sub: "Settings › Search on this PC", run: () => app.openSettings("Search on this PC") },
         ];
       }
@@ -499,7 +504,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
           run: () => (hit.isDir || !hit.canOpen
             ? app.host[hit.isDir ? "externalReveal" : "externalOpenInApp"](hit.path).catch((e) => app.toast(String(e), { kind: "error" }))
             : app.openExternal(hit.path, { newTab: true })),
-          pc: hit, tint: hit.isDir ? null : tintOf(hit.path),
+          pc: hit, tint: hit.isDir ? null : tintOf(hit.path), cls: "is-pc",
         };
       });
       if (!out.length) return [{ icon: pcBusy ? "clock" : "monitor", title: pcBusy ? "Looking…" : "No file or folder of that name", sub: "Names, not contents" }];
@@ -606,7 +611,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
       hit.isDir ? null : { label: "Open", icon: "play", run: () => { close(false); app.openExternal(hit.path, { newTab: true }); } },
       hit.isDir ? null : { label: "Open in its own app", icon: "outside", run: () => { close(false); app.host.externalOpenInApp(hit.path).catch(fail); } },
       { label: "Show in Explorer", icon: "reveal", run: () => { close(false); app.host.externalReveal(hit.path).catch(fail); } },
-      { label: "Copy the path", icon: "link", run: () => navigator.clipboard.writeText(hit.path).then(() => app.toast("Copied", { ms: 1200 })) },
+      app.copyPathRow(hit.path),
     ].filter(Boolean));
   }
 
@@ -632,7 +637,8 @@ export function openPalette(app, mode = "switcher", opts = {}) {
       (l.kind === "note" || l.kind === "file") ? { label: "Show in the file tree", icon: "folder", run: done(() => app.revealInTree(path)) } : null,
       (l.kind === "note" || l.kind === "file") ? { label: "Show in Explorer", icon: "outside", run: done(() => app.reveal(path)) } : null,
       l.kind === "ext" ? { label: "Show in Explorer", icon: "outside", run: done(() => app.host.externalReveal(path).catch((e) => app.toast(String(e), { kind: "error" }))) } : null,
-      path ? { label: l.kind === "web" ? "Copy the address" : "Copy the path", icon: "link", run: () => navigator.clipboard.writeText(path).then(() => app.toast("Copied", { ms: 1200 })) } : null,
+      path && l.kind !== "web" && app.copyPathRow ? app.copyPathRow(path) : null,
+      path && l.kind === "web" ? { label: "Copy the address", icon: "link", run: () => navigator.clipboard.writeText(path).then(() => app.toast("Copied", { ms: 1200 })) } : null,
     ]);
   }
 

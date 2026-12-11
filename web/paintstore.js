@@ -24,7 +24,7 @@ export function canvasBlob(canvas, type = "image/png", quality) {
   });
 }
 
-/** A blob as bare base64 — no `data:` prefix. */
+/** A blob as bare base64 - no `data:` prefix. */
 export function blobBase64(blob) {
   return new Promise((resolve, reject) => {
     const r = new FileReader();
@@ -102,7 +102,7 @@ export const thumbScale = (doc) => Math.min(1, THUMB_MAX / Math.max(doc.width, d
 
 /**
  * Write the whole document. Every layer is re-encoded, so a save costs one
- * PNG encode per layer — a few hundred milliseconds for a big canvas, which
+ * PNG encode per layer - a few hundred milliseconds for a big canvas, which
  * is why saves are explicit (Ctrl+S, closing the tab) and not per stroke.
  */
 export async function saveDoc(app, path, doc, engine, { created = null } = {}) {
@@ -246,7 +246,7 @@ export async function psdToDoc(app, psdPath, outPath) {
 
 /**
  * Flatten to a picture in the vault, beside the drawing. JPEG gets the
- * document's background painted in first — it has no transparency, and a
+ * document's background painted in first - it has no transparency, and a
  * silently black export is the kind of thing people only notice after
  * uploading it somewhere.
  */

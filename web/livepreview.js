@@ -289,6 +289,19 @@ const tableDecos = (state) => {
 };
 // text selected inside a drawn table is the page's own selection, not the editor's: let the browser copy it
 const inTable = () => { const n = document.getSelection().anchorNode; return !document.getSelection().isCollapsed && !!(n && (n.nodeType === 1 ? n : n.parentElement).closest(".cm-tablew")); };
+/** The #tag under the pointer: where it is in the note, and whether the pointer is on its middle (a tag search)
+    rather than by its first or last characters (plain text - a #tag is often code or a hashtag). */
+let hotTag = null;
+function tagAt(view, el, e) {
+  const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+  if (pos == null) return null;
+  const line = view.state.doc.lineAt(pos);
+  // a press on the # itself can land just before it
+  const tag = "#" + el.dataset.tag, at = line.text.indexOf(tag, Math.max(0, pos - line.from - tag.length));
+  if (at < 0 || at > pos - line.from + 1) return null;
+  const edge = Math.min(2, Math.floor(tag.length / 4)), off = pos - line.from - at;
+  return { from: line.from + at, to: line.from + at + tag.length, mid: off > edge && off < tag.length - edge };
+}
 const tableCopy = EditorView.domEventHandlers({
   copy: () => inTable(),
   cut: (e) => { if (!inTable()) return false; e.preventDefault(); e.clipboardData.setData("text/plain", document.getSelection().toString()); return true; },
@@ -759,7 +772,8 @@ const IMG_ACTIONS = [
   ["sideNone", "picAlone", "Picture on a line of its own, text below"],
   ["sideRight", "picRight", "Picture on the right, text runs beside it"],
   "sep",
-  ["edit", "edit", "Edit the link"],
+  ["edit", "code", "Edit the link"],
+  ["paint", "brush", "Draw on it, add layers and filters (the file itself is not changed)"],
   ["remove", "trash", "Move the picture to the trash (its link leaves the note too) - asked first"],
 ];
 
@@ -946,6 +960,18 @@ class ImageWidget extends WidgetType {
       wrap.append(chip);
       wrap.classList.add("has-link");
     }
+    // A first load that fails is tried again: the asset protocol can drop a request when many pictures load at
+    // once, a file just synced in may still be on its way, and an edited render's blob can be let go before a
+    // lazy picture asked for it. Without this the frame kept its alt text until the tab was opened again.
+    let tries = 0;
+    img.addEventListener("error", () => {
+      const now = img.getAttribute("src") || "";
+      if (!now || !wrap.isConnected && !img.isConnected) return;
+      if (now.startsWith("blob:")) { img.src = base; return; } // the edited render is gone: the file itself
+      if (isWebPicture(base) || /^(data|blob):/.test(base) || tries >= 3) return;
+      tries++;
+      setTimeout(() => { if (img.getAttribute("src") === now) img.src = base + (base.includes("?") ? "&" : "?") + "retry=" + tries; }, 250 * tries * tries);
+    });
     // the picture's shape, for justified rows in the collage layout
     img.addEventListener("load", () => {
       if (img.naturalHeight) wrap.style.setProperty("--ar", (img.naturalWidth / img.naturalHeight).toFixed(3));
@@ -1024,7 +1050,9 @@ class ImageWidget extends WidgetType {
       const r = range();
       if (!r || !this.opts.menu) return;
       if (!pickedOf(view.state).includes(r.from)) pickImage(view, r.from);
-      this.opts.menu(x, y, pictureMenu(view, this.opts));
+      // the link's text, for the hand: what the bar's pencil used to do
+      const editLink = () => { const q = range(); if (q) { view.dispatch({ selection: { anchor: q.to - (q.text.endsWith("]]") ? 2 : 1) }, effects: editEmbed.of({ from: q.from, to: q.to }) }); view.focus(); } };
+      this.opts.menu(x, y, pictureMenu(view, { ...this.opts, editLink }));
     };
     wrap.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY); });
     bar.addEventListener("mousedown", (e) => e.preventDefault());
@@ -1051,6 +1079,14 @@ class ImageWidget extends WidgetType {
         case "edit":
           view.dispatch({ selection: { anchor: r.to - (r.text.endsWith("]]") ? 2 : 1) }, effects: editEmbed.of({ from: r.from, to: r.to }) });
           break;
+        case "paint": {
+          // straight into the picture editor, drawing (the link itself: the code button beside it)
+          const m = r.text.match(/^!\[\[([^\]|#]+)/) || r.text.match(/^!\[[^\]]*\]\(([^)]+)\)/);
+          let t = m ? m[1].trim() : "";
+          try { t = decodeURI(t); } catch { /* as written */ }
+          if (t && this.opts.editPicture) this.opts.editPicture(t);
+          return;
+        }
         case "remove":
           removeEmbed(view, this.opts || {}, r, "picture");
           return;
@@ -1263,6 +1299,9 @@ function build(view, opts) {
   const focused = view.hasFocus;
   const ranges = state.selection.ranges;
   const touches = (from, to) => focused && ranges.some((r) => r.from <= to && r.to >= from);
+  // a word's own marks (** _ ~~ ` [] [[ ]] ==) show for a caret inside them only - not for a selection over them
+  // (selecting a bold word or a link made its marks appear and the line jump under the mouse); see pointerHold
+  const caretIn = (from, to) => focused && !pointerHold.on && ranges.some((r) => r.empty && r.head >= from && r.head <= to);
   // a link card turns back into its address for the caret on its line, and for a selection over it: dragged
   // across cards, the note jumped
   // text with "-" or "=" under it is a heading in Markdown - but not while that line is being typed (a list
@@ -1385,13 +1424,13 @@ function build(view, opts) {
           case "EmphasisMark":
           case "StrikethroughMark": {
             const p = ref.node.parent;
-            if (p && !touches(p.from, p.to)) deco.push(hide.range(ref.from, ref.to));
+            if (p && !caretIn(p.from, p.to)) deco.push(hide.range(ref.from, ref.to));
             return;
           }
           case "InlineCode": {
             codeRanges.push([ref.from, ref.to]);
             deco.push(Decoration.mark({ class: "cm-inline-code" }).range(ref.from, ref.to));
-            if (!touches(ref.from, ref.to)) {
+            if (!caretIn(ref.from, ref.to)) {
               for (let c = ref.node.firstChild; c; c = c.nextSibling)
                 if (c.name === "CodeMark") deco.push(hide.range(c.from, c.to));
             }
@@ -1504,7 +1543,7 @@ function build(view, opts) {
               } else if (/^https?:/i.test(url) && opts.linkCards && opts.linkCards() && ln.text.trim() === doc.sliceString(ref.from, ref.to) && !touches(ln.from, ln.to)) {
                 // [title](address) alone on its line becomes the page's card, as a bare address does
                 deco.push(Decoration.replace({ widget: new LinkCard(url, opts, doc.sliceString(textFrom, textTo).trim()) }).range(ref.from, ref.to));
-              } else if (!touches(ref.from, ref.to)) {
+              } else if (!caretIn(ref.from, ref.to)) {
                 deco.push(hide.range(ref.from, textFrom));
                 deco.push(Decoration.mark({ class: "cm-link", attributes: url ? { "data-url": url } : {} }).range(textFrom, textTo));
                 if (ref.to > textTo) deco.push(hide.range(textTo, ref.to));
@@ -1631,7 +1670,7 @@ function build(view, opts) {
             }
           }
           const cls = "cm-wikilink" + (opts.resolve(target) || (opts.resolveUnindexed && opts.resolveUnindexed(target)) || (opts.resolveImage && opts.resolveImage(target)) || (opts.resolveSketch && opts.resolveSketch(target)) || (opts.resolveMedia && opts.resolveMedia(target)) || (opts.resolveAnyFile && opts.resolveAnyFile(target)) ? "" : " is-missing") + (/\.(zip|7z|rar|tar|gz|tgz|bz2|xz|cab|iso)$/i.test(target.split(/[|#]/)[0].trim()) ? " is-archive" : "");
-          if (touches(a, b)) {
+          if (caretIn(a, b)) {
             deco.push(Decoration.mark({ class: cls + " is-src", attributes: { "data-link": target } }).range(a, b));
             continue;
           }
@@ -1661,7 +1700,7 @@ function build(view, opts) {
           const b = line.from + hl.to;
           if (inCode(a, b) || hl.innerTo === hl.inner) continue;
           const cls = "cm-hl hl-" + hl.color;
-          if (touches(a, b)) {
+          if (caretIn(a, b)) {
             deco.push(Decoration.mark({ class: "cm-hl-mark" }).range(a, line.from + hl.inner));
             deco.push(Decoration.mark({ class: cls + " is-src" }).range(line.from + hl.inner, line.from + hl.innerTo));
             deco.push(Decoration.mark({ class: "cm-hl-mark" }).range(line.from + hl.innerTo, b));
@@ -1692,6 +1731,21 @@ function build(view, opts) {
   return Decoration.set(deco, true);
 }
 
+// while the mouse is down and for a double-click's time after, a caret moved by the mouse does not reveal marks yet
+const pointerHold = { on: false, t: 0 };
+const linkOpen = { t: 0 }; // a link's open, waiting to see whether a second click follows
+const revealNow = StateEffect.define();
+function holdReveal(view) {
+  clearTimeout(pointerHold.t);
+  pointerHold.on = true;
+  const done = () => {
+    document.removeEventListener("mouseup", done, true);
+    clearTimeout(pointerHold.t);
+    pointerHold.t = setTimeout(() => { pointerHold.on = false; if (view.dom.isConnected) view.dispatch({ effects: revealNow.of(null) }); }, 500); // Windows' double-click time: a slower third or fourth click still lands before marks appear
+  };
+  document.addEventListener("mouseup", done, true);
+}
+
 export function livePreview(opts) {
   const plugin = ViewPlugin.fromClass(
     class {
@@ -1704,7 +1758,9 @@ export function livePreview(opts) {
       }
       update(u) {
         if (u.geometryChanged) this.room(u.view);
-        if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(declineBeside))) ||
+        // a click's caret waits a moment before it shows marks: a double or triple click lands on the text it aimed at
+        if (pointerHold.on && !u.docChanged && !u.viewportChanged && u.selectionSet && !u.focusChanged) return;
+        if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || u.transactions.some((tr) => tr.effects.some((e) => e.is(declineBeside) || e.is(revealNow))) ||
             u.startState.field(embedEditing, false) !== u.state.field(embedEditing, false) ||
             syntaxTree(u.startState) !== syntaxTree(u.state)) {
           this.decorations = safeBuild(u.view, opts, this);
@@ -1754,10 +1810,21 @@ export function livePreview(opts) {
           opts.linkMenu(el.dataset.url, e.clientX, e.clientY, span ? { view, ...span } : null);
           return true;
         },
+        // the middle of a #tag lights up under the pointer: that part opens the tag search, its edges are text
+        mousemove(e, view) {
+          const el = e.target.closest && e.target.closest("[data-tag]");
+          if (hotTag && hotTag !== el) hotTag.classList.remove("is-hot");
+          hotTag = el;
+          if (el) { const t = tagAt(view, el, e); el.classList.toggle("is-hot", !!(t && t.mid) || e.ctrlKey || e.metaKey); }
+          return false;
+        },
+        mouseleave() { if (hotTag) hotTag.classList.remove("is-hot"); hotTag = null; return false; },
         mousedown(e, view) {
           if (e.button !== 0) return false;
-          // a triple click on a line holding pictures takes the text that was clicked, not the
-          // pictures' links with it (a click then a quick double click is three, too)
+          holdReveal(view);
+          // a triple click on a line holding pictures takes the text that was clicked, not the pictures' links
+          // with it; on other lines editor.js has the third click (everything between spaces) and the fourth (the
+          // line) (a click then a quick double click is three, too)
           if (e.detail === 3 && !e.shiftKey && !(e.target.closest && e.target.closest(".cm-img, .cm-media"))) {
             const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
             const line = pos == null ? null : view.state.doc.lineAt(pos);
@@ -1776,6 +1843,7 @@ export function livePreview(opts) {
               const lead = seg.length - seg.trimStart().length, trail = seg.length - seg.trimEnd().length;
               if (seg.trim()) {
                 e.preventDefault();
+                window.addEventListener("mouseup", (u) => u.preventDefault(), { once: true, capture: true }); // see editor.js: the release would collapse it
                 view.dispatch({ selection: { anchor: line.from + from + lead, head: line.from + to - trail }, userEvent: "select.pointer" });
                 view.focus();
                 return true;
@@ -1800,8 +1868,30 @@ export function livePreview(opts) {
               }
             }
           }
+          // a double click on a #tag takes all of it, the # too (by the note's text: the first press may have
+          // turned the tag back into plain text under the caret)
+          if (e.detail === 2 && !e.shiftKey) {
+            const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+            const line = pos == null ? null : view.state.doc.lineAt(pos);
+            const m = line && line.text.indexOf("#") >= 0 && [...line.text.matchAll(TAG_RE)].find((m) => {
+              const a = line.from + m.index + m[1].length;
+              return isTagName(m[2]) && pos >= a && pos <= a + 1 + m[2].length;
+            });
+            if (m) {
+              const a = line.from + m.index + m[1].length;
+              e.preventDefault();
+              // the release would put the caret at the click point again (see editor.js, the third click)
+              window.addEventListener("mouseup", (u) => u.preventDefault(), { once: true, capture: true });
+              view.dispatch({ selection: { anchor: a, head: a + 1 + m[2].length }, userEvent: "select.pointer" });
+              return true;
+            }
+          }
           const el = e.target.closest && e.target.closest(".cm-task-box,[data-link],[data-url],[data-tag]");
+          // the second press of a double click on a link: it is a selection, not an open
+          if (e.detail > 1) clearTimeout(linkOpen.t);
           if (!el) return false;
+          // a double click on a #tag takes all of it, the # too
+          if (e.detail > 1 && !el.classList.contains("cm-task-box")) return false;
 
           if (el.classList.contains("cm-task-box")) {
             const pos = view.posAtDOM(el);
@@ -1817,15 +1907,25 @@ export function livePreview(opts) {
           const mod = e.ctrlKey || e.metaKey;
           const src = el.classList.contains("is-src");
           if (src && !mod) return false;
+          // a #tag is often code or a hashtag: a click by its first or last characters (the # too) is plain text -
+          // the caret, a double click takes the word - and only the middle starts a tag search
+          if (el.dataset.tag && !mod) { const t = tagAt(view, el, e); if (t && !t.mid) return false; }
           e.preventDefault();
           if (el.dataset.t && !mod) {
             const hit = opts.resolveMedia && opts.resolveMedia(el.dataset.link);
             const pl = hit && playersFor(view.dom, hit.path)[0];
             if (pl) { pl.seek(+el.dataset.t, true); pl.box.scrollIntoView({ block: "nearest", behavior: "smooth" }); return true; }
           }
-          if (el.dataset.link) opts.openLink(el.dataset.link, mod, el.dataset.place || "");
-          else if (el.dataset.url) opts.openUrl(el.dataset.url);
-          else if (el.dataset.tag) opts.openTag(el.dataset.tag);
+          const go = () => {
+            if (el.dataset.link) opts.openLink(el.dataset.link, mod, el.dataset.place || "");
+            else if (el.dataset.url) opts.openUrl(el.dataset.url);
+            else if (el.dataset.tag) opts.openTag(el.dataset.tag);
+          };
+          // a link opens a moment after the press, unless a second press follows: a double or triple click selects
+          // its words (it opened on every press, so selecting a link's text was not possible - and an unresolved
+          // link made a note each time). Ctrl+click opens at once.
+          if (mod) { go(); return true; }
+          linkOpen.t = setTimeout(go, 260);
           return true;
         },
       },

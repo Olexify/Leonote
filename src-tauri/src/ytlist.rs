@@ -87,7 +87,7 @@ pub async fn yt_preview_keep(id: String, refresh: bool, state: tauri::State<'_, 
     }
     tauri::async_runtime::spawn_blocking(move || {
         use std::io::Read;
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(15)).build();
+        let agent = crate::net::builder().timeout(Duration::from_secs(15)).build();
         let mut bytes = Vec::new();
         match agent.get(&format!("https://i.ytimg.com/vi/{}/mqdefault.jpg", id)).call() {
             Ok(r) if r.status() == 200 => {

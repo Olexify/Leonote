@@ -39,7 +39,7 @@ export const ADJUSTMENTS = [
   { id: "photofilter", name: "Photo filter", icon: "filter", defaults: { colour: "#ec8a00", density: 25 } },
   { id: "gradientmap", name: "Gradient map", icon: "gradient", defaults: { stops: [{ at: 0, colour: "#0b1026" }, { at: 0.5, colour: "#c2255c" }, { at: 1, colour: "#ffe8a3" }] } },
   { id: "invert", name: "Invert", icon: "invert", defaults: {} },
-  { id: "posterize", name: "Posterise", icon: "steps", defaults: { levels: 4 } },
+  { id: "posterize", name: "Posterize", icon: "steps", defaults: { levels: 4 } },
   { id: "threshold", name: "Threshold", icon: "contrast", defaults: { level: 128 } },
 ];
 export const ADJUST_BY_ID = new Map(ADJUSTMENTS.map((a) => [a.id, a]));

@@ -551,8 +551,9 @@ export function mountSpaces(app, api, button) {
       h("div", { class: "space-foot" },
         gear,
         h("div", { class: "space-steps" },
-          h("button", { title: "Previous space (Alt+PageUp)", onclick: () => api.step(-1) }, icon("chevron", "is-back"), "Prev"),
-          h("button", { title: "Next space (Alt+PageDown)", onclick: () => api.step(1) }, "Next", icon("chevron"))),
+          // each with its key underneath, small, so the shortcut is learnt by looking
+          h("button", { title: "Previous space (Alt+PageUp)", onclick: () => api.step(-1) }, h("span", { class: "space-step-main" }, icon("chevron", "is-back"), "Prev"), h("span", { class: "space-key", text: "Alt PgUp" })),
+          h("button", { title: "Next space (Alt+PageDown)", onclick: () => api.step(1) }, h("span", { class: "space-step-main" }, "Next", icon("chevron")), h("span", { class: "space-key", text: "Alt PgDn" }))),
         bin.length ? h("button", { class: "btn space-bin", title: "Deleted spaces - bring one back", onclick: (e) => binMenu(e.currentTarget) }, icon("trash"), String(bin.length)) : null));
     const list = body;
 

@@ -899,7 +899,7 @@ export function createLens(api) {
       h("span", { class: "gx-lc-hintrow" }, list.map((e) => {
         const nd = api.node(e.i);
         return h("button", {
-          class: "gx-lc-hint", title: `Link this note to ‘${nd.label}’ — ${e.why}`,
+          class: "gx-lc-hint", title: `Link this note to ‘${nd.label}’ - ${e.why}`,
           onclick: () => writeLink(c.path, nd.id, false),
         }, h("span", { text: nd.label }), icon("plus"));
       })));

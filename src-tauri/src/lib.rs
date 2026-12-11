@@ -61,6 +61,7 @@ mod grant;
 mod webext;
 mod linkcard;
 mod plugins;
+mod net;
 #[cfg(test)]
 #[path = "ai_tests.rs"]
 mod ai_tests;
@@ -911,6 +912,13 @@ fn browser_keys_to_page(app: &tauri::App) {
             }
             Err(e) => trace(&format!("browser keys stay with WebView2: {}", e)),
         }
+        // Leonote's own window never offers saved sign-ins or form entries: the profile is shared with the browser
+        // tabs, so WebView2 put a website's saved password under the Settings search box. The tabs keep their
+        // own switch (Settings › Browser, webwin::passwords_in).
+        if let Ok(s4) = controller.CoreWebView2().and_then(|c| c.Settings()).and_then(|s| s.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4>()) {
+            let _ = s4.SetIsPasswordAutosaveEnabled(false);
+            let _ = s4.SetIsGeneralAutofillEnabled(false);
+        }
 
         // The microphone, for the app's own page only (the tabs' browser
         // keeps WebView2's prompt): a mic button here is the user's own
@@ -935,6 +943,32 @@ fn browser_keys_to_page(app: &tauri::App) {
             }));
             let mut token = 0i64;
             let _ = core.add_PermissionRequested(&handler, &mut token);
+
+            // The app's own page process dying left Edge's bare "This page is having a problem": loaded again
+            // on its own (unsaved text is offered back at start), at most once in 30 s so a page that dies at
+            // once cannot loop, and why it died goes to ~/.leonote/crashes.log
+            {
+                use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2ProcessFailedEventArgs2, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED};
+                static LAST: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+                let failed = webview2_com::ProcessFailedEventHandler::create(Box::new(|sender, args| {
+                    let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
+                    let mut kind = Default::default();
+                    let _ = args.ProcessFailedKind(&mut kind);
+                    let (mut reason, mut code) = (Default::default(), 0i32);
+                    if let Ok(a2) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() { let _ = a2.Reason(&mut reason); let _ = a2.ExitCode(&mut code); }
+                    let line = format!("{} main window: kind {} reason {} exit code {}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), kind.0, reason.0, code);
+                    let p = home_dir().join(".leonote").join("crashes.log");
+                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) { use std::io::Write; let _ = f.write_all(line.as_bytes()); }
+                    if kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED { return Ok(()); }
+                    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+                    if last.is_some_and(|t| t.elapsed().as_secs() < 30) { return Ok(()); }
+                    *last = Some(Instant::now());
+                    let _ = sender.Reload();
+                    Ok(())
+                }));
+                let mut t = 0i64;
+                let _ = core.add_ProcessFailed(&failed, &mut t);
+            }
 
             // A YouTube page asked for from inside the app's own page - the embedded player's "Watch on
             // YouTube" - opens in the Player's browser, not in a window of its own
@@ -1257,14 +1291,22 @@ async fn reveal_settings(state: State<'_, AppState>) -> Result<(), String> {
     tauri_plugin_opener::reveal_item_in_dir(p).map_err(|e| e.to_string())
 }
 
-/// http(s) only: a note can contain any link text, and `file:` or a custom
-/// protocol handler from the webview is a code-execution path.
+/// http(s) and mailto only: a note can contain any link text, and `file:` or a custom
+/// protocol handler from the webview is a code-execution path. mailto: only opens a new mail;
+/// ms-settings: pages are Windows' own settings (the microphone's privacy switch, the sound devices).
+fn openable_url(url: &str) -> bool {
+    let l = url.trim().to_ascii_lowercase();
+    ["http://", "https://", "mailto:", "ms-settings:"].iter().any(|p| l.starts_with(p))
+}
+#[test]
+fn openable_url_keeps_to_web_and_mail() {
+    for ok in ["https://x.org", " HTTP://x", "mailto:a@b.c", "ms-settings:privacy-microphone"] { assert!(openable_url(ok), "{ok}"); }
+    for bad in ["file:///C:/Windows/calc.exe", "javascript:alert(1)", "C:\\x.exe", "ms-excel:ofe|u|x", "mailto", ""] { assert!(!openable_url(bad), "{bad}"); }
+}
 #[tauri::command]
 async fn open_url(url: String) -> Result<(), String> {
-    let l = url.trim().to_ascii_lowercase();
-    // ms-settings: pages are Windows' own settings (the microphone's privacy switch, the sound devices)
-    if !(l.starts_with("http://") || l.starts_with("https://") || l.starts_with("ms-settings:")) {
-        return Err("only http(s) links can be opened".into());
+    if !openable_url(&url) {
+        return Err("only web and email links can be opened".into());
     }
     tauri_plugin_opener::open_url(url.trim(), None::<&str>).map_err(|e| e.to_string())
 }
@@ -1351,7 +1393,7 @@ async fn file_read_text(path: String, state: State<'_, AppState>) -> Result<Stri
 #[tauri::command]
 async fn open_path(path: String, state: State<'_, AppState>) -> Result<(), String> {
     let abs = vault::resolve(&state.paths.vault, &path)?;
-    if vault::is_launchable(&path) {
+    if vault::launchable_at(&path, &abs) {
         return Err(format!("{} is a program or shortcut - use Show in Explorer to open it from there", path));
     }
     tauri_plugin_opener::open_path(abs, None::<&str>).map_err(|e| e.to_string())
@@ -1904,6 +1946,15 @@ async fn app_restart(app: AppHandle) {
     app.request_restart();
 }
 
+/// The main window's page drawn again (a new interface language): its browser views closed, the page reloaded.
+/// No new process and no second WebView2 starting up, so it is light where a restart was not.
+#[tauri::command]
+async fn app_redraw(app: AppHandle) {
+    trace("app_redraw from frontend");
+    webwin::close_over_page(&app).await;
+    if let Some(wv) = app.get_webview("main") { let _ = wv.reload(); }
+}
+
 /// On exit: stop watching (an RDCW registration holds directory handles) and
 /// compact, so the Python app - which reads the snapshot once at launch -
 /// starts from current state.
@@ -1928,6 +1979,8 @@ fn on_exit(app: &AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // offline mode: the web views and the HTTP libraries get a dead end before anything is made (net.rs)
+    net::apply_at_start();
     // a phone has no home folder: the app's own private storage is it (the vault, ~/.leonote, the tasks), named by the
     // package the process runs as. ponytail: private to the app; a vault the user picks (or Drive) comes next.
     #[cfg(target_os = "android")]
@@ -2192,6 +2245,7 @@ pub fn run() {
             text_save,
             vault_candidates,
             app_restart,
+            app_redraw,
             vault_missing,
             welcome_text,
             rescue_keep,
@@ -2277,7 +2331,7 @@ pub fn run() {
             external::unindexed_find, external::unindexed_names, external::no_index_set,
             grant::pick_open, grant::pick_save, grant::pick_save_done,
             script::script_open, script::script_start, script::script_path,
-            claude_import::claude_import, update::update_check, update::update_fetch, update::update_apply, update::update_install_quit, apkupdate::apk_fetch, apkupdate::apk_install,
+            claude_import::claude_import, net::offline_get, net::offline_set, update::update_check, update::update_fetch, update::update_apply, update::update_install_quit, apkupdate::apk_fetch, apkupdate::apk_install,
             drive::drive_status, drive::drive_connect, drive::drive_disconnect, drive::drive_sync,
             viewer::viewer_open, viewer::viewer_start, viewer::viewer_siblings, viewer::viewer_trash,
             oauth::oauth_listen,

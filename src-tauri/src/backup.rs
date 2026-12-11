@@ -1326,7 +1326,7 @@ fn tool_extract(path: &str, entries: &[String], into: &Path, no_dots: bool) -> R
     }
     quiet(&mut cmd);
     let out = cmd.output().map_err(|e| format!("run {}: {}", exe.display(), e))?;
-    if !out.status.success() { return Err(format!("extraction failed: {}", String::from_utf8_lossy(&out.stderr).trim())); }
+    if !out.status.success() { let why = String::from_utf8_lossy(&out.stderr).trim().to_string(); return Err(if why.is_empty() { "Could not unpack it - the archive may be damaged or need a password".into() } else { format!("Could not unpack it: {why}") }); }
     // how many files came out: what the tool listed, or every file of the archive
     let want: std::collections::HashSet<&str> = entries.iter().map(|s| s.as_str()).collect();
     let n = tool_list(path)?.into_iter().filter(|e| !e.dir && !(no_dots && dot_path(Path::new(&e.name))) && (want.is_empty() || want.contains(e.name.as_str()) || want.iter().any(|w| e.name.starts_with(&format!("{}/", w))))).count();

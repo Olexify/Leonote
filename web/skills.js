@@ -422,7 +422,7 @@ export function createSkills(app) {
       const runs = S.skillRuns || [];
       body.replaceChildren(...(skills.length ? skills.map((sk) => {
         const last = runs.find((x) => x.path === sk.path);
-        const logEl = last ? h("details", { class: "sk-log", open: focusPath === sk.path }, h("summary", { text: `Last run ${new Date(last.at).toLocaleString()} · ${last.trigger} · ${last.ok ? "done" : "stopped"}${last.proposals ? ` · ${last.proposals} to review` : ""}` }),
+        const logEl = last ? h("details", { class: "sk-log", open: focusPath === sk.path }, h("summary", { text: (last.ok ? `Last run ${new Date(last.at).toLocaleString()} · ${last.trigger} · done${last.proposals ? ` · ${last.proposals} to review` : ""}` : `Last run ${new Date(last.at).toLocaleString()} · ${last.trigger} · stopped${last.proposals ? ` · ${last.proposals} to review` : ""}`) }),
           ...last.log.map((l) => h("div", { class: "sk-log-line" + (l.ok ? "" : " is-bad"), text: `${l.n ? l.n + ". " : ""}${l.text}` }))) : null;
         return h("div", { class: "sk-item" + (sk.errors.length ? " is-bad" : "") },
           h("div", { class: "sk-item-head" },

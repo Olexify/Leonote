@@ -498,10 +498,13 @@ pub async fn project_git(app: tauri::AppHandle, root: String, action: String, ar
     let writes = !matches!(action.as_str(), "status" | "diff" | "log" | "branches");
     let r = if writes { root_to_change(&app, &root, &state)? } else { root_of(&root, &state)? };
     let a = arg.unwrap_or_default();
-    if a.starts_with('-') {
+    // a commit message goes in after -m, so git never reads it as an option; "- fixed x" is a fine message
+    if a.starts_with('-') && action != "commit" {
         return Err("that cannot start with a dash".into());
     }
     // these run with the repository's own setup, the reads below do not
+    // offline mode: git's push, pull and fetch reach a remote by themselves - refused
+    if matches!(action.as_str(), "push" | "pull" | "fetch") && crate::net::offline() { return Err(crate::net::OFF.into()); }
     if matches!(action.as_str(), "switch" | "branch-new" | "commit" | "push" | "pull" | "fetch") {
         let named = programs_named(&r);
         if !named.is_empty() { crate::grant::allow_git_repo(&app, &r, &named)?; }

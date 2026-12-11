@@ -4,7 +4,7 @@
 // move to the trash from the map or the list. Its own view; a folder's "Disk space…" opens it there.
 // The counting is done in Rust (sizes.rs), nothing is kept.
 
-import { h } from "./util.js";
+import { h, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { menu, confirmDialog } from "./ui.js";
 import { fmtSize } from "./fileview.js";
@@ -155,7 +155,7 @@ export function mountSpace(app, el) {
       { label: "Show in Explorer", icon: "reveal", run: () => app.host.externalReveal(p).catch(fail) },
       { label: "Copy the path", icon: "link", run: () => navigator.clipboard.writeText(p).then(() => app.toast("Copied", { ms: 1400 })) },
       "sep",
-      { label: relOf(p) == null ? "Move to the Recycle Bin…" : "Move to the trash…", icon: "trash", danger: true, run: () => trashIt(p, dir) },
+      { label: relOf(p) == null ? "Move to Recycle Bin…" : "Move to trash…", icon: "trash", danger: true, run: () => trashIt(p, dir) },
     ]);
   }
   const row = (p, dir, size, max, sub) => h("button", { class: "sz-row", title: p, onclick: () => openIt(p, dir), oncontextmenu: (e) => rowMenu(e, p, dir) },
@@ -265,7 +265,7 @@ export function mountSpace(app, el) {
         if (d.done) { running = 0; return; }
         await new Promise((ok) => setTimeout(ok, 250));
       }
-    } catch (e) { if (n === asked) total.textContent = String(e); }
+    } catch (e) { if (n === asked) total.textContent = plainError(e); }
     finally { if (starting === n) starting = 0; }
   }
   // the map follows the view's size

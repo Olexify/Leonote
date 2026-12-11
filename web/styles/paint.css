@@ -137,7 +137,7 @@
 .pt-right { right: var(--pt-pad); gap: 8px; pointer-events: none; }
 .pt-right > * { pointer-events: auto; }
 .pt-layers { flex: 1 1 0; min-height: 180px; display: flex; flex-direction: column; overflow: hidden; }
-.pt-adjust { flex: 0 1 auto; max-height: 58%; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
+.pt-adjust { flex: 0 1 auto; max-height: 58%; display: flex; flex-direction: column; overflow-x: hidden; overflow-y: auto; }
 .pt-adjust > * { flex: none; }
 .pt-adj-sec { border-top: 1px solid var(--line); margin-top: 4px; }
 .pt-lay-props { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; }
@@ -225,7 +225,7 @@
 .pt-lay-bar .pt-icon { flex: 1; }
 
 /* ── brush panel ─────────────────────────────────────────────────────────── */
-.pt-brush-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 0 6px 8px; }
+.pt-brush-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 6px 8px; }
 .pt-brush-scroll .fsec-list { margin-top: 4px; }
 .pt-fam-items { display: flex; flex-direction: column; gap: 1px; }
 .pt-brush-item {
@@ -680,7 +680,7 @@
 .pt-anim-btn:hover { color: var(--text); }
 .pt-anim-btn.is-on { color: var(--accent); background: var(--accent-wash); }
 .pt-anim-head .btn { margin-left: 4px; }
-.pt-anim-strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: thin; }
+.pt-anim-strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 2px 2px 4px; }
 .pt-anim-thumb { position: relative; flex: none; padding: 3px; border-radius: 8px; background: var(--hover); line-height: 0; }
 .pt-anim-thumb.is-on { box-shadow: 0 0 0 2px var(--accent); }
 .pt-anim-thumb-img { max-height: 64px; max-width: 72px; border-radius: 5px; display: block; }
@@ -712,6 +712,15 @@
 .pt-measure-label { position: absolute; z-index: 5; pointer-events: none; padding: 4px 8px; border-radius: 7px; background: rgba(12, 13, 16, .82); color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
 .pt-measure-label .is-ok { color: #7ee2a8; }
 .pt-measure-label[hidden] { display: none; }
+.pt-measure-labels { display: contents; }
+/* the Measure tool's bar: how to use it, keep or replace, and Clear */
+.pt-measure-hint { position: absolute; z-index: 7; left: 50%; bottom: calc(var(--pt-pad, 10px) + 36px); transform: translateX(-50%); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 40px); padding: 4px 4px 4px 12px; border-radius: 9px; background: rgba(12, 13, 16, .86); color: #d8d8dc; font-size: 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, .35); white-space: nowrap; }
+.pt-measure-hint[hidden] { display: none; }
+.pt-measure-how { overflow: hidden; text-overflow: ellipsis; min-width: 0; color: #b6b6bd; }
+.pt-measure-hint button { flex: none; height: 24px; padding: 0 9px; border-radius: 6px; color: #e4e4e8; background: rgba(255, 255, 255, .08); font-size: 12px; }
+.pt-measure-hint button:hover:not(:disabled) { background: rgba(255, 255, 255, .16); }
+.pt-measure-hint button:disabled { opacity: .45; }
+.pt-measure-keep.is-on { color: var(--accent); }
 .pt[data-tool="measure"] .pt-canvas { cursor: crosshair; }
 
 /* Studio's quick actions (/) */
@@ -724,7 +733,7 @@
 .pt-quick-row kbd { font-size: 11px; color: var(--text-3); }
 
 /* Animate's rows: a layer per row, a frame per column */
-.pt-anim-rows { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow: auto; padding: 4px 2px; scrollbar-width: thin; }
+.pt-anim-rows { display: flex; flex-direction: column; gap: 3px; max-height: 220px; overflow: auto; padding: 4px 2px; }
 .pt-anim-rows[hidden] { display: none; }
 .pt-anim-row { display: flex; align-items: center; gap: 3px; }
 .pt-anim-rowname { position: sticky; left: 0; z-index: 1; flex: none; width: 84px; padding-right: 6px; font-size: 11.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--surface-2); }
@@ -747,3 +756,5 @@
 /* where a new drawing is saved, at the foot of the New drawing sheet */
 .pt-folder-btn { flex: 0 1 auto; min-width: 0; max-width: 260px; display: inline-flex; align-items: center; gap: 6px; }
 .pt-folder-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Studio: the hint sits between the tool rail and the right-hand panels (they float over the canvas), not across them */
+.pt > .pt-measure-hint { left: 62px; right: 270px; transform: none; margin-inline: auto; width: max-content; max-width: calc(100% - 332px); }

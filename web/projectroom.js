@@ -7,7 +7,7 @@
 // chats on the right - an AI tab group bound to the folder, the brief going
 // along with every question. Each project can have its own space.
 
-import { h, debounce, basename, dirname } from "./util.js";
+import { h, debounce, basename, dirname, relTime, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { menu } from "./ui.js";
 import { frontMatter } from "./frontmatter.js";
@@ -716,7 +716,7 @@ export function mountRoom(app, el) {
       // the room moved on while it was loading: let it go, or it would stay alive with no screen and save over the file
       if (lens !== "board" || !host.isConnected) { b.destroy(); return; }
       board = { destroy: () => { save.flush(); b.destroy(); } };
-    } catch (e) { fill(host, h("div", { class: "room-empty", text: "Could not open the board: " + e })); }
+    } catch (e) { fill(host, h("div", { class: "room-empty", text: "Could not open the board: " + plainError(e) })); }
   }
 
   const resolver = () => makeResolver(vault.notes.keys(), (t, from) => vault.resolve(t, from));
@@ -993,7 +993,7 @@ export function mountRoom(app, el) {
     if (!n) return;
     try { await vault.write(p.brief, setFrontField(n.content, "status", status), {}); paint(); } catch (e) { app.toast(`Could not mark ${p.name || "the workspace"} as ${status}: ${(e && e.message) || e}`, { kind: "error" }); }
   }
-  const agoText = (t) => { if (!t) return "nothing yet"; const s2 = (Date.now() - t) / 1000; return s2 < 3600 ? `${Math.max(1, Math.round(s2 / 60))} min ago` : s2 < 86400 ? `${Math.round(s2 / 3600)} h ago` : s2 < 86400 * 30 ? `${Math.round(s2 / 86400)} days ago` : new Date(t).toLocaleDateString(); };
+  const agoText = (t) => (t ? relTime(t) : "nothing yet");
   function overview() {
     const all = projects();
     const groups = S.aiThreadGroups || [];

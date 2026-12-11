@@ -178,13 +178,13 @@ export function mountNoteIds(app) {
     remember();
     if (fixed.length) {
       const k = fixed.reduce((a, f) => a + f.notes, 0);
-      app.toast(`${fixed.length === 1 ? `“${basename(fixed[0].to)}” was` : `${fixed.length} notes were`} renamed or moved outside Leonote - found by ${fixed.length === 1 ? "its id" : "their ids"}; ${k} note${k === 1 ? "" : "s"} relinked`, {
+      app.toast((fixed.length === 1 ? `${fixed.length === 1 ? `“${basename(fixed[0].to)}” was` : `${fixed.length} notes were`} renamed or moved outside Leonote - found by its id; ${k} note${k === 1 ? "" : "s"} relinked` : `${fixed.length === 1 ? `“${basename(fixed[0].to)}” was` : `${fixed.length} notes were`} renamed or moved outside Leonote - found by their ids; ${k} note${k === 1 ? "" : "s"} relinked`), {
         ms: 9000, action: { label: "Which", run: () => report(fixed) },
       });
     }
     const miss = Object.keys(missing).length;
     if (miss && !quiet) {
-      app.toast(`${miss === 1 ? `“${basename(Object.values(missing)[0])}”` : `${miss} linked notes`} went missing - the links to ${miss === 1 ? "it" : "them"} lead nowhere`, {
+      app.toast((miss === 1 ? `${miss === 1 ? `“${basename(Object.values(missing)[0])}”` : `${miss} linked notes`} went missing - the links to it lead nowhere` : `${miss === 1 ? `“${basename(Object.values(missing)[0])}”` : `${miss} linked notes`} went missing - the links to them lead nowhere`), {
         kind: "error", ms: 12000, action: { label: "Fix…", run: fixer },
       });
     }

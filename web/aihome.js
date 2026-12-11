@@ -12,7 +12,7 @@ import { icon } from "./icons.js";
 import { mountChatTabs } from "./aitabs.js";
 
 const ROUTES = {
-  ask: "a question, or something to think through, write, explain or summarise",
+  ask: "a question, or something to think through, write, explain or summarize",
   task: "something to do later - a to-do or a reminder",
   note: "a thought, idea or piece of information to keep",
   search: "looking for something already written in the notes",
@@ -176,7 +176,7 @@ export function mountAiHome(app, el) {
     let props = [];
     try { props = await app.host.proposalsList(); } catch {}
     const rows = [
-      ...(S.skillRuns || []).map((r) => ({ at: r.at, icon: "bolt", text: `${r.name}: ${r.ok ? "done" : "stopped"}${r.proposals ? ` · ${r.proposals} edit${r.proposals === 1 ? "" : "s"} proposed` : ""}`, sub: r.trigger, run: () => app.skills.panel(r.path) })),
+      ...(S.skillRuns || []).map((r) => ({ at: r.at, icon: "bolt", text: (r.ok ? `${r.name}: done${r.proposals ? ` · ${r.proposals} edit${r.proposals === 1 ? "" : "s"} proposed` : ""}` : `${r.name}: stopped${r.proposals ? ` · ${r.proposals} edit${r.proposals === 1 ? "" : "s"} proposed` : ""}`), sub: r.trigger, run: () => app.skills.panel(r.path) })),
       ...(S.jevLog || []).map((r) => ({ at: r.at, icon: "sparkles", text: "Jev " + r.text, sub: "Jev" })),
       ...(app.activity || []).map((r) => ({ at: r.at, icon: "brain", text: `${r.by}: ${r.text}`, sub: "agent", run: r.path ? () => app.openNote(r.path, { newTab: true }) : null })),
     ].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 80);

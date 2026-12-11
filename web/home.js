@@ -63,7 +63,7 @@ export function mountHome(app, el) {
 
   function setKind(k) {
     kind = k;
-    kindBtn.replaceChildren(icon(k === "task" ? "checkSquare" : "calendar"), k === "task" ? "Task" : "Today's note");
+    kindBtn.replaceChildren(icon(k === "task" ? "checkSquare" : "today"), k === "task" ? "Task" : "Today's note");
     capInput.placeholder = k === "task" ? (TOUCH ? "What needs doing?" : "What needs doing?   !h  @tomorrow  ^fri") : "Jot something into today's note…";
   }
   setKind("task");
@@ -86,6 +86,21 @@ export function mountHome(app, el) {
     capInput.value = "";
   });
 
+  // the first steps, as [done, label, how, run]; null once hidden, all done, or not someone new
+  function firstSteps(app, today) {
+    if (app.settings.firstStepsHidden || app.vault.notes.size > 20) return null;
+    const notes = [...app.vault.notes.values()];
+    const list = [
+      [notes.length > 0, "Write your first note", "Ctrl+N - or press Ctrl+O and type a name", () => app.newNote({})],
+      [app.tasks.all.length > 0, "Add a task", "Type it in the box above and press Enter", () => capInput.focus()],
+      [!!app.vault.get(app.dailyPath(today)), "Start today's note", "A page for the day - Alt+D", () => app.openDaily()],
+      [notes.some((n) => /\[\[[^\]]+\]\]/.test(n.content || "")), "Link two notes", "Type [[ in a note and pick another one", () => app.palette("switcher")],
+      [!!app.settings.firstStepsPalette, "Find any command", "Ctrl+P lists everything Leonote can do", () => app.run("commands")],
+    ];
+    if (list.every((x) => x[0])) { setTimeout(() => app.setSetting("firstStepsHidden", true), 0); return null; }
+    return list;
+  }
+
   const card = (title, ic, action, ...kids) =>
     h("section", { class: "card" }, h("header", { class: "card-head" }, icon(ic), h("h2", { text: title }), action || null), ...kids);
 
@@ -103,7 +118,7 @@ export function mountHome(app, el) {
     stale = false;
     const now = new Date();
     const hr = now.getHours();
-    greet.textContent = hr < 5 ? "Good night" : hr < 12 ? "Good morning" : hr < 18 ? "Good afternoon" : "Good evening";
+    greet.textContent = hr < 5 || hr >= 18 ? "Good evening" : hr < 12 ? "Good morning" : "Good afternoon"; // "Good night" is a goodbye, so the small hours get the evening too
     date.textContent = now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
     const today = dayKey();
@@ -172,7 +187,7 @@ export function mountHome(app, el) {
     // today's note
     const dp = app.dailyPath(today);
     const dn = app.vault.get(dp);
-    const dailyCard = card("Today's note", "calendar", h("kbd", { text: "Alt D" }),
+    const dailyCard = card("Today's note", "today", h("kbd", { text: "Alt D" }),
       h("button", { class: "daily-open", onclick: () => app.openDaily() },
         dn ? h("span", { class: "daily-ex", text: excerpt(dn.content, 220) || "Empty so far" }) : h("span", { class: "daily-ex is-new", text: "Start today's note" }),
         icon("forward")));
@@ -215,6 +230,16 @@ export function mountHome(app, el) {
         : null,
       !pins.length ? h("div", { class: "sc-hint", text: "Right-click a note or file in the tree and Pin it: it waits here." }) : null) : null;
 
+    // first steps: for someone new (a vault of a few notes), each ticking itself once done; hidden for good when all
+    // are done or on Hide
+    const steps = firstSteps(app, today);
+    const stepsCard = steps ? card("First steps", "flag", h("button", { class: "link-btn", onclick: () => app.setSetting("firstStepsHidden", true) }, "Hide"),
+      h("div", { class: "fs-list" }, steps.map(([done, label, how, run]) =>
+        h("button", { class: "fs-row" + (done ? " is-done" : ""), disabled: done, onclick: run },
+          h("span", { class: "fs-box" }, done ? icon("check") : null),
+          h("span", { class: "fs-text" }, h("span", { class: "fs-label", text: label }), h("span", { class: "fs-how", text: how }))))),
+      h("div", { class: "fs-count", text: `${steps.filter((x) => x[0]).length} of ${steps.length} done` })) : null;
+
     // agents
     const acts = app.activity.slice(0, 7);
     const agentCard = card("Agent activity", "sparkles", h("span", { class: "live-dot" }, h("span", { class: "dot" }), "Live"),
@@ -228,7 +253,7 @@ export function mountHome(app, el) {
             h("button", { class: "link-btn", onclick: () => { app.setSetting("aiHomeTab", "setup"); app.openView("assistant"); } }, "How to connect one")));
 
     body.replaceChildren(
-      h("div", { class: "home-col" }, taskCard, areasCard, dailyCard),
+      h("div", { class: "home-col" }, stepsCard, taskCard, areasCard, dailyCard),
       h("div", { class: "home-col" }, habitCard, shortcutsCard, recentCard, agentCard));
   }
 

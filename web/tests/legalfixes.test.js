@@ -32,7 +32,7 @@ test("About asks for the donation goal only once opened, links a report for AI c
   about.opened();
   about.opened();
   assert.equal(asked, 1, "opening About asks once");
-  assert.ok(about.all().some((e) => e.tag === "a" && /^mailto:olexifyyy@gmail\.com/.test(e.href) && e.kids.includes("Report a problem with AI content")));
+  assert.ok(about.all().some((e) => e.tag === "a" && /^mailto:olexifyyy@gmail\.com/.test(e.href) && e.kids.includes("Report a problem")));
   const els = donateRow({ openUrl() {} }).all();
   els.find((e) => e.className === "don-pick" && e.all().some((k) => k.text === "BTC")).on.click();
   assert.ok(els.find((e) => e.className === "don-box").all().some((e) => /subject to sanctions/.test(e.text)));

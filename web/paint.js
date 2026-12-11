@@ -676,7 +676,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
     if (l.locked) { toast(`${l.name} is locked`, { ms: 1800 }); return false; }
     if (!l.visible) { toast(`${l.name} is hidden`, { ms: 1800 }); return false; }
     if (onMask && l.mask) return true;
-    if (l.kind === "text") { toast("This is live text. Rasterise it to paint on it.", { ms: 5000, action: { label: "Rasterise", run: () => rasterise(l.id) } }); return false; }
+    if (l.kind === "text") { toast("This is live text. Rasterize it to paint on it.", { ms: 5000, action: { label: "Rasterize", run: () => rasterise(l.id) } }); return false; }
     if (l.kind === "adjust" || l.kind === "group") {
       toast(`${l.kind === "group" ? "A group" : "An adjustment"} has no pixels of its own. Paint on its mask to say where it applies.`, { ms: 5200, action: { label: l.mask ? "Edit mask" : "Add a mask", run: () => (l.mask ? editMask(l.id, true) : addMask(l.id)) } });
       return false;
@@ -1228,7 +1228,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
     invalidate();
   }
 
-  /** `d` is the drag that just ended — `drag` itself is already cleared. */
+  /** `d` is the drag that just ended - `drag` itself is already cleared. */
   function selectEnd(d) {
     if (!liveSelect) { if (d.how === "replace") deselect(); return; }
     let box = d && d.box;
@@ -1405,7 +1405,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
       const l = layer();
       if (!l || l.locked) return;
       if (l.kind === "text") { drag = { kind: "textmove", start: p, before: layerSnapshot(), x: l.text.x, y: l.text.y, id: l.id }; return; }
-      if (!D.hasPixels(l)) { toast("Only layers with pixels can be moved. Rasterise a group to move it as one.", { ms: 3600 }); return; }
+      if (!D.hasPixels(l)) { toast("Only layers with pixels can be moved. Rasterize a group to move it as one.", { ms: 3600 }); return; }
       // nothing is lifted until the pointer actually moves: a click only picks
       // Alt held: a copy comes along, the original stays (as Photoshop's Alt-drag)
       drag = { kind: "lift", start: p, sp, layerId: l.id, borrowed, copy: e.altKey };
@@ -1904,7 +1904,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
 
   /**
    * Merge changes pixels AND the layer list, so it is one step that does both
-   * — two separate steps would let undo take back half a merge.
+   * - two separate steps would let undo take back half a merge.
    */
   function mergeDown(id) {
     const target = D.mergeTarget(doc, id);
@@ -1929,7 +1929,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
     if (!l) return;
     if (l.kind === "text") {
       if (textEdit && textEdit.id === id) commitText();
-      return structural("Rasterise text", () => { const t = D.layerOf(doc, id); t.kind = "raster"; delete t.text; });
+      return structural("Rasterize text", () => { const t = D.layerOf(doc, id); t.kind = "raster"; delete t.text; });
     }
     if (l.kind !== "group") return;
     const pixels = engine.rasterise(id);
@@ -2413,7 +2413,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
       { label: "Duplicate", icon: "copy", keys: "Ctrl+J", run: () => duplicateLayer(l.id) },
       l.kind !== "group" ? { label: "Put in a new group", icon: "folder", keys: "Ctrl+G", run: () => { selectedId = l.id; addGroup({ wrap: true }); } } : null,
       D.mergeTarget(doc, l.id) ? { label: "Merge down", icon: "layers", keys: "Ctrl+E", run: () => mergeDown(l.id) } : null,
-      l.kind === "text" ? { label: "Rasterise the text", icon: "brush", run: () => rasterise(l.id) } : null,
+      l.kind === "text" ? { label: "Rasterize the text", icon: "brush", run: () => rasterise(l.id) } : null,
       l.kind === "group" ? { label: "Merge the group into one layer", icon: "layers", run: () => rasterise(l.id) } : null,
       "sep",
       { label: l.mask ? "Paint on the mask" : engine.selection ? "Mask to the selection" : "Add a mask", icon: "circleShape", run: () => addMask(l.id) },
@@ -2608,6 +2608,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
     renderOpts();
     root.dataset.tool = id;
     cursor.hidden = !PAINTS.has(id);
+    measure.setActive(id === "measure");
     invalidate();
   }
 
@@ -2651,7 +2652,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
       h("button", { class: "pt-icon", title: "Fit to window (Shift+1)", onclick: () => fit() }, svg(I.fit)),
       h("button", { class: "pt-icon", title: "100% (Shift+0)", onclick: () => zoomTo(1, view.cx, view.cy) }, icon("actualSize")),
       h("button", { class: "pt-icon", title: "Turn the view 90° (Shift+R) · hold R and drag to turn it freely", onclick: () => { view.angle += Math.PI / 2; invalidate(); scheduleStatus(); } }, svg(I.rotate)),
-      h("button", { class: "pt-icon" + (view.flip ? " is-on" : ""), title: "Mirror the view (F) — shows the drawing flipped without changing it, to catch what your eye has got used to", onclick: flipView }, svg(I.mirror)),
+      h("button", { class: "pt-icon" + (view.flip ? " is-on" : ""), title: "Mirror the view (F) - shows the drawing flipped without changing it, to catch what your eye has got used to", onclick: flipView }, svg(I.mirror)),
       h("div", { class: "pt-top-sep" }),
       onMask ? h("button", { class: "pt-chip is-mask", title: "Strokes go to the mask: black hides, white shows. Click to go back to the layer (Esc).", onclick: () => { setOnMask(false); renderLayers(); } }, svg(I.mask), "Editing mask") : null,
       onMask ? h("div", { class: "pt-seg pt-maskview", title: "What you look at while you paint the mask" },
@@ -2851,7 +2852,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
       h("span", { class: "pt-stat pt-zoom", text: `${Math.round(view.zoom * 100)}%`, title: "Click to fit", onclick: () => fit() }),
       deg ? h("span", { class: "pt-stat pt-zoom", text: `${deg}°`, title: "The view is turned. Click to straighten it.", onclick: () => { view.angle = 0; invalidate(); scheduleStatus(); } }) : null,
       view.flip ? h("span", { class: "pt-stat pt-sel", text: "mirrored", title: "The view is mirrored (F). The picture itself is not." }) : null,
-      engine.selection ? h("span", { class: "pt-stat pt-sel", text: `selection ${Math.round(engine.selection.box.w)} × ${Math.round(engine.selection.box.h)}`, title: "Escape to deselect" }) : null,
+      engine.selection ? h("span", { class: "pt-stat pt-sel", text: `selection ${Math.round(engine.selection.box.w)} × ${Math.round(engine.selection.box.h)}`, title: "Esc to deselect" }) : null,
       h("span", { class: "pt-spacer" }),
       h("span", { class: "pt-stat", title: `${brush.size | 0} px · flow ${Math.round(brush.flow * 100)}%`, text: `${B.PRESET_BY_ID.get(brushId)?.name || "Brush"} ${Math.round(brush.size)}px` }),
       h("span", { class: "pt-stat", title: `Undo holds ${hs.steps} step${hs.steps === 1 ? "" : "s"}, ${fmtBytes(hs.bytes)} of a ${fmtBytes(hs.budget)} budget${hs.dropped ? `; ${hs.dropped} older step${hs.dropped === 1 ? "" : "s"} dropped` : ""}`, text: `undo ${hs.steps} · ${fmtBytes(hs.bytes)}` }),
@@ -3026,7 +3027,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
     ["Colour", [["Alt", "Pick a colour while painting"], ["X", "Swap the two colours"], ["D", "Black and white"], ["K", "The colour picker"], ["Alt+Backspace", "Fill with the colour"], ["Ctrl+Backspace", "Fill with the second colour"], ["Ctrl+I", "Invert the layer's colours"]]],
     ["Select and move", [["Click", "Pick a piece (or its layer)"], ["Ctrl + click", "The same, with a brush in hand"], ["Delete", "Remove what is picked"], ["Arrows", "Nudge 1 px · Shift 10 px"], ["Ctrl+T", "Scale and turn"], ["Enter  Esc", "Apply, cancel"], ["Ctrl+J", "Copy it to its own layer"], ["Ctrl+A  Ctrl+D", "Select all, deselect"], ["Ctrl+Shift+I", "Invert the selection"], ["Shift  Alt", "Add to, take from the selection"], ["Ctrl + click", "Add a piece; on a picked one, let it go"]]],
     ["Layers", [["Ctrl+Shift+N", "New layer"], ["Ctrl+J", "Duplicate"], ["Ctrl+E", "Merge down"], ["Ctrl+G", "Group"], ["Alt+[  Alt+]", "Layer below, above"], ["Ctrl+[  Ctrl+]", "Move the layer down, up"], ["Ctrl + click a layer", "Select what is on it"], ["Alt + click the eye", "Show only that layer"], ["\\", "Paint the mask, seen as a red film"], ["Alt + click a mask", "The mask alone"], ["Shift+Alt + click", "The red film"], ["Shift + click a mask", "Switch it off"]]],
-    ["View", [["Space", "Pan"], ["Wheel", "Zoom"], ["Ctrl+0  Ctrl+1", "Fit, 100%"], ["Ctrl + =  Ctrl + -", "Zoom in, out"], ["R  Shift+R", "Turn the view freely, by 90°"], ["F", "Mirror the view"], ["Ctrl+R", "Rulers; drag a guide out, back in to remove it"], ["Tab", "Hide the panels"], ["Ctrl+L  M  U", "Levels, curves, hue"], ["Ctrl+Shift+E", "Export"]]],
+    ["View", [["Space", "Pan"], ["Wheel", "Zoom"], ["Ctrl+0  Ctrl+1", "Fit, 100%"], ["Ctrl + =  Ctrl + -", "Zoom in / out"], ["R  Shift+R", "Turn the view freely, by 90°"], ["F", "Mirror the view"], ["Ctrl+R", "Rulers; drag a guide out, back in to remove it"], ["Tab", "Hide the panels"], ["Ctrl+L  M  U", "Levels, curves, hue"], ["Ctrl+Shift+E", "Export"]]],
   ];
   let sheetEl = null;
   function shortcutSheet() {
@@ -3098,7 +3099,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
     }
     if (ek === "Enter" && crop) { e.preventDefault(); applyCrop(); return; }
     if (ek === "Enter" && engine.floating) { e.preventDefault(); commitFloat(); renderTop(); renderOpts(); return; }
-    if (ek === "Delete" || ek === "Backspace") { e.preventDefault(); deletePicked(); return; }
+    if (ek === "Delete" || ek === "Backspace") { e.preventDefault(); if (tool === "measure" && measure.removeSelected()) return; deletePicked(); return; }
     if (e.altKey && (ek === "[" || ek === "]")) { // the layer below, the layer above
       e.preventDefault();
       const i = doc.layers.findIndex((l) => l.id === selectedId);
@@ -3223,7 +3224,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
   let trailingDone = null; // settles a waiting autosave's promise when another save takes its place (or the tab goes)
 
   /**
-   * A save re-encodes every layer as a PNG — a few hundred milliseconds on a
+   * A save re-encodes every layer as a PNG - a few hundred milliseconds on a
    * 4000 × 4000 canvas. The file view asks for one a moment after each
    * change, which is right for a text file and far too eager here, so an
    * automatic save waits until a few seconds have passed since the last one.
@@ -3278,7 +3279,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
 
   /**
    * Hidden tab: stop the frame loop and hand back every big bitmap that can
-   * be rebuilt. Layer bitmaps stay — they are the document — but the stroke
+   * be rebuilt. Layer bitmaps stay - they are the document - but the stroke
    * scratch, the buffer pool, the tip cache and the checkerboard all go.
    */
   function sleep() {
@@ -3497,7 +3498,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
 
 /**
  * `replaceChildren` is the raw DOM call, and it turns a null into the word
- * "null" on screen — unlike `h()`, which drops them. Every panel here is
+ * "null" on screen - unlike `h()`, which drops them. Every panel here is
  * built with `a ? node : null` holes, so they all go through this.
  */
 export function fill(el, ...kids) {

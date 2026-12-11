@@ -132,6 +132,9 @@ export function createMockBackend() {
     notes.set(p, { path: p, content: `---\ntags: [a${d}]\n---\n# Note ${i}\n\n${"Some words of a paragraph. ".repeat(70)}\n- [ ] a task [[Note ${(i + 1) % big}]] #t${i % 100}\n`, mtime: ago(i) });
   }
   const folders = new Set(["Projects", "Ideas", "Daily", "Archive"]);
+  // ?mock&fresh: a first start - an empty vault, no tasks, no settings (what someone new to Leonote sees)
+  const fresh = new URLSearchParams(location.search).has("fresh");
+  if (fresh) { notes.clear(); folders.clear(); }
   const tasks = [
     task("Back up the photo folder", { priority: "high", due_date: key(today) }),
     task("Renew domain before it lapses", { due_date: key(new Date(today.getTime() - 86400000)), priority: "medium" }),
@@ -150,7 +153,8 @@ export function createMockBackend() {
     log[d] = habitIds.filter((_, j) => Math.sin(i * (j + 1.3)) > -0.35 && !(i === 0 && j > 0));
   }
   let habits = { habits: [{ id: habitIds[0], name: "Morning walk" }, { id: habitIds[1], name: "Drink water" }, { id: habitIds[2], name: "Read 20 pages" }], log };
-  let settings = {};
+  // kept over a reload (the language switch redraws the page), as the real app keeps them on disk
+  let settings = (() => { try { return JSON.parse(sessionStorage.getItem("mock-settings")) || {}; } catch { return {}; } })();
   let priorities = [
     { id: "a1", title: "Health", notes: "Move every day, sleep well.", subtasks: [{ id: "s1", text: "Walk 30 minutes five days a week", done: false }] },
     { id: "a2", title: "Work", notes: "Ship the side project.", subtasks: [{ id: "s2", text: "Write the landing page", done: true }, { id: "s3", text: "Collect feedback", done: false }] },
@@ -246,7 +250,7 @@ export function createMockBackend() {
   const webWins = new Map();
 
   const api = {
-    boot: () => { if (/missing-vault/.test(location.search)) throw "vault-missing:D:/Notes"; return { vault: "C:\\Users\\you\\LeoNote", notes: [...notes.values()], folders: [...folders], tasks: structuredClone(tasks), habits: structuredClone(habits), settings, recurring: structuredClone(recurring), stats: structuredClone(stats), priorities: structuredClone(priorities), ms: 3.2,
+    boot: () => { if (/missing-vault/.test(location.search)) throw "vault-missing:D:/Notes"; if (fresh) { tasks.length = 0; mockFiles.length = 0; habits.habits = []; Object.assign(stats, { xp: 0, tasks_created: 0, tasks_done: 0, pomo_total_work_secs: 0 }); } return { vault: "C:\\Users\\you\\LeoNote", notes: [...notes.values()], folders: [...folders], tasks: structuredClone(tasks), habits: structuredClone(habits), settings, recurring: structuredClone(recurring), stats: structuredClone(stats), priorities: structuredClone(priorities), ms: 3.2,
       files: [...mockFiles],
       positions: {}, vault_abs: "", data_dir: "user", data_root: "C:\\Users\\you\\.leonote", open_paths: [], ...(new URLSearchParams(location.search).has("play") ? { packaged: true, store: "Google Play" } : {}) }; }, // ?play: the Google Play build
     note_write: ({ path, content }) => { notes.set(path, { path, content, mtime: Date.now() }); return Date.now(); },
@@ -318,7 +322,7 @@ export function createMockBackend() {
       return { patch, bad: 0 };
     },
     habits_save: ({ data }) => { habits = data; return null; },
-    settings_save: ({ data }) => { settings = data; return null; },
+    settings_save: ({ data }) => { settings = data; try { sessionStorage.setItem("mock-settings", JSON.stringify(data)); } catch {} return null; },
     reveal: () => null,
     reveal_settings: () => null,
     app_quit: () => null,
@@ -376,6 +380,7 @@ export function createMockBackend() {
     graph_save: ({ data }) => { try { localStorage.setItem("leonote.mock.graph", JSON.stringify(data)); } catch {} return null; },
     vault_candidates: () => [{ path: "G:\\Vaults\\Personal", name: "Personal", exists: true, open: true }, { path: "G:\\Vaults\\Archive", name: "Archive", exists: true, open: false }],
     app_restart: () => { location.reload(); return null; },
+    app_redraw: () => { location.reload(); return null; },
     backup_export: ({ path, password, includeVault }) => {
       if (!password || password.length < 8) throw new Error("password too short");
       mockBackup = { password, includes_vault: !!includeVault };
@@ -726,6 +731,8 @@ See [[Welcome]] and https://example.com for more.`.split(/(?<= )/);
     autostart_set: ({ enabled }) => enabled,
     autostart_repoint: () => true,
     welcome_text: () => "# Welcome to Leonote (mock)",
+    offline_get: () => !!window.__mockOffline,
+    offline_set: ({ on }) => { window.__mockOffline = !!on; return !!on; },
     rescue_keep: () => null, rescue_drop: () => null, rescue_list: () => [],
     open_url: ({ url }) => { window.open(url, "_blank"); return null; },
     // media libraries outside the vault: a folder of made-up songs, so the

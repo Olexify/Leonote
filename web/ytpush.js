@@ -4,7 +4,7 @@
 // own Data API, signed in with the user's own Google app (the one Calendar
 // uses) - only playlists of their own channel can be changed.
 import { deadline } from "./util.js";
-import { makeVerifier, challengeOf, authUrl, tokenRecord, tokenError, tokenStore, revokeGoogle, SIGNIN_NOTE } from "./ytaccount.js";
+import { makeVerifier, challengeOf, authUrl, tokenRecord, tokenError, tokenStore, revokeGoogle, SIGNIN_NOTE, clientIdProblem } from "./ytaccount.js";
 import { confirmDialog } from "./ui.js";
 import { ytIdOf } from "./playqueue.js";
 
@@ -62,12 +62,14 @@ export function createYtPush(app, M) {
 
   async function connect() {
     if (!creds().clientId) throw new Error("Set up your Google app first: Settings › Calendar › Google app (the YouTube Data API v3 turned on for it).");
+    const bad = clientIdProblem(creds().clientId);
+    if (bad) throw new Error(bad);
     const verifier = makeVerifier(), state = makeVerifier(24);
     const { port, redirect } = await app.host.oauthListen(state);
     app.toast(SIGNIN_NOTE, { ms: 9000 });
     app.host.openUrl(authUrl({ clientId: creds().clientId, redirect, challenge: await challengeOf(verifier), state, scopes: SCOPE }));
     const r = await app.host.oauthWait(port, 240000);
-    if (r.error) throw new Error(r.error === "access_denied" ? "Sign-in was refused." : `Sign-in failed: ${r.error}`);
+    if (r.error) throw new Error(r.error === "access_denied" ? "Sign-in was refused." : `Could not sign in: ${r.error}`);
     if (r.state !== state) throw new Error("The sign-in answer did not belong to this request.");
     save({ ...tokenRecord(await token({ grant_type: "authorization_code", code: r.code, redirect_uri: redirect, code_verifier: verifier })), expired: false });
     try { const me = await api("GET", "/channels", { params: { part: "snippet", mine: "true" } }); save({ who: (((me && me.items) || [])[0] || {}).snippet?.title || "" }); } catch {}
@@ -120,7 +122,7 @@ export function createYtPush(app, M) {
         app.setSetting("ytPushQueue", pending().slice(1));
       }
       if (done) app.toast(`YouTube playlists: ${done} change${done === 1 ? "" : "s"} sent`, { ms: 2600 });
-      if (refused) app.toast(`YouTube refused ${refused} change${refused === 1 ? "" : "s"}, so ${refused === 1 ? "it was" : "they were"} let go: ${lastRefusal}`, { kind: "error", ms: 9000 });
+      if (refused) app.toast((refused === 1 ? `YouTube refused ${refused} change${refused === 1 ? "" : "s"}, so it was let go: ${lastRefusal}` : `YouTube refused ${refused} change${refused === 1 ? "" : "s"}, so they were let go: ${lastRefusal}`), { kind: "error", ms: 9000 });
     } catch (e) {
       const msg = String(e.message || e);
       // the day's allowance is used up: on again in a few hours; anything else is said once and waits too

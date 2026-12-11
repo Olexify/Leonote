@@ -1,12 +1,15 @@
-// Studio's rulers, guides and measuring line.
+// Studio's rulers, guides and measuring lines - also lent to the picture viewer.
 //
 // Rulers along the top and left edge (Ctrl+R) count in px, cm or in (the
 // document's dpi says how big a cm is). A guide is dragged out of a ruler -
 // the top one gives a level line, the left one an upright one - snaps to the
 // centre and the edges, and goes back into a ruler to be removed. The Measure
-// tool (I, after the colour picker) draws a line and says its length, angle
-// and run; it snaps to guides, edges and the centre, and says when what it
-// spans sits exactly in the middle. Guides are kept in the drawing.
+// tool (I, after the colour picker) draws lines and says each one's length,
+// angle and run; they snap to guides, edges and the centre, and say when what
+// they span sits exactly in the middle. A new line keeps the ones before (a
+// switch on the tool's hint bar makes each new one replace the last); an end
+// is dragged to adjust a line, its middle to move it, a double click removes
+// it, Delete removes the one last touched (a guide too), Esc clears them all. Guides are kept in the drawing, lines are not.
 import { h } from "./util.js";
 
 export const RULER = 18;
@@ -33,17 +36,44 @@ export function snap(v, points, tol) {
   return best;
 }
 
+/**
+ * The measured line under a screen point: { i, part: "a" | "b" | "body" }, ends first (within `tol`
+ * screen pixels, the newest line winning), else null. `toScreen` maps a document point to the screen.
+ */
+export function hitLine(lines, sp, toScreen, tol = 8) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    for (const part of ["b", "a"]) { const s = toScreen(lines[i][part].x, lines[i][part].y); if (Math.hypot(s.x - sp.x, s.y - sp.y) <= tol) return { i, part }; }
+  }
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const a = toScreen(lines[i].a.x, lines[i].a.y), b = toScreen(lines[i].b.x, lines[i].b.y);
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const t = l2 ? Math.max(0, Math.min(1, ((sp.x - a.x) * dx + (sp.y - a.y) * dy) / l2)) : 0;
+    if (Math.hypot(a.x + t * dx - sp.x, a.y + t * dy - sp.y) <= tol * 0.75) return { i, part: "body" };
+  }
+  return null;
+}
+
 export function createMeasure({ root, canvas, view, doc, guides, changed, invalidate, pref, setPref }) {
   const top = h("canvas", { class: "pt-ruler is-top" });
   const left = h("canvas", { class: "pt-ruler is-left" });
   const corner = h("button", { class: "pt-ruler-corner", title: "Units - click to switch px, cm, in" });
-  const label = h("div", { class: "pt-measure-label", hidden: true });
+  const labels = h("div", { class: "pt-measure-labels" });
   const dragLabel = h("div", { class: "pt-measure-label is-drag", hidden: true });
-  root.append(top, left, corner, label, dragLabel);
+  // the tool's own bar: what the gestures are, the keep switch, and Clear
+  const keepBtn = h("button", { class: "pt-measure-keep", title: "On: every line you draw stays. Off: a new line replaces the last" });
+  const clearBtn = h("button", { class: "pt-measure-clear", title: "Remove every measuring line (Esc)" });
+  const hint = h("div", { class: "pt-measure-hint", hidden: true },
+    h("span", { class: "pt-measure-how", title: "Drag anywhere for a new line (Shift: in 15° steps) · drag a line's end to adjust it, its middle to move it · double-click a line, or Delete, removes it (a guide too) · Esc clears them all", text: "Drag to measure · drag an end to adjust · Delete removes" }),
+    keepBtn, clearBtn);
+  root.append(top, left, corner, labels, dragLabel, hint);
   let on = !!pref("paintRulers");
   let unit = ["px", "cm", "in"].includes(pref("paintRulerUnit")) ? pref("paintRulerUnit") : "px";
-  let line = null; // { a, b } the measured line, document pixels
+  let keep = pref("measureKeep") !== false;
+  let active = false; // the Measure tool is in hand
+  let lastPress = null; // { ln, t }: the line last pressed, for the double click that removes it
+  const lines = []; // { a, b } each, document pixels
   let ghost = null; // { axis, at } a guide on its way out of a ruler
+  let sel = null; // the line or guide last touched: Delete removes it
 
   const upright = () => Math.abs(Math.sin(view.angle)) < 1e-6 && Math.cos(view.angle) > 0;
   const toScreen = (x, y) => {
@@ -77,7 +107,7 @@ export function createMeasure({ root, canvas, view, doc, guides, changed, invali
     g.clearRect(0, 0, w, hgt);
     if (!upright()) {
       g.fillStyle = faint; g.font = "10px system-ui"; g.textBaseline = "middle";
-      if (horizontal) g.fillText("turned - Shift+R to set upright", RULER + 8, RULER / 2);
+      if (horizontal) g.fillText("turned - set it upright for the rulers", RULER + 8, RULER / 2);
       return;
     }
     const upx = unitPx();
@@ -109,32 +139,35 @@ export function createMeasure({ root, canvas, view, doc, guides, changed, invali
     for (const gd of guides) if ((gd.axis === "x") === horizontal) mark(horizontal ? toScreen(gd.at, 0).x : toScreen(0, gd.at).y, accent);
   }
 
-  function paintLabel() {
-    if (!line) { label.hidden = true; return; }
-    const { a, b } = line;
+  function labelFor({ a, b }) {
     const dx = b.x - a.x, dy = b.y - a.y;
     const len = Math.hypot(dx, dy);
     const ang = ((Math.atan2(-dy, dx) * 180) / Math.PI + 360) % 360;
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     const centred = [Math.abs(mid.x - doc.width / 2) <= 0.5 && Math.abs(dx) > 1 ? "centred left to right" : "", Math.abs(mid.y - doc.height / 2) <= 0.5 && Math.abs(dy) > 1 ? "centred top to bottom" : ""].filter(Boolean);
     const s = toScreen(mid.x, mid.y);
-    label.hidden = false;
-    label.replaceChildren(...[
-      h("b", { text: inUnit(len, unit, doc.dpi) }),
-      h("span", { text: ` · ${Math.round(ang * 10) / 10}° · ${inUnit(Math.abs(dx), unit, doc.dpi)} × ${inUnit(Math.abs(dy), unit, doc.dpi)}` }),
-      centred.length ? h("span", { class: "is-ok", text: ` · ✓ ${centred.join(", ")}` }) : null].filter(Boolean));
-    label.style.left = Math.round(s.x + 12) + "px";
-    label.style.top = Math.round(s.y + 12) + "px";
+    const el = h("div", { class: "pt-measure-label" },
+      ...[h("b", { text: inUnit(len, unit, doc.dpi) }),
+        h("span", { text: ` · ${Math.round(ang * 10) / 10}° · ${inUnit(Math.abs(dx), unit, doc.dpi)} × ${inUnit(Math.abs(dy), unit, doc.dpi)}` }),
+        centred.length ? h("span", { class: "is-ok", text: ` · ✓ ${centred.join(", ")}` }) : null].filter(Boolean));
+    el.style.left = Math.round(s.x + 12) + "px";
+    el.style.top = Math.round(s.y + 12) + "px";
+    return el;
   }
 
   function after() {
     root.classList.toggle("has-rulers", on);
     top.hidden = left.hidden = corner.hidden = !on;
     if (on) { paintRuler(top, true); paintRuler(left, false); corner.textContent = unit; }
-    paintLabel();
+    labels.replaceChildren(...lines.map(labelFor));
+    hint.hidden = !active;
+    keepBtn.textContent = keep ? "✓ Keep each line" : "Replace the last line";
+    keepBtn.classList.toggle("is-on", keep);
+    clearBtn.textContent = lines.length > 1 ? `Clear ${lines.length}` : "Clear";
+    clearBtn.disabled = !lines.length;
   }
 
-  /** In the drawing's own space: the guides, and the measured line. */
+  /** In the drawing's own space: the guides, and the measured lines with a handle on each end. */
   function draw(c) {
     const z = view.zoom, far = Math.max(doc.width, doc.height) * 3;
     const accent = getComputedStyle(root).getPropertyValue("--accent").trim() || "#e8a33d";
@@ -143,19 +176,35 @@ export function createMeasure({ root, canvas, view, doc, guides, changed, invali
     c.strokeStyle = "rgba(0, 190, 220, .9)";
     c.beginPath();
     for (const g of [...guides, ...(ghost ? [ghost] : [])]) {
+      if (g === sel) continue;
       if (g.axis === "x") { c.moveTo(g.at, -far); c.lineTo(g.at, far); } else { c.moveTo(-far, g.at); c.lineTo(far, g.at); }
     }
     c.stroke();
-    if (line) {
-      const { a, b } = line;
-      c.strokeStyle = accent;
-      c.lineWidth = 1.5 / z;
+    if (sel && guides.includes(sel)) {
+      c.strokeStyle = accent; c.lineWidth = 2 / z; c.beginPath();
+      if (sel.axis === "x") { c.moveTo(sel.at, -far); c.lineTo(sel.at, far); } else { c.moveTo(-far, sel.at); c.lineTo(far, sel.at); }
+      c.stroke();
+    }
+    for (const ln of lines) {
+      const { a, b } = ln, picked = ln === sel;
+      // a dark edge under the line, so it reads on a white picture and a black one
+      c.lineCap = "round";
+      c.strokeStyle = "rgba(0, 0, 0, .55)";
+      c.lineWidth = 3.5 / z;
       c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
-      // a short tick across each end
+      c.strokeStyle = accent;
+      c.lineWidth = (picked ? 2.5 : 1.5) / z;
+      c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
+      // a short tick across each end, and a round handle to take it by
       const ang = Math.atan2(b.y - a.y, b.x - a.x) + Math.PI / 2, t = 6 / z;
       c.beginPath();
       for (const p of [a, b]) { c.moveTo(p.x - Math.cos(ang) * t, p.y - Math.sin(ang) * t); c.lineTo(p.x + Math.cos(ang) * t, p.y + Math.sin(ang) * t); }
       c.stroke();
+      if (active || picked) for (const p of [a, b]) {
+        c.beginPath(); c.arc(p.x, p.y, 4 / z, 0, Math.PI * 2);
+        c.fillStyle = "#fff"; c.fill();
+        c.lineWidth = 1.5 / z; c.strokeStyle = accent; c.stroke();
+      }
     }
     c.restore();
   }
@@ -167,6 +216,7 @@ export function createMeasure({ root, canvas, view, doc, guides, changed, invali
   /** A guide dragged: out of a ruler, or an existing one; back into a ruler removes it. */
   function dragGuide(e, g, isNew) {
     ghost = g;
+    sel = g;
     const move = (ev) => {
       const sp = local(ev);
       const d = toDoc(sp.x, sp.y);
@@ -188,7 +238,7 @@ export function createMeasure({ root, canvas, view, doc, guides, changed, invali
       const sp = local(ev);
       const gone = (g.axis === "x" ? sp.x : sp.y) < RULER;
       const i = guides.indexOf(g);
-      if (gone) { if (i >= 0) guides.splice(i, 1); }
+      if (gone) { if (i >= 0) guides.splice(i, 1); sel = null; }
       else if (i < 0) guides.push(g);
       if (gone || isNew || i >= 0) changed();
       invalidate();
@@ -200,34 +250,87 @@ export function createMeasure({ root, canvas, view, doc, guides, changed, invali
   top.addEventListener("pointerdown", (e) => { e.preventDefault(); dragGuide(e, { type: "rule", axis: "y", at: 0 }, true); });
   left.addEventListener("pointerdown", (e) => { e.preventDefault(); dragGuide(e, { type: "rule", axis: "x", at: 0 }, true); });
   corner.addEventListener("click", () => { unit = { px: "cm", cm: "in", in: "px" }[unit]; setPref("paintRulerUnit", unit); after(); });
+  for (const b of [keepBtn, clearBtn]) b.addEventListener("pointerdown", (e) => e.stopPropagation());
+  keepBtn.addEventListener("click", (e) => { e.stopPropagation(); keep = !keep; setPref("measureKeep", keep); after(); });
+  clearBtn.addEventListener("click", (e) => { e.stopPropagation(); clear(); });
 
-  /** The Measure tool's press: a guide under the pointer moves; anywhere else a new line starts. */
+  // the cursor says what a press would do: take an end or the line, or start a new one
+  const cursorAt = (sp) => { const hit = lines.length ? hitLine(lines, sp, toScreen) : null; return hit ? (hit.part === "body" ? "move" : "grab") : nearGuide(sp) ? "grab" : ""; };
+  root.addEventListener("pointermove", (e) => { if (active && !e.buttons && canvas) canvas.style.cursor = cursorAt(local(e)); });
+
+  /**
+   * The Measure tool's press: an end of a line is dragged, the middle of one moves it, a double click
+   * removes it; a guide under the pointer moves; anywhere else a new line starts.
+   */
   function down(e, p, sp) {
-    const g = nearGuide(sp);
-    if (g) { dragGuide(e, g, false); return; }
-    const a = pull(p);
-    line = { a, b: a };
-    const move = (ev) => {
-      const s = local(ev);
-      let q = pull(toDoc(s.x, s.y));
-      if (ev.shiftKey) {
-        // Shift: the angle in steps of 15°
-        const dx = q.x - a.x, dy = q.y - a.y, len = Math.hypot(dx, dy);
-        const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * (Math.PI / 12);
-        q = { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len };
+    const hit = lines.length ? hitLine(lines, sp, toScreen) : null;
+    // a second press on the same line soon after: a double click (a pointerdown's own detail is not counted)
+    const t = Date.now(), again = hit && lastPress && lastPress.ln === lines[hit.i] && t - lastPress.t < 450;
+    lastPress = hit ? { ln: lines[hit.i], t } : null;
+    if (again) { lines.splice(hit.i, 1); lastPress = null; sel = null; invalidate(); return; }
+    let ln, move;
+    if (hit && hit.part === "body") {
+      ln = lines[hit.i];
+      sel = ln;
+      const a0 = { ...ln.a }, b0 = { ...ln.b }, p0 = toDoc(sp.x, sp.y);
+      move = (ev) => {
+        const s = local(ev), q = toDoc(s.x, s.y);
+        ln.a = { x: a0.x + q.x - p0.x, y: a0.y + q.y - p0.y };
+        ln.b = { x: b0.x + q.x - p0.x, y: b0.y + q.y - p0.y };
+        invalidate();
+      };
+    } else {
+      if (!hit) {
+        const g = nearGuide(sp);
+        if (g) { dragGuide(e, g, false); return; }
       }
-      line = { a, b: q };
+      // a new line: from here; or an end taken - the other one stays put
+      if (hit) { ln = lines[hit.i]; if (hit.part === "a") { const t = ln.a; ln.a = ln.b; ln.b = t; } }
+      else { const a = pull(p); ln = { a, b: a }; if (!keep) lines.splice(0); lines.push(ln); }
+      sel = ln;
+      move = (ev) => {
+        const s = local(ev);
+        let q = pull(toDoc(s.x, s.y));
+        const a = ln.a;
+        if (ev.shiftKey) {
+          // Shift: the angle in steps of 15°
+          const dx = q.x - a.x, dy = q.y - a.y, len = Math.hypot(dx, dy);
+          const ang = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * (Math.PI / 12);
+          q = { x: a.x + Math.cos(ang) * len, y: a.y + Math.sin(ang) * len };
+        }
+        ln.b = q;
+        invalidate();
+      };
+    }
+    if (canvas) canvas.style.cursor = hit ? "grabbing" : "";
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      // a click that drew nothing leaves no dot behind
+      const i = lines.indexOf(ln);
+      if (i >= 0 && Math.hypot(ln.b.x - ln.a.x, ln.b.y - ln.a.y) < 0.5) { lines.splice(i, 1); if (sel === ln) sel = null; }
+      if (canvas) canvas.style.cursor = "";
       invalidate();
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); if (line && Math.hypot(line.b.x - line.a.x, line.b.y - line.a.y) < 0.5) line = null; invalidate(); };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
 
+  /** The Measure tool picked up or put down: its bar and its handles show only while it is in hand. */
+  function setActive(v) { if (active === !!v) return; active = !!v; if (!active && canvas) canvas.style.cursor = ""; invalidate(); }
   function toggleRulers() { on = !on; setPref("paintRulers", on); after(); invalidate(); }
-  function clear() { if (!line) return false; line = null; invalidate(); return true; }
-  function clearGuides() { if (!guides.length) return; guides.splice(0); changed(); invalidate(); }
-  function destroy() { top.remove(); left.remove(); corner.remove(); label.remove(); dragLabel.remove(); }
+  function clear() { if (!lines.length) return false; lines.splice(0); sel = null; invalidate(); return true; }
+  /** Delete: the line or guide last touched goes; false when there is none. */
+  function removeSelected() {
+    let i = lines.indexOf(sel);
+    if (i >= 0) { lines.splice(i, 1); sel = null; invalidate(); return true; }
+    i = guides.indexOf(sel);
+    if (i >= 0) { guides.splice(i, 1); sel = null; changed(); invalidate(); return true; }
+    sel = null;
+    return false;
+  }
+  function clearGuides() { if (!guides.length) return; guides.splice(0); sel = null; changed(); invalidate(); }
+  function destroy() { top.remove(); left.remove(); corner.remove(); labels.remove(); dragLabel.remove(); hint.remove(); }
   after();
-  return { after, draw, down, toggleRulers, clear, clearGuides, destroy, get on() { return on; }, get unit() { return unit; } };
+  return { after, draw, down, setActive, toggleRulers, clear, removeSelected, clearGuides, destroy, toDoc, get on() { return on; }, get unit() { return unit; }, get lines() { return lines; } };
 }

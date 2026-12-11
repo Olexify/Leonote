@@ -51,7 +51,7 @@ const mdHighlight = HighlightStyle.define([
   { tag: [t.heading4, t.heading5, t.heading6], class: "tk-h" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strong, fontWeight: "650" },
-  { tag: t.strikethrough, textDecoration: "line-through", class: "tk-strike" },
+  { tag: t.strikethrough, textDecoration: "line-through" }, // no class here: a class makes CodeMirror drop the style
   { tag: t.link, class: "tk-link" },
   { tag: t.url, class: "tk-url" },
   { tag: t.monospace, class: "tk-code" },
@@ -90,9 +90,6 @@ const SLASH = [
   { label: "Heading 1", kw: "h1 title", insert: "# |" },
   { label: "Heading 2", kw: "h2", insert: "## |" },
   { label: "Heading 3", kw: "h3", insert: "### |" },
-  { label: "Heading 4", kw: "h4", insert: "#### |" },
-  { label: "Heading 5", kw: "h5", insert: "##### |" },
-  { label: "Heading 6", kw: "h6", insert: "###### |" },
   { label: "To-do", kw: "task checkbox todo", insert: "- [ ] |" },
   { label: "Bullet list", kw: "ul unordered", insert: "- |" },
   { label: "Numbered list", kw: "ol ordered", insert: "1. |" },
@@ -103,11 +100,15 @@ const SLASH = [
   { label: "Code block", kw: "fence pre", insert: "```\n|\n```" },
   { label: "Table", kw: "grid", insert: "| | |\n| --- | --- |\n| | |" },
   { label: "Divider", kw: "hr rule line", insert: "---\n|" },
+  // the rarely used heading levels after the everyday blocks, so the menu opens on what a note needs (typing h4 still finds them)
+  { label: "Heading 4", kw: "h4", insert: "#### |" },
+  { label: "Heading 5", kw: "h5", insert: "##### |" },
+  { label: "Heading 6", kw: "h6", insert: "###### |" },
   { label: "Link to note", kw: "wikilink page", action: "link" },
   { label: "Today's date", kw: "date now", insert: () => dayKey() + "|" },
   { label: "Current time", kw: "time now clock", insert: () => new Date().toTimeString().slice(0, 5) + "|" },
-  { label: "Leopaint drawing", kw: "sketch vector excalidraw whiteboard diagram arrows draw paint canvas leopaint leocanvas prototype", action: "sketch" },
-  { label: "Drawing", kw: "paint draw raster layers brush art studio photo filter animate leostudio", action: "drawing" },
+  { label: "Sketch (Leopaint)", kw: "sketch vector excalidraw whiteboard diagram arrows draw paint canvas leopaint leocanvas prototype", action: "sketch" },
+  { label: "Drawing (Leostudio)", kw: "paint draw raster layers brush art studio photo filter animate leostudio", action: "drawing" },
   { label: "Note from this paragraph", kw: "extract atomic zettel split selection", action: "extract" },
   { label: "Insert template…", kw: "template zettel", action: "template" },
 ];
@@ -115,6 +116,32 @@ const SLASH = [
 /** Image files on a clipboard or a drop, screenshots included. */
 // videos and music dropped or pasted into a note (by type, or by name when the type is missing)
 const MEDIA_NAME = /\.(mp4|webm|mkv|mov|m4v|ogv|mp3|wav|ogg|oga|m4a|flac|aac|opus)$/i;
+/** The ranges clicks in one place go round: the caret, the word (as a double click takes it), everything between
+ *  spaces, the whole line - each step that would take what the one before took left out. */
+export function clickStages(state, pos) {
+  const line = state.doc.lineAt(pos), t = line.text, at = pos - line.from;
+  // the word: the run of the same kind of character as the one clicked (letters and digits, or the rest)
+  const cat = state.charCategorizer(pos);
+  const kind = (i) => (i >= 0 && i < t.length ? cat(t[i]) : -1);
+  const k = kind(at) !== -1 ? kind(at) : kind(at - 1);
+  let wa = at, wb = at;
+  if (k !== -1 && !/\s/.test(t[at] || t[at - 1] || "")) {
+    while (wa > 0 && kind(wa - 1) === k) wa--;
+    while (wb < t.length && kind(wb) === k) wb++;
+  }
+  let a = at, b = at;
+  while (a > 0 && !/\s/.test(t[a - 1])) a--;
+  while (b < t.length && !/\s/.test(t[b])) b++;
+  const all = [[pos, pos], [line.from + wa, line.from + wb], [line.from + a, line.from + b], [line.from, line.to]];
+  const out = [];
+  for (const r of all) {
+    if (r !== all[0] && r[0] === r[1]) continue; // nothing to take there (a click on a space)
+    if (out.length && out[out.length - 1][0] === r[0] && out[out.length - 1][1] === r[1]) continue;
+    out.push(r);
+  }
+  return out;
+}
+
 function mediaFiles(dt) {
   if (!dt) return [];
   const is = (f) => f && (/^(video|audio)\//.test(f.type) || MEDIA_NAME.test(f.name || ""));
@@ -377,23 +404,19 @@ export function createEditor(parent, o) {
       if ((u.selectionSet || u.docChanged) && o.onCursor) o.onCursor(u.state);
     }),
     EditorView.domEventHandlers({
-      // a third click takes everything between spaces (a whole e-mail address, link or path - a double click
-      // stops at its dots and @), a fourth the whole line
+      // clicks in one place go round: the caret, the word, everything between spaces (a whole e-mail address,
+      // link or path - a double click stops at its dots and @), the whole line, then the caret again. A step that
+      // would take what the one before took is left out: on a plain word the third click is already the line.
       mousedown(e, view) {
         if (e.button !== 0 || e.detail < 3 || e.shiftKey || e.altKey) return false;
         const pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
         if (pos == null) return false;
-        const line = view.state.doc.lineAt(pos);
-        let from = line.from, to = line.to;
-        if (e.detail === 3) {
-          const at = pos - line.from, t = line.text;
-          let a = at, b = at;
-          while (a > 0 && !/\s/.test(t[a - 1])) a--;
-          while (b < t.length && !/\s/.test(t[b])) b++;
-          if (a === b) return false;
-          from = line.from + a; to = line.from + b;
-        }
+        const stages = clickStages(view.state, pos);
+        const [from, to] = stages[(e.detail - 1) % stages.length];
         e.preventDefault();
+        // a press inside a selection (the word the double click took) leaves the browser to put the caret down at
+        // its release; that collapsed what this click took a moment after, and the editor followed
+        window.addEventListener("mouseup", (u) => u.preventDefault(), { once: true, capture: true });
         view.dispatch({ selection: { anchor: from, head: to }, userEvent: "select.pointer" });
         return true;
       },
@@ -763,6 +786,22 @@ export function createEditor(parent, o) {
   // the place survives a crash or the PC going down
   const noteScroll = debounce(() => { if (cur && o.onLeave && view.dom.isConnected && view.dom.offsetParent) o.onLeave(cur, whereNow()); }, 2000);
   scroller.addEventListener("scroll", noteScroll, { passive: true });
+
+  // the window narrowed or widened (compact mode and back, a side panel, a resize): lines wrap anew and the same
+  // pixels show another place - the line that was at the top is put back there. Remembered as the reader scrolls,
+  // so the place from before the width changed is the one restored.
+  let readAt = null, readPath = null, readW = 0, readRaf = 0;
+  const noteRead = () => {
+    if (readRaf) return;
+    readRaf = requestAnimationFrame(() => { readRaf = 0; if (view.dom.offsetParent && scroller.clientWidth > 100) { readAt = topAnchor(); readPath = cur; readW = scroller.clientWidth; } });
+  };
+  scroller.addEventListener("scroll", noteRead, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    const w = scroller.clientWidth;
+    if (!cur || w < 100 || !view.dom.offsetParent) return;
+    if (readAt && readPath === cur && readW && Math.abs(w - readW) > 8) settleTop(readAt, cur);
+    readW = w;
+  }).observe(scroller);
 
   function evict() {
     if (cache.size <= 40) return;

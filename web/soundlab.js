@@ -225,7 +225,7 @@ export function mountSoundLab(app, M, box) {
   const viewMenu = (anchor) => menu(0, 0, [
     { header: "Show" },
     ...VIEWS.map(([id, name]) => ({ label: name, checked: views.includes(id), keep: true, run: () => setViews(views.includes(id) ? views.filter((x) => x !== id) : [...views, id]) })),
-    { label: "Configure custom…", icon: "settings", run: () => configure(box.querySelector(".sl-view-pick") || anchor) },
+    { label: "Configure custom…", icon: "settings", run: () => configure(box.querySelector(".sl-toggle") || anchor) },
     "sep",
     { label: "Join tempo and pitch (like a record)", checked: !!opt("joinPitch", false), run: () => E.setOption("joinPitch", !opt("joinPitch", false)) },
     { label: "Plus / minus buttons", checked: opt("plusMinus", true), run: () => E.setOption("plusMinus", !opt("plusMinus", true)) },
@@ -374,8 +374,20 @@ export function mountSoundLab(app, M, box) {
         g.fillRect(i * bw + bw * 0.2, (hh - v * hh * 0.9) / 2, Math.max(1, bw * 0.6), v * hh * 0.9);
       }
     }
+    else {
+      // no wave read yet (nothing playing, or the song still being read): every bar at its least, a quiet flat
+      // line - an empty box looked broken - and, with nothing playing, words saying so
+      const n = Math.max(24, Math.floor(w / 5)), bw = w / n, v = 0.04 * hh * 0.9;
+      g.fillStyle = dim; g.globalAlpha = 0.55;
+      for (let i = 0; i < n; i++) g.fillRect(i * bw + bw * 0.2, (hh - v) / 2, Math.max(1, bw * 0.6), Math.max(2, v));
+      g.globalAlpha = 1;
+      if (!E.key()) {
+        g.font = "11.5px " + (css.fontFamily || "sans-serif"); g.textAlign = "center"; g.fillStyle = dim;
+        g.fillText("The wave shows once a song plays", w / 2, hh / 2 - 10);
+      }
+    }
     for (const m of t.markers || []) if (d) { g.fillStyle = accent; g.fillRect((m / d) * w - 1, 0, 2, hh); }
-    g.fillStyle = "#fff"; g.fillRect(at * w - 1, 0, 2, hh);
+    if (d) { g.fillStyle = "#fff"; g.fillRect(at * w - 1, 0, 2, hh); } // the play line, only with something to play
   }
 
   function stageHead(name, label, { collapsible = true } = {}) {
@@ -576,16 +588,18 @@ export function mountSoundLab(app, M, box) {
       const ytNote = E.yt() && parts.some((p) => SOUND.includes(p)) ? h("p", { class: "sl-note sl-yt-note", text: "YouTube plays in its own player, so its sound never reaches the equalizer or the effects - they work on your own files and direct audio or video links. Tempo and the loop do reach YouTube." }) : null;
       return h("div", { class: "sl-group" }, head, ...(shut && head ? [] : [ytNote, ...parts.map((p) => { const el = PIECES[p](); if (ytNote && SOUND.includes(p)) el.classList.add("is-yt-off"); return el; })].filter(Boolean)));
     });
-    // the names fold the panel to this one line (and open it again); the arrow picks the blocks
+    // one wide button - the icon, the name and the arrow - folds the panel to this line and opens it again;
+    // the blocks shown are chosen from the "…" at the end
     const shut = S.soundPanelFolded === true;
-    const title = h("span", { class: "sl-view" },
-      h("button", { class: "sl-view-name", title: shut ? "Unfold the panel" : "Fold the panel to this line", onclick: () => { app.setSetting("soundPanelFolded", !shut); paint(); } },
-        shown.length === 1 ? shown[0][1] : shown.length ? "Sound" : "Nothing shown"),
-      h("button", { class: "sl-view-pick", title: "Choose the blocks shown - several can stack", onclick: (e) => viewMenu(e.currentTarget) }, icon("chevronDown")));
+    const fold = () => { app.setSetting("soundPanelFolded", !shut); paint(); };
+    const title = h("button", { class: "sl-toggle" + (shut ? " is-shut" : ""), title: shut ? "Unfold the panel" : "Fold the panel to this line", "aria-expanded": String(!shut), onclick: fold },
+      h("span", { class: "sl-fold" }, icon("sliders")),
+      h("span", { class: "sl-view-name", text: shown.length === 1 ? shown[0][1] : shown.length ? "Sound" : "Nothing shown" }),
+      icon("chevronDown", "sl-toggle-caret"));
     body = h("div", { class: "sl-body", hidden: shut }, ...(groups.length ? groups : [h("p", { class: "sl-note sl-empty", text: "Pick what to show from the menu above." })]));
     wheelThrough(body);
     const master = h("button", { class: "switch sl-master" + (anyOn() ? " is-on" : ""), role: "switch", title: anyOn() ? "Every effect off (the switch turns them back on as they were)" : "Turn back on the effects that were on", onclick: () => allEffects(!anyOn()) });
-    box.replaceChildren(h("div", { class: "sl-head" }, h("button", { class: "sl-fold" + (shut ? " is-shut" : ""), title: shut ? "Unfold the panel" : "Fold the panel to this line", onclick: () => { app.setSetting("soundPanelFolded", !shut); paint(); } }, icon("sliders")), title, h("span", { class: "sl-gap" }), master,
+    box.replaceChildren(h("div", { class: "sl-head" }, title, h("span", { class: "sl-gap" }), master,
       h("button", { class: "link-btn sl-presets", title: "Presets: try one, or save the sound as one", onclick: (e) => presetsMenu(e.currentTarget) }, (presetNow() || {}).name || "Presets", icon("chevronDown")),
       h("button", { class: "icon-btn", title: "Blocks and options", onclick: (e) => viewMenu(e.currentTarget) }, icon("more"))),
       body);

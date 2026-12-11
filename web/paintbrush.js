@@ -168,12 +168,12 @@ export function opacityAt(b, pressure) {
   return clamp01(b.opacity * (1 - b.pressureOpacity + b.pressureOpacity * p));
 }
 
-/** Distance between stamps in document pixels — never less than a third of a pixel. */
+/** Distance between stamps in document pixels - never less than a third of a pixel. */
 export const stepFor = (b, diameter) => Math.max(0.33, diameter * Math.max(0.01, b.spacing));
 
 /**
  * Pressure from speed, for a mouse or a trackpad. Fast is light, slow is
- * heavy — and eased hard, because raw speed flickers and a flickering brush
+ * heavy - and eased hard, because raw speed flickers and a flickering brush
  * looks broken. `state` carries the smoothed value between calls.
  */
 export function simulatedPressure(state, dist, dt) {
@@ -189,7 +189,7 @@ export function simulatedPressure(state, dist, dt) {
  * behind and draws very clean curves.
  *
  * Returns the new anchor. Mutating `state` in place keeps the hot path free of
- * allocations — this runs on every pointermove.
+ * allocations - this runs on every pointermove.
  */
 export function stabilise(state, x, y, smoothing) {
   if (state.x === undefined) { state.x = x; state.y = y; return state; }
@@ -258,7 +258,7 @@ export function tipFalloff(r, hardness) {
 
 /**
  * A tip as an alpha map, `size` × `size`, values 0..255. Built once per brush
- * size and cached by the renderer — never in the per-stamp path.
+ * size and cached by the renderer - never in the per-stamp path.
  *
  * `tip`: round (plain falloff), soft (the same, but the falloff does the work),
  * square (a rounded rectangle), chalk (falloff × coarse noise),

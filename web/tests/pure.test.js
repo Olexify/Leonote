@@ -116,6 +116,7 @@ test("parseQuickAdd files a task under a focus area only when one matches", () =
 test("safeName and paths", () => {
   assert.equal(safeName('a/b:c*?"<>|'), "a b c");
   assert.equal(safeName("  ...  "), "Untitled");
+  assert.equal(safeName(".plan"), "plan", "a dot first would hide the note: Leonote skips names starting with a dot");
   assert.equal(safeName("C# [draft] ^1"), "C draft 1", "a link could not reach a name with # [ ] ^");
   assert.equal(safeName("x".repeat(300)).length, 200, "kept under Windows' 255 with a stamp around it");
   assert.equal(basename("x/y/Note.md"), "Note");
@@ -233,6 +234,18 @@ test("Studio rulers: a readable tick step, lengths in px/cm/in, and snapping", a
   assert.equal(inUnit(144, "cm", 144), "2.54 cm");
   assert.equal(snap(505, [{ at: 0 }, { at: 512 }, { at: 1024 }], 8), 512);
   assert.equal(snap(490, [{ at: 0 }, { at: 512 }], 8), 490);
+});
+
+test("measuring lines: an end is found before the line, the newest first, and nothing far away", async () => {
+  const { hitLine } = await import("../paintmeasure.js");
+  const id = (x, y) => ({ x, y });
+  const lines = [{ a: id(0, 0), b: id(100, 0) }, { a: id(0, 50), b: id(100, 50) }];
+  assert.deepEqual(hitLine(lines, id(98, 3), id), { i: 0, part: "b" });
+  assert.deepEqual(hitLine(lines, id(2, 49), id), { i: 1, part: "a" });
+  assert.deepEqual(hitLine(lines, id(50, 4), id), { i: 0, part: "body" });
+  assert.equal(hitLine(lines, id(50, 25), id), null);
+  // two lines sharing an end: the newer one is taken
+  assert.deepEqual(hitLine([{ a: id(0, 0), b: id(10, 10) }, { a: id(10, 10), b: id(30, 0) }], id(10, 10), id), { i: 1, part: "a" });
 });
 
 test("brush tips: the new ones lay down paint, and the nib is thick one way, thin the other", async () => {
@@ -389,8 +402,24 @@ test("a click in a drawn cell puts the caret at the same letter in its source", 
 test("an error from Windows is said in plain words, anything else is left as it was", () => {
   assert.equal(plainError("Rename failed: rename A -> B: Access is denied. (os error 5)"), "Rename failed: rename A -> B: Windows refused access - it may be open in another program, read-only or protected");
   assert.equal(plainError(new Error("write Notes/x.md: There is not enough space on the disk. (os error 112)")), "write Notes/x.md: the disk is full");
+  assert.equal(plainError("rename a -> b: Cannot create a file when that file already exists. (os error 183)"), "rename a -> b: something with that name is already there");
   assert.equal(plainError("Could not save: something odd"), "Could not save: something odd");
+  assert.equal(plainError("The process cannot access the file. (os error 32)"), "another program has it open - close it there and try again"); // no stray space at the start
+  assert.equal(plainError(null), "something went wrong");
+  assert.equal(plainError(undefined), "something went wrong");
   assert.equal(plainError("x (os error 9999)"), "x (os error 9999)");
+  assert.equal(plainError("Could not move a.md: Error: the file is busy"), "Could not move a.md: the file is busy"); // a JS Error pasted into a sentence
+});
+
+test("an error message the language file knows is said in that language, the longest known end of it", () => {
+  const had = globalThis.window;
+  const dict = { "No 7-Zip on this PC: install it": "Kein 7-Zip: installieren", "Cancelled.": "Abgebrochen." };
+  globalThis.window = { __tr: (s) => dict[s] || s };
+  try {
+    assert.equal(plainError("Cancelled."), "Abgebrochen.");
+    assert.equal(plainError("extract: No 7-Zip on this PC: install it"), "extract: Kein 7-Zip: installieren"); // a known text with ": " inside stays whole
+    assert.equal(plainError("Could not save: something odd"), "Could not save: something odd");
+  } finally { globalThis.window = had; }
 });
 
 test("sort lines by their words; ticked checkboxes to the bottom", async () => {

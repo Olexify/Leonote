@@ -301,7 +301,7 @@ export function mountAreas(app, el) {
         A.update(a.id, { subtasks: next });
       } }));
       return h("div", { class: "sub" + (s.done ? " is-done" : ""), draggable: true, title: "Drag to reorder" },
-        h("button", { class: "sub-check", onclick: () => {
+        h("button", { class: "sub-check", title: s.done ? "Mark step not done" : "Mark step done", onclick: () => {
           const next = steps.map((x) => ({ ...x }));
           next[si].done = !next[si].done;
           A.update(a.id, { subtasks: next });

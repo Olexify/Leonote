@@ -22,11 +22,15 @@ const P = {
   fileText: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10.5v5M9.5 13h5"/>',
+  // a new folder one level up, around this one
+  folderUp: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 16v-5.5M9.5 13l2.5-2.5 2.5 2.5"/>',
   filePlus: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9 14h6"/>',
   home: '<path d="M4 10.5L12 4l8 6.5V19a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   checkSquare: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M8.5 12.2l2.4 2.4 4.8-5"/>',
   calendar: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  // today's note: a page torn off the calendar, today marked
+  today: '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M9 3v4M15 3v4M8 11h4"/><circle cx="15.5" cy="15" r="1.6" fill="currentColor" stroke="none"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   moon: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
   flame: '<path d="M12 21c-3.9 0-6.5-2.6-6.5-6.2 0-3.3 2.4-5.4 3.7-7.6.4 1.6 1.2 2.7 2.3 3.3.2-2.8 1.4-5.3 3.5-7.5.4 3.3 3.5 5.6 3.5 10.2 0 4.4-2.8 7.8-6.5 7.8z"/>',
@@ -171,6 +175,8 @@ const P = {
   guitar: '<path d="M14 10l6.5-6.5M18.5 3.5l2 2"/><path d="M10.5 9.5c1.5-1.3 3.6-1.2 4.8 0s1.3 3.3 0 4.8l-1 .8c-.8.7-.9 1.8-.6 2.8.7 2-1.5 4.4-4.6 3.4a7 7 0 0 1-4.7-4.7c-1-3.1 1.4-5.3 3.4-4.6 1 .3 2.1.2 2.8-.6z"/><circle cx="10" cy="14" r="1.3"/>',
   brush: '<path d="M20.5 3.5L11 13"/><path d="M11 13l-1.5-1.5c-2 0-3.5 1.4-3.5 3.5 0 1.5-1 2.5-2.5 3 4 2 9 1 9-3.5z"/>',
   pen: '<path d="M12 19.5h8"/><path d="M16 4.5a2.1 2.1 0 0 1 3 3L7.5 19l-4 1 1-4z"/>',
+  // a ruler laid slantwise with its ticks (Studio's Measure tool draws the same)
+  ruler: '<path d="M3.5 16.5L16.5 3.5l4 4-13 13z"/><path d="M7 13l2 2M10 10l1.5 1.5M13 7l2 2"/>',
   scissors: '<circle cx="6" cy="6.5" r="2.8"/><circle cx="6" cy="17.5" r="2.8"/><path d="M8.3 8.2L20 18M8.3 15.8L20 6"/>',
   hammer: '<path d="M13 7.5l-9 9a2 2 0 0 0 3 3l9-9"/><path d="M11 5.5l3-2 7 7-2 3z"/>',
   flask: '<path d="M9.5 3.5h5M10 3.5v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9.5v-6"/><path d="M7 15h10"/>',

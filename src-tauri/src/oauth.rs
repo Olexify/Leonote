@@ -174,7 +174,7 @@ pub async fn google_token(mut form: HashMap<String, String>, slot: Option<String
         // `slot` (gcal, youtube): the refresh token is sealed by Windows (ai.rs) and never handed back to the
         // page; a plain one still in settings moves into the seal the first time it is used
         let id = slot.map(|s| format!("google-{}", s));
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(25)).build();
+        let agent = crate::net::builder().timeout(Duration::from_secs(25)).build();
         // signing out: the refresh token (the sealed one when none is given) revoked at Google, so it stops working
         // there too and not only here; the caller forgets it afterwards whatever Google answers
         if form.get("grant_type").map(String::as_str) == Some("revoke") {

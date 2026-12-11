@@ -18,7 +18,7 @@ export function fuzzy(query, text) {
     const hits = [];
     for (let i = 0; i < q.length; i++) hits.push(sub + i);
     const atWord = sub === 0 || /[\s/_\-.]/.test(t[sub - 1]);
-    return { score: 1000 - sub * 2 + (atWord ? 200 : 0) + (sub === 0 ? 150 : 0) - t.length * 0.5, hits };
+    return { score: 1000 - sub * 2 + (atWord ? 200 : 0) + (sub === 0 ? 150 : 0) - t.length * 0.5, hits, exact: true };
   }
 
   let score = 0;

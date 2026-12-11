@@ -22,7 +22,7 @@ pub fn ready() -> Result<(), String> {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().https_only(true).timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(120)).build()
+    crate::net::builder().https_only(true).timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(120)).build()
 }
 fn err(e: ureq::Error) -> String {
     match e {

@@ -325,7 +325,7 @@ export function pluginsPanel(app) {
     return h("div", { class: "set-addon plugin-row" },
       h("div", { class: "set-addon-text" },
         h("div", { class: "set-addon-name" }, h("span", { text: e.name }), h("span", { class: "set-addon-ver", text: e.version }), h("span", { class: "set-addon-ver", text: `by ${e.author}` }),
-          tag(e.verified ? "Verified" : "Not verified", e.verified ? "is-good" : "", e.verified ? VERIFIED : "Nobody looked at this version for the list"), h("span", { class: "set-addon-ver", text: `${e.stars} GitHub ${e.stars === 1 ? "star" : "stars"}${e.updated ? ` as of ${e.updated}` : ""}` })),
+          tag(e.verified ? "Verified" : "Not verified", e.verified ? "is-good" : "", e.verified ? VERIFIED : "Nobody looked at this version for the list"), h("span", { class: "set-addon-ver", text: (e.stars === 1 ? `${e.stars} GitHub star${e.updated ? ` as of ${e.updated}` : ""}` : `${e.stars} GitHub stars${e.updated ? ` as of ${e.updated}` : ""}`) })),
         h("div", { class: "set-addon-desc", text: e.description }),
         words(e)),
       h("button", { class: "btn btn-sm", title: "Opens the list's issue page on GitHub", onclick: () => app.host.openUrl(e.report).catch(fail) }, "Report"),
@@ -342,7 +342,7 @@ export function pluginsPanel(app) {
     const shown = results.filter((e) => !q || `${e.name} ${e.author} ${e.description}`.toLowerCase().includes(q));
     // the box stays where it is while typing: taking it out and back in loses the cursor after one letter
     if (filter.parentNode !== found) found.replaceChildren(filter, foundList);
-    foundList.replaceChildren(...shown.map(foundRow), ...(shown.length ? [] : [h("div", { class: "set-note", text: results.length ? "Nothing matches." : "The list is empty." })]), h("div", { class: "set-note", text: "Free plugins by other people, on GitHub. Verified applies to that exact version and file only, and is no guarantee." }));
+    foundList.replaceChildren(...shown.map(foundRow), ...(shown.length ? [] : [h("div", { class: "set-note", text: results.length ? "Nothing matches" : "The list is empty." })]), h("div", { class: "set-note", text: "Free plugins by other people, on GitHub. Verified applies to that exact version and file only, and is no guarantee." }));
   }
 
   /** The search, on the click that opens it: this and only this loads the public list. */

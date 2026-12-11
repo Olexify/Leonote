@@ -72,7 +72,7 @@ export function mountTrash(app, { raw }) {
     stack.push(batch);
     if (app.fileOps) app.fileOps.push("trash");
     if (stack.length > 30) stack.shift();
-    if (!quiet) toast(mode === "bin" ? `Moved ${what} to the Recycle Bin` : `Moved ${what} to trash · Ctrl+Z in the file list brings ${done.length === 1 ? "it" : "them"} back`,
+    if (!quiet) toast(mode === "bin" ? `Moved ${what} to the Recycle Bin` : (done.length === 1 ? `Moved ${what} to trash · Ctrl+Z in the file list brings it back` : `Moved ${what} to trash · Ctrl+Z in the file list brings them back`),
       { ms: 7000, action: { label: "Undo", run: () => undo(batch) } });
     return done.length;
   }
@@ -144,16 +144,15 @@ export function mountTrash(app, { raw }) {
       const nFolders = counts.size;
       const nLoose = items.length - nFolders;
       const nInside = [...counts.values()].reduce((a, b) => a + b, 0);
-      const pl = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
-      const what = one ? (one[1] === "folder" ? `folder “${nameOf(one[0])}” and the ${pl(nInside, "file")} in it` : `“${nameOf(one[0])}”`)
-        : nFolders ? `${pl(nFolders, "folder")}${nLoose ? " and " + pl(nLoose, "file") : ""} - ${pl(nInside + nLoose, "file")} in all`
-        : pl(items.length, "file");
+      const what = one ? (one[1] === "folder" ? `folder “${nameOf(one[0])}” and the ${`${nInside} file${nInside === 1 ? "" : "s"}`} in it` : `“${nameOf(one[0])}”`)
+        : nFolders ? `${`${nFolders} folder${nFolders === 1 ? "" : "s"}`}${nLoose ? " and " + `${nLoose} file${nLoose === 1 ? "" : "s"}` : ""} - ${`${(nInside + nLoose)} file${(nInside + nLoose) === 1 ? "" : "s"}`} in all`
+        : `${items.length} file${items.length === 1 ? "" : "s"}`;
       const done = async (yes) => {
         hidePeek(); peek.remove();
         back.remove();
         document.removeEventListener("keydown", onKey, true);
         // for good is asked twice: a second, last question, where Enter means Cancel
-        if (yes && forever) yes = await confirmDialog("Last check: delete permanently?", `${what[0].toUpperCase() + what.slice(1)} will be gone for good - not in the trash, not in the Recycle Bin. Nothing can bring ${one && one[1] !== "folder" ? "it" : "them"} back.`, { ok: "Yes, delete for good", safe: true });
+        if (yes && forever) yes = await confirmDialog("Last check: delete for good?", (one && one[1] !== "folder" ? `${what[0].toUpperCase() + what.slice(1)} will be gone for good - not in the trash, not in the Recycle Bin. Nothing can bring it back.` : `${what[0].toUpperCase() + what.slice(1)} will be gone for good - not in the trash, not in the Recycle Bin. Nothing can bring them back.`), { ok: "Yes, delete for good", safe: true });
         if (prev && prev.focus && prev.isConnected) prev.focus();
         resolve(yes ? await trashItems(items, { mode: forever ? "forever" : modeNow() }) : 0);
       };
@@ -161,13 +160,12 @@ export function mountTrash(app, { raw }) {
       const okBtn = h("button", { class: "btn btn-danger", onclick: () => done(true) });
       const paint = () => {
         const d = keepDays();
-        const go = one ? "It goes" : "They go";
-        const it = one ? "it" : "them";
-        text.textContent = forever ? `This cannot be taken back - ${one ? "it does" : "they do"} not go to the trash.`
-          : modeNow() === "bin" ? `${go} to the Windows Recycle Bin and can be restored from there.`
-          : d ? `${go} to .trash in your vault and ${one ? "stays" : "stay"} there for ${keepLabel(d)}. Ctrl+Z in the file list brings ${it} back.`
-          : `${go} to .trash in your vault and ${one ? "stays" : "stay"} until you empty it. Ctrl+Z in the file list brings ${it} back.`;
-        okBtn.textContent = forever ? "Delete permanently" : modeNow() === "bin" ? "Move to Recycle Bin" : "Move to trash";
+        // whole sentences for one and for several, so each language can say them its own way
+        text.textContent = forever ? (one ? "This cannot be taken back - it does not go to the trash." : "This cannot be taken back - they do not go to the trash.")
+          : modeNow() === "bin" ? (one ? "It goes to the Windows Recycle Bin and can be restored from there." : "They go to the Windows Recycle Bin and can be restored from there.")
+          : d ? (one ? `It goes to .trash in your vault and stays there for ${keepLabel(d)}. Ctrl+Z in the file list brings it back.` : `They go to .trash in your vault and stay there for ${keepLabel(d)}. Ctrl+Z in the file list brings them back.`)
+          : one ? "It goes to .trash in your vault and stays until you empty it. Ctrl+Z in the file list brings it back." : "They go to .trash in your vault and stay until you empty it. Ctrl+Z in the file list brings them back.";
+        okBtn.textContent = forever ? "Delete for good" : modeNow() === "bin" ? "Move to Recycle Bin" : "Move to trash";
       };
       paint();
       const gear = h("button", { class: "icon-btn dlg-gear", title: "How long the trash keeps things, where Delete puts them, and the trash itself", onclick: () => gearMenu(gear, paint) }, icon("settings"));
@@ -192,14 +190,14 @@ export function mountTrash(app, { raw }) {
           peek.style.top = Math.max(8, Math.min(r.top, innerHeight - peek.offsetHeight - 8)) + "px";
         }, 180);
       };
-      const li = ([p, k, under]) => h("li", { class: under ? "is-inner" : "", onmouseenter: (e) => showPeek(e.currentTarget, p, k), onmouseleave: hidePeek }, icon(KIND_ICON[k] || "file"), h("span", { text: under ? p.slice(under.length + 1) : nameOf(p) }), k === "folder" ? h("em", { text: pl(counts.get(p) || 0, "file") }) : null);
+      const li = ([p, k, under]) => h("li", { class: under ? "is-inner" : "", onmouseenter: (e) => showPeek(e.currentTarget, p, k), onmouseleave: hidePeek }, icon(KIND_ICON[k] || "file"), h("span", { text: under ? p.slice(under.length + 1) : nameOf(p) }), k === "folder" ? h("em", { text: `${(counts.get(p) || 0)} file${(counts.get(p) || 0) === 1 ? "" : "s"}` }) : null);
       const names = one && one[1] !== "folder" ? null : h("ul", { class: "dlg-names" },
         ...listed.slice(0, 7).map(li),
         listed.length > 7 ? h("li", { class: "is-more" }, h("button", { class: "dlg-more", text: `and ${listed.length - 7} more - show all`, onclick: (e) => {
           e.currentTarget.parentElement.replaceWith(...listed.slice(7).map(li));
         } })) : null);
       const box = h("div", { class: "dlg dlg-trash" + (forever ? " is-forever" : ""), role: "alertdialog", "aria-modal": "true" },
-        h("div", { class: "dlg-head" }, h("h3", { class: "dlg-title", text: forever ? `Delete ${what} permanently?` : `Delete ${what}?` }), gear),
+        h("div", { class: "dlg-head" }, h("h3", { class: "dlg-title", text: forever ? `Delete ${what} for good?` : `Delete ${what}?` }), gear),
         names, text,
         h("div", { class: "dlg-btns" }, h("button", { class: "btn", onclick: () => done(false) }, "Cancel"), okBtn));
       const back = h("div", { class: "dlg-back", onmousedown: (e) => { if (e.target === back) done(false); } }, box);
@@ -252,7 +250,7 @@ export function mountTrash(app, { raw }) {
     };
     const destroy = async (list2, title) => {
       if (!list2.length) return;
-      if (!(await confirmDialog(title, "This cannot be taken back.", { ok: "Delete permanently", safe: true }))) return;
+      if (!(await confirmDialog(title, "This cannot be taken back.", { ok: "Delete for good", safe: true }))) return;
       try { await app.host.trashRemove(list2.map((x) => x.entry)); for (const x of list2) if (x.from) forget(x.from); } catch (e) { toast("Could not delete: " + e, { kind: "error" }); }
       load();
     };
@@ -276,7 +274,7 @@ export function mountTrash(app, { raw }) {
           h("div", { class: "trash-name", text: it.name, title: it.entry }),
           h("div", { class: "trash-meta", text: metaOf(it), title: metaOf(it) })),
         h("button", { class: "btn btn-sm", title: it.from ? "Put it back where it was" : "Put it in the vault's root", onclick: () => restore(it) }, "Restore"),
-        h("button", { class: "icon-btn is-danger", title: "Delete permanently", onclick: () => destroy([it], `Delete “${it.name}” permanently?`) }, icon("x")))));
+        h("button", { class: "icon-btn is-danger", title: "Delete for good", onclick: () => destroy([it], `Delete “${it.name}” for good?`) }, icon("x")))));
       // the row just restored or deleted is gone: the keyboard stays in the list, not lost to the page
       if (openBack && openBack.isConnected && (!document.activeElement || document.activeElement === document.body)) { const b = list.querySelector("button") || box.querySelector("button"); if (b) b.focus(); }
     }

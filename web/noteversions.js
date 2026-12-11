@@ -6,7 +6,7 @@
 // read it, put it back. Restoring keeps the current text first, so the restore
 // is itself one step from being undone.
 
-import { h, relTime, basename } from "./util.js";
+import { h, relTime, basename, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { toast } from "./ui.js";
 
@@ -100,7 +100,7 @@ export async function openVersions(app, path) {
       if (chosen === v) preview.textContent = text;
     } catch (err) {
       unreadable.add(v.stamp);
-      if (chosen === v) preview.textContent = `Could not read this version: ${err}`;
+      if (chosen === v) preview.textContent = `Could not read this version: ${plainError(err)}`;
     }
   }
 
@@ -108,7 +108,7 @@ export async function openVersions(app, path) {
     const at = parseStamp(v.stamp);
     const el = h("button", { class: "nv-item", onclick: () => show(v) },
       h("div", { class: "nv-when", text: at ? `${relTime(at.getTime())} · ${at.toLocaleString()}` : v.stamp }),
-      h("div", { class: "nv-meta", text: `${fmtBytes(v.size)} · ${v.lines} ${v.lines === 1 ? "line" : "lines"}` }),
+      h("div", { class: "nv-meta", text: (v.lines === 1 ? `${fmtBytes(v.size)} · ${v.lines} line` : `${fmtBytes(v.size)} · ${v.lines} lines`) }),
       h("div", { class: "nv-first", text: summary(v) }));
     items.push(el);
   }
@@ -189,7 +189,7 @@ export async function eraseTraces(app, path, { andNote = false } = {}) {
   const name = basename(path);
   const parts = [
     found.versions ? `${found.versions} kept version${found.versions === 1 ? "" : "s"}` : "",
-    found.trash ? `${found.trash} cop${found.trash === 1 ? "y" : "ies"} in the trash` : "",
+    found.trash ? (found.trash === 1 ? `${found.trash} copy in the trash` : `${found.trash} copies in the trash`) : "",
     found.proposals ? `${found.proposals} proposed edit${found.proposals === 1 ? "" : "s"}` : "",
   ].filter(Boolean);
   if (!parts.length && !andNote) return app.toast(`Nothing of “${name}” is kept anywhere else`, { ms: 3200 });

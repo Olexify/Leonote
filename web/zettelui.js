@@ -120,7 +120,7 @@ export function createZettel(app) {
     if (!path) return app.toast("Open a note first");
     const r = app.editor.range({ block: true });
     if (!r.text.trim()) return app.toast("Select some text, or put the caret in a paragraph");
-    if (r.from === 0 && /^---\r?\n/.test(r.text)) return app.toast("That is the note's properties — select the text you mean instead");
+    if (r.from === 0 && /^---\r?\n/.test(r.text)) return app.toast("That is the note's properties - select the text you mean instead");
     const { title, body } = Z.noteFromSelection(r.text);
 
     // the new note is not opened: you stay where you were writing, with a link
@@ -223,7 +223,7 @@ export function createZettel(app) {
             app.toast(`“${t.display}” hidden from Emerging topics`, { ms: 5000, action: { label: "Undo", run: () => { app.setSetting("zkDismissed", (S().zkDismissed || []).filter((x) => x !== t.target)); app.bus.emit("rightpanel"); } } });
           } }, icon("x"))),
         h("div", { class: "zk-foot" },
-          h("span", { class: "zk-why", text: `${t.count} notes link to it — nothing there yet` }),
+          h("span", { class: "zk-why", text: `${t.count} notes link to it - nothing there yet` }),
           h("button", { class: "chip-btn", title: "Create it from the Map of Content template, with these notes listed under Key ideas", onclick: () => newMoc({ title: t.target, links: t.notes.map((p) => vault.linkText(p)) }) }, "Make a map")),
         t.notes.slice(0, 3).map((p) => h("button", { class: "rp-ctx", onclick: () => app.openNote(p) }, basename(p)))));
 

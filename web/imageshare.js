@@ -17,7 +17,7 @@ export { embedFor, insertEmbed };
 export function copyEmbed(path) {
   const t = embedFor(path);
   navigator.clipboard.writeText(t).then(
-    () => toast(`${t} copied — paste it into any note`, { ms: 2600 }),
+    () => toast(`${t} copied - paste it into any note`, { ms: 2600 }),
     () => toast("Could not reach the clipboard", { kind: "error" }),
   );
 }
@@ -38,7 +38,7 @@ export async function embedInNote(app, imagePath, notePath) {
   }
   try {
     await app.vault.write(notePath, text);
-    toast(`Added to ${basename(notePath)} — still one file on disk`, {
+    toast(`Added to ${basename(notePath)} - still one file on disk`, {
       ms: 5000,
       action: { label: "Open", run: () => app.openNote(notePath, { newTab: true }) },
     });
@@ -53,7 +53,7 @@ export function closeNotePicker() {
 }
 
 /**
- * "Which note?" — recent notes first, then a fuzzy search over every note.
+ * "Which note?" - recent notes first, then a fuzzy search over every note.
  * Resolves to a note path, or null.
  */
 export function pickNote(app, { anchor, title = "Insert into a note" } = {}) {

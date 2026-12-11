@@ -546,7 +546,7 @@ export function createMedia(app) {
   let ytBlockedAt = 0, ytBlockedN = 0, ytBlockedToast = null; // videos that play only on YouTube, skipped in a row
   let ytTimer = 0;
   let stage = null; // the Player view's placeholder for the video
-  let ytTileHidden = false;
+  let ytTileHidden = __YT_FREE__ && !!pref("playerYtTileHidden", false);
   // keeping to YouTube's player terms: YouTube never plays unseen. In the tray or minimized it pauses, and any play there is paused again
   const ytUnseen = () => Promise.all([app.host.win.isVisible(), app.host.win.isMinimized()]).then(([seen, small]) => !seen || small).catch(() => false);
   /* Out of sight, a playing video goes on in a small window of its own, on top of everything (ytmini.html), and
@@ -575,14 +575,14 @@ export function createMedia(app) {
     if (play) yt.play();
     changed();
   }
-  if (app.host.on) {
+  if (!__YT_FREE__ && app.host.on) {
     app.host.on("app:hidden", ytToMini);
     app.host.on("ytmini:cmd", (p) => {
       const c = p && p.cmd;
       if (!ytAside) return;
       if (c === "hello") app.host.emitTo("ytmini", "ytmini:load", { id: ytAside.id, start: ytAside.at, play: true, title: ytAside.title }).catch(() => {});
       else if (c === "state" && Number.isFinite(Number(p.at))) { ytAside.at = Number(p.at); ytAside.playing = !!p.playing; }
-      else if (c === "back") { if (Number.isFinite(Number(p.at))) ytAside.at = Number(p.at); const play = !!p.playing; app.host.win.show().catch(() => {}); ytBack(play); }
+      else if (c === "back") { if (Number.isFinite(Number(p.at))) ytAside.at = Number(p.at); const play = !!p.playing; app.host.win.unminimize().catch(() => {}); app.host.win.show().catch(() => {}); ytBack(play); } // Leonote comes up in front, minimized or in the tray
       else if (c === "closed" || c === "gone" || c === "error") { if (Number.isFinite(Number(p.at))) ytAside.at = Number(p.at); ytBack(false); }
       else if (c === "ended") {
         // the next in the queue: an online video goes on in this window, anything else plays here and the window goes
@@ -595,7 +595,7 @@ export function createMedia(app) {
     // Leonote back in sight: the video comes back to it, as it was there
     window.addEventListener("focus", () => { if (ytAside) ytBack(ytAside.playing); });
   }
-  if (app.host.win && app.host.win.onResized) app.host.win.onResized(() => { if (cur && cur.yt && yt && !yt.paused()) ytUnseen().then((unseen) => { if (unseen && cur && cur.yt && yt) ytToMini(); }); }).catch(() => {});
+  if (!__YT_FREE__ && app.host.win && app.host.win.onResized) app.host.win.onResized(() => { if (cur && cur.yt && yt && !yt.paused()) ytUnseen().then((unseen) => { if (unseen && cur && cur.yt && yt) ytToMini(); }); }).catch(() => {});
   async function ytPlayer() {
     if (yt) return yt;
     ytMod = ytMod || (await import("./youtube.js"));
@@ -614,12 +614,14 @@ export function createMedia(app) {
             tick();
           }, 500);
           applyLevels();
-          ytUnseen().then((unseen) => {
-            if (!cur || !cur.yt) return;
-            if (unseen) return ytToMini();
-            // play pressed with the tile hidden brings the tile back
-            if (ytTileHidden || yt.mode === "hidden") { ytTileHidden = false; app.setSetting("playerYtTileHidden", false); ytAway(); }
-          });
+          if (!__YT_FREE__) {
+            ytUnseen().then((unseen) => {
+              if (!cur || !cur.yt) return;
+              if (unseen) return ytToMini();
+              // play pressed with the tile hidden brings the tile back
+              if (ytTileHidden || yt.mode === "hidden") { ytTileHidden = false; app.setSetting("playerYtTileHidden", false); ytAway(); }
+            });
+          }
         }
         if (s === "ended") {
           delete positions[cur.key];
@@ -652,12 +654,12 @@ export function createMedia(app) {
         if (blocked) ytBlockedAt = Date.now();
         if ((code === 101 || code === 150 || code === 100) && queue.items.length > 1) setTimeout(() => next({ auto: true }), 1200);
       },
-    }, { controls: app.settings.playerYtControls !== false, least: true });
+    }, { controls: app.settings.playerYtControls !== false, least: !__YT_FREE__ });
     // the buttons on the tile: in a strip of their own above the picture, never in front of it (styles/media.css)
-    document.body.classList.add("yt-by-rules");
+    document.body.classList.toggle("yt-by-rules", !__YT_FREE__);
     yt.layer.append(h("div", { class: "yt-tile-bar" },
       h("button", { class: "yt-tile-btn", title: "Open the Player", onclick: ytToPlayer }, icon("expand")),
-      h("button", { class: "yt-tile-btn", title: "Hide the video and pause it", onclick: () => { ytTileHidden = true; app.setSetting("playerYtTileHidden", true); ytAway(); } }, icon("x"))));
+      h("button", { class: "yt-tile-btn", title: __YT_FREE__ ? "Hide the video (it keeps playing)" : "Hide the video and pause it", onclick: () => { ytTileHidden = true; app.setSetting("playerYtTileHidden", true); ytAway(); } }, icon("x"))));
     // a right-click on what is ours around YouTube's frame: the Player's menu, never the webview's own
     yt.layer.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); pillMenu(e.clientX, e.clientY + 8); });
     return yt;
@@ -665,18 +667,19 @@ export function createMedia(app) {
   /** The tile's way to the Player. The tile can be there with the Player open: its place is scrolled away, or the window too small. */
   function ytToPlayer() {
     app.openView("music");
-    if (!stage || !stage.isConnected) return;
+    if (__YT_FREE__ || !stage || !stage.isConnected) return;
     stage.scrollIntoView({ block: "center" });
     yt.place();
-    if (yt.tile) app.toast("Too little room for the video here: YouTube's player needs 356 x 200 at least, so it stays in the corner.", { ms: 6000 });
+    if (yt.tile) app.toast("Too little room for the video here: YouTube's player needs 356 × 200 at least, so it stays in the corner.", { ms: 6000 });
   }
   function ytAway() {
     if (!yt) return;
     // closing the tile holds for a place too small as well (styles/media.css), until play is pressed
-    document.body.classList.toggle("yt-tile-off", ytTileHidden);
-    if (stage && stage.isConnected && stage.offsetParent) { if (ytTileHidden) yt.pause(); return yt.anchor(stage); }
-    // hidden when asked: it pauses
-    if (ytTileHidden) { yt.hide(); yt.pause(); }
+    if (!__YT_FREE__) document.body.classList.toggle("yt-tile-off", ytTileHidden);
+    if (stage && stage.isConnected && stage.offsetParent) { if (!__YT_FREE__ && ytTileHidden) yt.pause(); return yt.anchor(stage); }
+    // hidden when asked: it pauses (with __YT_FREE__ on: it plays on until paused)
+    // and "sound only" never shows the tile (as before build 0642, which dropped this by mistake)
+    if (ytTileHidden || (__YT_FREE__ && pref("playerYtAudio", false))) { yt.hide(); if (!__YT_FREE__) yt.pause(); }
     else yt.mini();
   }
 
@@ -1469,11 +1472,11 @@ export function createMedia(app) {
       video && document.pictureInPictureEnabled
         ? { label: document.pictureInPictureElement === video ? "Leave picture in picture" : "Picture in picture", icon: "pip", run: () => togglePip(video) } : null,
       // (the video on the Player's stage: there is no tile to speak of)
-      cur.yt && (!yt || yt.mode !== "anchored" || yt.tile)
-        ? { label: yt && yt.tile && !ytTileHidden ? "Hide the video tile and pause" : "Show the video in the corner", icon: "pip",
+      cur.yt && (__YT_FREE__ ? !pref("playerYtAudio", false) : !yt || yt.mode !== "anchored" || yt.tile)
+        ? { label: yt && yt.tile && !ytTileHidden ? (__YT_FREE__ ? "Hide the video tile" : "Hide the video tile and pause") : "Show the video in the corner", icon: "pip",
             run: () => { if (yt && yt.tile && !ytTileHidden) { ytTileHidden = true; app.setSetting("playerYtTileHidden", true); } else { ytTileHidden = false; app.setSetting("playerYtTileHidden", false); } ytAway(); } } : null,
       // (no mini player over a YouTube video, which would play on unseen behind other windows)
-      (app.host.real || onTop) && !cur.yt ? { label: miniWin || miniOpen ? "Close the mini player" : "Mini player on top of other windows", icon: "pip", run: () => miniPlayer() } : null,
+      (app.host.real || onTop) && (__YT_FREE__ || !cur.yt) ? { label: miniWin || miniOpen ? "Close the mini player" : "Mini player on top of other windows", icon: "pip", run: () => miniPlayer() } : null,
       "sep",
       { el: transportRows() },
       "sep",

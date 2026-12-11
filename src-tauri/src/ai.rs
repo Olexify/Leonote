@@ -493,7 +493,7 @@ pub fn parse_piece(kind: &str, data: &str) -> Vec<Piece> {
 
 fn agent() -> ureq::Agent {
     // a long read timeout: a model that thinks first can be silent for minutes
-    ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(12)).timeout_read(Duration::from_secs(600)).build()
+    crate::net::builder().timeout_connect(Duration::from_secs(12)).timeout_read(Duration::from_secs(600)).build()
 }
 
 fn with_auth(mut req: ureq::Request, kind: &str, model: &str, key: Option<&str>) -> ureq::Request {
@@ -622,6 +622,8 @@ fn children() -> &'static Mutex<std::collections::HashMap<String, std::process::
 }
 
 fn spawn_cli(argv: &[String], cwd: &std::path::Path) -> Result<std::process::Child, String> {
+    // offline mode: an AI command-line tool talks to its own servers, outside Leonote's proxy - not started
+    if crate::net::offline() { return Err(crate::net::OFF.into()); }
     use std::process::{Command, Stdio};
     let build = |program: &str, args: &[String]| {
         let mut c = Command::new(crate::external::program(program));

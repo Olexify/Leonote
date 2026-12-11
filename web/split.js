@@ -5,7 +5,7 @@
 // keep their tabs per space, and main.js supplies the editor and file view
 // they show them in.
 
-import { h, basename, motionOk } from "./util.js";
+import { h, basename, motionOk, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { menu } from "./ui.js";
 // the browser tab's engines (webtab.js pulls in the editor, so it comes after this file; main.js has it loaded long before a click)
@@ -98,7 +98,7 @@ function mountPane(app, el, hooks, id) {
     webRect = key;
     webUp = true;
     webShown = t.path;
-    app.host.splitWebShow(nav ? t.path : null, rect, id).catch((e) => { webUp = false; webShown = ""; webNote.hidden = false; webNote.replaceChildren(icon("globe"), h("div", { text: String(e) })); });
+    app.host.splitWebShow(nav ? t.path : null, rect, id).catch((e) => { webUp = false; webShown = ""; webNote.hidden = false; webNote.replaceChildren(icon("globe"), h("div", { text: plainError(e) })); });
   }
   // the pane moves with the window, the sidebar, the split's own grip, menus opening: follow cheaply
   let webLoop = 0;

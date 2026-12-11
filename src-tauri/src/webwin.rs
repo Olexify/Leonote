@@ -1340,6 +1340,15 @@ pub async fn tab_web_close(app: AppHandle, ids: Vec<String>, keep: Option<bool>)
     Ok(())
 }
 
+/// Every browser view laid over the main window's page (tabs, split panes, an extension's popup) closed, so the
+/// page can be drawn again under none of them; its tabs open again from the saved session.
+pub async fn close_over_page(app: &AppHandle) {
+    let _ = tab_web_close(app.clone(), vec![], Some(true)).await;
+    for (l, wv) in app.webviews() {
+        if l.starts_with(SPLIT_WEB) || l == "extpop" { let _ = wv.close(); }
+    }
+}
+
 /// back | forward | reload | stop - the page's own history, asked of the page.
 #[tauri::command]
 pub async fn tab_web_go(app: AppHandle, id: String, action: String) -> Result<(), String> {
@@ -1492,7 +1501,8 @@ pub async fn yt_mini(app: AppHandle, open: bool) -> Result<bool, String> {
     let w = WebviewWindowBuilder::new(&app, "ytmini", WebviewUrl::App("ytmini.html".into()))
         .additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler()
         .title("Leonote video")
-        .inner_size(400.0, 253.0)
+        // opens at the least YouTube's player terms allow (356 x 200 of video, the bar above it), not larger
+        .inner_size(356.0, 228.0)
         // never under the player's least: 356 x 200 of video, the bar above it
         .min_inner_size(356.0, 228.0)
         .decorations(false)

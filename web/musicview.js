@@ -319,7 +319,7 @@ export function mountMusic(app, el) {
   const qCount = h("span", { class: "pv-q-count" });
   const qFrom = h("span", { class: "pv-q-from" });
   // a search through the queue (a long playlist): only what matches is listed, a click plays it there
-  const qFindIn = h("input", { class: "pv-q-find-in", type: "search", placeholder: "Find in the queue", spellcheck: "false" });
+  const qFindIn = h("input", { class: "pv-q-find-in", type: "search", placeholder: "Find in the queue", "aria-label": "Find in the queue", spellcheck: "false" });
   const qFind = h("label", { class: "pv-q-find" }, icon("search"), qFindIn);
   qFindIn.addEventListener("input", debounce(() => renderQueue(), 120)); // a long queue is drawn once typing pauses, like the list filter
   qFindIn.addEventListener("keydown", (e) => {
@@ -782,6 +782,14 @@ export function mountMusic(app, el) {
   const metaArrived = debounce(() => {
     // re-sorting on every tag would make the list jump: patch rows in place
     for (const [k, row] of rows) if (row.dataset.guess && peekMeta(app.vault.files.get(k))) patchRow(row, k);
+    // the queue too: drawn before the tags were read, it kept the guess from the file name ("The")
+    for (const r of qList.querySelectorAll(".pv-qrow")) {
+      const k = M.queue.items[+r.dataset.i];
+      if (!k || isOnline(k)) continue;
+      const m = metaFor(k);
+      setText(r.querySelector(".pv-q-name"), m.title || leaf(k));
+      setText(r.querySelector(".pv-q-sub"), m.artist || leaf(folderOf(k)));
+    }
     for (const head of listEl.querySelectorAll(".pv-album[data-dir]")) paintAlbumArt(head.querySelector(".pv-album-art"), head.dataset.dir, head.dataset.first);
     if (M.current() && !isYt(M.current())) paintNow();
   }, 120);
@@ -858,7 +866,7 @@ export function mountMusic(app, el) {
     const cover = h("span", { class: "pv-album-cover" }, a, h("span", { class: "pv-pill" },
       h("button", { class: "icon-btn", title: "Play", onclick: (e) => { e.stopPropagation(); playL(keys, 0, albumName); } }, icon("play")),
       h("button", { class: "icon-btn", title: "More", onclick: (e) => { e.stopPropagation(); groupMenu(keys, dir, e.currentTarget); } }, icon("more"))));
-    const count = `${keys.length} ${tab === "videos" ? "video" : "song"}${keys.length === 1 ? "" : "s"}`
+    const count = (tab === "videos" ? `${keys.length} video${keys.length === 1 ? "" : "s"}` : `${keys.length} song${keys.length === 1 ? "" : "s"}`)
       + (kidCount ? ` in ${kidCount + 1} folder${kidCount ? "s" : ""}` : "");
     const head = h("div", { class: "pv-album" + (depth ? " is-nested" : "") + (kidCount ? " has-kids" : ""), dataset: { dir, first }, title: "Click to fold this folder" },
       h("button", { class: "pv-fold", title: isFolded(dir) ? "Open this folder" : "Fold this folder", "aria-expanded": String(!isFolded(dir)), onclick: (e) => { e.stopPropagation(); fold(); } }, icon("chevronDown")),
@@ -1405,7 +1413,7 @@ Click to play · Bring back puts it in Online media again`, onclick: () => M.pla
       app.toast(ks.length > 1 ? `${ks.length} back in “${pl.name}”` : `“${nameOf(ks[0])}” is back in “${pl.name}”`, { ms: 3000 });
     };
     return h("details", { class: "pv-taken" },
-      h("summary", {}, `Taken out here · ${keys.length} - YouTube's daily read leaves ${keys.length === 1 ? "it" : "them"} out`,
+      h("summary", {}, (keys.length === 1 ? `Taken out here · ${keys.length} - YouTube's daily read leaves it out` : `Taken out here · ${keys.length} - YouTube's daily read leaves them out`),
         h("button", { class: "link-btn", onclick: (e) => { e.preventDefault(); restore(keys); } }, "Restore all")),
       ...keys.map((k) => h("div", { class: "pv-row is-unmatched" },
         h("span", { class: "pv-art is-sm", style: isYt(k) ? { backgroundImage: `url("${M.online.thumb(ytIdOf(k))}")`, backgroundSize: "cover" } : {} }),
@@ -2087,7 +2095,13 @@ Click to play · Bring back puts it in Online media again`, onclick: () => M.pla
   async function importYtList(link) {
     app.toast("Reading the playlist…", { ms: 2500 });
     let r;
-    try { r = await readYtList(app, link); } catch (e) { app.toast(String(e.message || e), { kind: "error", ms: 9000 }); return false; }
+    try { r = await readYtList(app, link); } catch (e) {
+      // not set up yet: one button to where it is set up, instead of a long sentence that vanishes
+      const unset = /needs your own YouTube sign-in or key/.test(String(e.message || e));
+      app.toast(unset ? "To read a YouTube playlist, connect your YouTube account or paste a key once" : String(e.message || e),
+        { kind: unset ? undefined : "error", ms: 12000, action: unset ? { label: "Set up", run: () => app.openSettings("Player") } : null });
+      return false;
+    }
     const items = (r.items || []).filter((x) => x && x.id);
     if (!items.length) { app.toast("No videos in that playlist", { kind: "error" }); return false; }
     const nameless = (x) => !x.title || /^\[(private|deleted) video\]$/i.test(x.title);
@@ -2692,8 +2706,7 @@ Click to play · Bring back puts it in Online media again`, onclick: () => M.pla
   let qStart = 0, qEnd = 0, qGrow = null;
   function qRow(i) {
     const k = M.queue.items[i];
-    const m = metaFor(k);
-    const r = h("div", { class: "pv-qrow" + (i === M.queue.index ? " is-current" : "") + (i < M.queue.index ? " is-past" : ""), draggable: true, dataset: { i: String(i) } },
+    const m = metaFor(k);    const r = h("div", { class: "pv-qrow" + (i === M.queue.index ? " is-current" : "") + (i < M.queue.index ? " is-past" : ""), draggable: true, dataset: { i: String(i) } },
       art(k, "is-xs"),
       h("span", { class: "pv-q-main" }, h("span", { class: "pv-q-name", text: m.title || leaf(k) }), h("span", { class: "pv-q-sub", text: isYt(k) ? "Online" : isUrl(k) ? `Online · ${m.artist}` : m.artist || leaf(folderOf(k)) })),
       h("button", { class: "pv-q-x", title: "Remove from the queue", onclick: (e) => { e.stopPropagation(); M.removeAt(i); } }, icon("x")));

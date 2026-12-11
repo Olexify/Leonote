@@ -333,7 +333,7 @@ export function mountFit(app, el) {
       h("span", { class: "fit-plan-name", text: r.e.ex, title: (P.exerciseInfo(r.e.ex) || {}).cue || "" }),
       h("span", { class: "fit-plan-target", text: P.lineLabel(r.e) }),
       h("span", { class: "fit-ticks" },
-        Array.from({ length: r.target }, (_, i) => { const t = h("button", { class: "fit-tick" + (i < r.done ? " is-on" : ""), title: i < r.done ? "Logged - right-click to take it back" : `Log set ${i + 1}: ${P.lineLabel({ ...r.e, sets: 1 })} - right-click for other numbers`, onclick: () => { if (i >= r.done) logPlanned(r.e); } }, icon("check")); t.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); tickMenu(p, s, r, t); }); return t; }),
+        Array.from({ length: r.target }, (_, i) => { const t = h("button", { class: "fit-tick" + (i < r.done ? " is-on" : ""), title: i < r.done ? "Logged - click to take it back" : `Log set ${i + 1}: ${P.lineLabel({ ...r.e, sets: 1 })} - right-click for other numbers`, onclick: () => { if (i >= r.done) logPlanned(r.e); else takeBackLast(s, r); } }, icon("check")); t.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); tickMenu(p, s, r, t); }); return t; }),
         r.logged > r.target ? h("span", { class: "chip is-quiet", text: `+${r.logged - r.target}` }) : null))));
     return h("section", { class: "card fit-plan" + (done ? " is-complete" : ""), dataset: { sid: s.id } },
       h("header", { class: "card-head" }, icon(free ? "edit" : "book"), h("h2", { text: free ? s.name : `${idx}. ${s.name}`, title: "Click to rename", onclick: (e) => inlineEdit(e.currentTarget, s.name, { onCommit: (v) => { s.name = v.trim(); save(); } }) }),
@@ -367,6 +367,13 @@ export function mountFit(app, el) {
   }
   const closeMenuSoon = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   /** A tick's own menu: take a set back, log it with other numbers, change the line, drop it from this session. */
+  /** A click on a ticked set box takes back that exercise's last set of the day, as unticking a box does anywhere. */
+  function takeBackLast(s, r) {
+    const mine = F.onDay(data.sets, day).filter((x) => F.keyOf(x.ex) === F.keyOf(r.e.ex));
+    const last = mine[mine.length - 1];
+    if (!last) return;
+    data.sets.splice(data.sets.indexOf(last), 1); takeBackSet(last); if (s.done === day) s.done = null; save();
+  }
   function tickMenu(p, s, r, anchor) {
     const mine = F.onDay(data.sets, day).filter((x) => F.keyOf(x.ex) === F.keyOf(r.e.ex));
     const last = mine[mine.length - 1];
@@ -610,7 +617,7 @@ export function mountFit(app, el) {
             h("div", { class: "fit-tpl-name", text: t.name }),
             h("div", { class: "fit-tpl-meta", text: `${t.level} · ${t.weeks} week${t.weeks === 1 ? "" : "s"} · ${t.perWeek} a week` }),
             h("div", { class: "fit-tpl-blurb", text: t.blurb }),
-            open ? h("div", { class: "fit-tpl-week" }, week.map((s, i) => h("div", { class: "fit-tpl-session" }, h("div", { class: "fit-li-name", text: `${i + 1}. ${s.name}` }), s.exercises.map((e) => h("div", { class: "fit-li-sub", text: `${e.ex} — ${P.lineLabel(e)}` })))), t.weekly ? h("div", { class: "set-hint", text: `Each later week adds${t.weekly.reps ? ` ${t.weekly.reps} reps` : ""}${t.weekly.dur ? ` ${t.weekly.dur} s` : ""}${t.weekly.dist ? ` ${t.weekly.dist} km` : ""}.` }) : null)
+            open ? h("div", { class: "fit-tpl-week" }, week.map((s, i) => h("div", { class: "fit-tpl-session" }, h("div", { class: "fit-li-name", text: `${i + 1}. ${s.name}` }), s.exercises.map((e) => h("div", { class: "fit-li-sub", text: `${e.ex} - ${P.lineLabel(e)}` })))), t.weekly ? h("div", { class: "set-hint", text: `Each later week adds${t.weekly.reps ? ` ${t.weekly.reps} reps` : ""}${t.weekly.dur ? ` ${t.weekly.dur} s` : ""}${t.weekly.dist ? ` ${t.weekly.dist} km` : ""}.` }) : null)
               : h("div", { class: "fit-tpl-days" }, t.days.map((d) => h("span", { class: "chip is-quiet", text: `${d.name}: ${d.lines.map((l) => l[0]).join(", ")}` }))),
             h("div", { class: "fit-tpl-btns" },
               h("button", { class: "link-btn", onclick: () => { previewTpl = open ? null : t.id; render(); } }, open ? "Less" : "Look through week 1"),

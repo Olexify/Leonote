@@ -173,7 +173,7 @@ pub fn ask(body: Value) -> Result<Value, String> {
     };
     let who = if laya { "Laya" } else { "Jev" };
     {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(60)).build();
+        let agent = crate::net::builder().timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(60)).build();
         let t0 = Instant::now();
         let mut wait = 400u64;
         for attempt in 0..4 {

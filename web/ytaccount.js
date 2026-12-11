@@ -53,9 +53,19 @@ export function authUrl({ clientId, redirect, challenge, state, scopes = SCOPES 
   return `${AUTH}?${p}`;
 }
 
+/** Is this a Google OAuth Client ID at all? A wrong paste (the secret, the project id, a cut-off copy) only showed as
+ *  Google's own "OAuth client was not found" page in the browser; said here, before the browser opens. */
+export function clientIdProblem(id) {
+  const s = String(id || "").trim();
+  if (!s) return "Paste your Google app's Client ID first (Settings › Calendar › Google app).";
+  if (/^GOCSPX-/i.test(s)) return "That is the Client secret - the Client ID is the other one, ending in .apps.googleusercontent.com.";
+  if (!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(s)) return "That does not look like a Client ID: it is a number, a dash, letters, then .apps.googleusercontent.com. Copy it again from Google Cloud › Credentials.";
+  return "";
+}
+
 export function tokenError(status, body) {
   const e = (body && (body.error_description || body.error)) || "";
-  if (/invalid_client|unauthorized_client/i.test(e)) return "Google did not recognise that Client ID. Check it is an OAuth client of type “Desktop app”.";
+  if (/invalid_client|unauthorized_client/i.test(e)) return "Google did not recognize that Client ID. Check it is an OAuth client of type “Desktop app”.";
   if (/redirect_uri_mismatch/i.test(e)) return "Google refused the redirect address. A Desktop app client accepts http://127.0.0.1 on any port - make sure the client is that type.";
   if (/invalid_grant/i.test(e)) return "That sign-in has expired. Connect again.";
   if (/access_denied/i.test(e)) return "Sign-in was refused.";

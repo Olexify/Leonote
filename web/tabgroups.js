@@ -150,12 +150,16 @@ export function dropPlan(tabs, groups, from, over) {
       else { group = g.id; slot = g.collapsed ? r.end : r.start; }
     }
   }
-  if (dragged.pinned) return { slot: Math.min(slot, pc), group: null };
-  return { slot: Math.max(slot, pc), group };
+  // dropped among the pinned tabs it is pinned there; a pinned one dropped past them is unpinned (as browsers do) -
+  // before, an unpinned tab could not go in front of a pinned one at all
+  if (dragged.pinned) return slot <= pc ? { slot, group: null } : { slot, group, pin: false };
+  return slot < pc ? { slot, group: null, pin: true } : { slot, group };
 }
 
 export function applyDrop(tabs, groups, from, plan) {
   const t = tabs[from];
+  if (plan.pin === true) t.pinned = true;
+  else if (plan.pin === false) delete t.pinned;
   if (plan.group && !t.pinned) t.group = plan.group;
   else delete t.group;
   return normalize(moveTo(tabs, from, plan.slot), groups);

@@ -26,6 +26,7 @@ import {
 import { drawShapes, renderDoc } from "./imageeditrender.js";
 import { loadDoc, loadImage, saveDoc, forget } from "./imageeditstore.js";
 import { colourPop, noteColour, recentColours } from "./colourpop.js";
+import { createMeasure } from "./paintmeasure.js";
 
 // the quick row in the rail, until colours you have actually used replace it
 const COLOURS = ["#e5484d", "#ffb224", "#46a758", "#3b9eff", "#ffffff", "#000000"];
@@ -84,6 +85,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
   let sizePx = 0; // the brush in picture pixels; the four buttons are only presets of it
   let active = doc.layers.length - 1; // the top layer, the one you draw on
   let zoom = 1;
+  let ruler = null; // the ruler (Ctrl+R): Studio's and the viewer's, laid over the picture
   let panX = 0;
   let panY = 0;
   let dirty = false;
@@ -190,7 +192,55 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     paper.style.height = (IH * fit * zoom) + "px";
     paper.style.transform = `translate(${panX}px, ${panY}px)`;
     paintCrop();
+    if (ruler) measureDraw();
   }
+
+  /* ── the ruler: Studio's rulers, guides and measuring lines (paintmeasure.js), in the picture's own
+     pixels; zoom and pan keep working (Space or the middle button), Delete removes the line last touched,
+     Esc clears the lines, then puts the ruler away. Nothing of it is saved with the picture. */
+  const mview = { cx: 0, cy: 0, zoom: 1, angle: 0, flip: false };
+  const mdoc = { width: IW, height: IH };
+  const mguides = [];
+  const mcanvas = h("canvas", { class: "iv-measure-canvas" });
+  const mlayer = h("div", { class: "iv-measure ie-measure" }, mcanvas);
+  function measureDraw() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = mlayer.clientWidth, H = mlayer.clientHeight;
+    if (mcanvas.width !== Math.round(W * dpr) || mcanvas.height !== Math.round(H * dpr)) { mcanvas.width = Math.round(W * dpr); mcanvas.height = Math.round(H * dpr); }
+    const c = mcanvas.getContext("2d");
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, mcanvas.width, mcanvas.height);
+    const sr = stage.getBoundingClientRect(), pr = paper.getBoundingClientRect();
+    mview.zoom = pr.width / IW;
+    mview.cx = pr.left - sr.left + pr.width / 2;
+    mview.cy = pr.top - sr.top + pr.height / 2;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.translate(mview.cx, mview.cy);
+    c.scale(mview.zoom, mview.zoom);
+    c.translate(-IW / 2, -IH / 2);
+    ruler.draw(c);
+    ruler.after();
+  }
+  function setMeasuring(on) {
+    if (!!on === !!ruler) return;
+    rulerBtn.classList.toggle("is-on", !!on);
+    if (!on) { ruler.destroy(); ruler = null; mlayer.remove(); return; }
+    stage.append(mlayer);
+    ruler = createMeasure({ root: mlayer, canvas: mcanvas, view: mview, doc: mdoc, guides: mguides,
+      changed: () => {}, invalidate: () => ruler && measureDraw(),
+      pref: (k) => (k === "paintRulers" ? true : app.settings[k]),
+      setPref: (k, v) => { if (k !== "paintRulers") app.setSetting(k, v); } });
+    ruler.setActive(true);
+    measureDraw();
+  }
+  mlayer.addEventListener("pointerdown", (e) => {
+    if (e.target !== mcanvas || e.button !== 0 || spaceDown || !ruler) return; // Space or the middle button: the stage pans
+    e.preventDefault();
+    e.stopPropagation();
+    const r = mlayer.getBoundingClientRect();
+    const sp = { x: e.clientX - r.left, y: e.clientY - r.top };
+    ruler.down(e, ruler.toDoc(sp.x, sp.y), sp);
+  });
 
   /* ── history ──────────────────────────────────────────────────────────── */
 
@@ -371,7 +421,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
   function placeText(ix, iy, editing = null) {
     closeText(true);
     const l = editing ? editing.layer : activeLayer();
-    if (!l || l.hidden) return toast("That layer is hidden — show it first");
+    if (!l || l.hidden) return toast("That layer is hidden - show it first");
     const size = editing ? editing.shape.size : Math.max(10, brush() * 3);
     const r = ink.getBoundingClientRect();
     const k = r.width / IW;
@@ -406,7 +456,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
   // The set holds the objects themselves; anything that rebuilds them clears it.
   const picked = new Set();
   const measureCtx = document.createElement("canvas").getContext("2d");
-  const measure = (text, size, font) => {
+  const measureText = (text, size, font) => {
     measureCtx.font = `600 ${size}px ${TEXT_FONTS[font] || TEXT_FONTS.sans}`;
     return Math.max(...String(text).split("\n").map((line) => measureCtx.measureText(line).width));
   };
@@ -422,7 +472,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     const kids = [];
     for (const s of picked) {
       if (s.ghost || !where(s)) continue;
-      const b = shapeBounds(s, measure);
+      const b = shapeBounds(s, measureText);
       if (!b) continue;
       kids.push(h("i", { class: "ie-selbox", style: { left: `${(b.x0 / IW) * 100}%`, top: `${(b.y0 / IH) * 100}%`, width: `${((b.x1 - b.x0) / IW) * 100}%`, height: `${((b.y1 - b.y0) / IH) * 100}%` } }));
     }
@@ -470,7 +520,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     return true;
   }
 
-  const deletePicked = () => { const n = picked.size; if (editPicked(() => null)) toast(n === 1 ? "Removed · Ctrl Z brings it back" : `${n} marks removed · Ctrl Z brings them back`, { ms: 1800 }); };
+  const deletePicked = () => { const n = picked.size; if (editPicked(() => null)) toast(n === 1 ? "Removed · Ctrl+Z brings it back" : `${n} marks removed · Ctrl+Z brings them back`, { ms: 1800 }); };
   const nudgePicked = (dx, dy) => editPicked((s) => moveShape(s, dx, dy));
   function duplicatePicked() {
     const list = [...picked].filter(where);
@@ -504,7 +554,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
   }
   function selectAllMarks() {
     const all = [];
-    for (const l of doc.layers) if (!l.hidden && l.opacity) for (const s of l.shapes) if (shapeBounds(s, measure)) all.push(s);
+    for (const l of doc.layers) if (!l.hidden && l.opacity) for (const s of l.shapes) if (shapeBounds(s, measureText)) all.push(s);
     setTool("select");
     pick(all);
   }
@@ -515,14 +565,14 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
       { header: n === 1 ? "This mark" : `${n} marks` },
       { label: "Duplicate", icon: "clipboard", keys: "Ctrl J", run: duplicatePicked },
       { label: "Bring to the front", icon: "arrowUp", run: () => restack(true) },
-      { label: "Send to the back", icon: "arrowDown", run: () => restack(false) },
+      { label: "Send to back", icon: "arrowDown", run: () => restack(false) },
       "sep",
       { label: "Delete", icon: "trash", keys: "Del", danger: true, run: deletePicked },
     ]);
   }
 
   function selectDown(e, x0, y0) {
-    const hit = pickShape(doc.layers, x0, y0, slack(), measure);
+    const hit = pickShape(doc.layers, x0, y0, slack(), measureText);
     const shape = hit ? doc.layers[hit.layer].shapes[hit.index] : null;
     const toggle = e.shiftKey;
     if (shape) {
@@ -557,7 +607,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
         const band = { x0, y0, x1: x, y1: y };
         picked.clear();
         for (const s of keep) picked.add(s);
-        for (const r of shapesInRect(doc.layers, band, measure)) picked.add(doc.layers[r.layer].shapes[r.index]);
+        for (const r of shapesInRect(doc.layers, band, measureText)) picked.add(doc.layers[r.layer].shapes[r.index]);
         paintPicked(band);
       }
     };
@@ -575,7 +625,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
   ink.addEventListener("dblclick", (e) => {
     if (tool !== "select" && !e.ctrlKey) return;
     const [x, y] = toImage(e);
-    const hit = pickShape(doc.layers, x, y, slack(), measure);
+    const hit = pickShape(doc.layers, x, y, slack(), measureText);
     const s = hit && doc.layers[hit.layer].shapes[hit.index];
     if (s && s.t === "text") { e.preventDefault(); placeText(s.x, s.y, { layer: doc.layers[hit.layer], shape: s }); }
   });
@@ -583,7 +633,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     e.preventDefault();
     if (eatMenu) { eatMenu = false; return; }
     const [x, y] = toImage(e);
-    const hit = pickShape(doc.layers, x, y, slack(), measure);
+    const hit = pickShape(doc.layers, x, y, slack(), measureText);
     if (!hit) return;
     const s = doc.layers[hit.layer].shapes[hit.index];
     if (!picked.has(s)) pick([s]);
@@ -671,7 +721,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     if (e.shiftKey) return; // Shift-drag pans, as it always has
     const l = activeLayer();
     if (!l) return;
-    if (l.hidden) return toast("That layer is hidden — show it first");
+    if (l.hidden) return toast("That layer is hidden - show it first");
     if (picked.size) pick([]);
     if (tool === "text") { e.preventDefault(); placeText(x0, y0); return; }
     closeText(true);
@@ -746,7 +796,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
   function marqDown(e, x0, y0) {
     e.preventDefault();
     // a piece already lifted (or pasted) moves where it is pressed
-    const hit = pickShape(doc.layers, x0, y0, slack(), measure);
+    const hit = pickShape(doc.layers, x0, y0, slack(), measureText);
     const hitShape = hit ? doc.layers[hit.layer].shapes[hit.index] : null;
     if (hitShape && hitShape.t === "snip" && !inMarq(x0, y0)) { marq = null; return selectDown(e, x0, y0); }
     if (inMarq(x0, y0)) {
@@ -1063,7 +1113,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
       { label: "Merge down", icon: "layers", run: () => doMerge(i) },
       { label: "Merge all layers", icon: "layers", run: () => doFlattenLayers() },
       "sep",
-      { label: "Select everything on it", icon: "cursor", run: () => { setTool("select"); pick(l.shapes.filter((s) => shapeBounds(s, measure))); } },
+      { label: "Select everything on it", icon: "cursor", run: () => { setTool("select"); pick(l.shapes.filter((s) => shapeBounds(s, measureText))); } },
       { label: "Clear this layer", icon: "undo", run: () => { push(); l.shapes = []; picked.clear(); invalidate(l.id); changed(); renderLayers(); } },
       { label: "Delete layer", icon: "trash", danger: true, run: () => removeLayer(i) },
     ], anchor ? { anchor } : {});
@@ -1078,7 +1128,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     renderLayers();
   }
   function doMerge(i) {
-    if (i <= 0) return toast("This is the bottom layer — there is nothing under it");
+    if (i <= 0) return toast("This is the bottom layer - there is nothing under it");
     push();
     doc.layers = mergeDown(doc.layers, i);
     active = clamp(i - 1, 0, doc.layers.length - 1);
@@ -1209,10 +1259,11 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
 
   /* ── header ───────────────────────────────────────────────────────────── */
 
-  const undoBtn = h("button", { class: "ie-btn", title: "Undo · Ctrl Z", onclick: undo }, icon("undo"));
-  const redoBtn = h("button", { class: "ie-btn", title: "Redo · Ctrl Shift Z", onclick: redo }, icon("redo"));
+  const undoBtn = h("button", { class: "ie-btn", title: "Undo (Ctrl+Z)", onclick: undo }, icon("undo"));
+  const redoBtn = h("button", { class: "ie-btn", title: "Redo · Ctrl+Shift+Z", onclick: redo }, icon("redo"));
   const deleteBtn = h("button", { class: "ie-btn ie-danger", title: "Delete what is selected · Del", hidden: true, onclick: () => deletePicked() }, icon("trash"), "Delete");
   const zoomLabel = h("span", { class: "ie-zoom", text: "100%" });
+  const rulerBtn = h("button", { class: "ie-btn", title: "Ruler: rulers, guides and measuring lines · Ctrl+R", onclick: () => setMeasuring(!ruler) }, icon("ruler"));
   const flattenBtn = h("button", { class: "ie-btn ie-outline", title: "Turn the picture plus your edits into a real image file", onclick: (e) => flattenMenu(e.currentTarget) }, icon("download"), "Save as picture…");
   const doneBtn = h("button", { class: "ie-btn ie-primary ie-done", title: "Keep your edits and go back · Esc", onclick: () => close() }, icon("check"), "Done");
   const revertBtn = h("button", { class: "ie-btn", title: "Close without the changes made since it opened", onclick: () => cancelEdits() }, icon("x"), "Cancel");
@@ -1225,6 +1276,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     deleteBtn,
     h("div", { class: "ie-group" }, undoBtn, redoBtn),
     h("div", { class: "ie-group" },
+      rulerBtn,
       h("button", { class: "ie-btn", title: "Fit to the window · 0", onclick: () => { zoom = 1; panX = 0; panY = 0; layout(); zoomLabel.textContent = "100%"; } }, icon("expand")),
       zoomLabel),
     flattenBtn,
@@ -1256,7 +1308,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
   }
 
   function flattenMenu(anchor) {
-    if (!docChangesPicture(doc)) return toast("Nothing to flatten yet — draw something or move a slider");
+    if (!docChangesPicture(doc)) return toast("Nothing to flatten yet - draw something or move a slider");
     menu(0, 0, [
       { header: "The picture on disk has not changed" },
       { label: "Save as a new picture, next to the original", icon: "filePlus", run: () => flattenToNew() },
@@ -1354,6 +1406,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
       else if (k.toLowerCase() === "y") { e.preventDefault(); e.stopPropagation(); redo(); }
       else if (k.toLowerCase() === "s") { e.preventDefault(); e.stopPropagation(); persistSoon.cancel?.(); persist(); }
       else if (k.toLowerCase() === "a") { e.preventDefault(); e.stopPropagation(); selectAllMarks(); }
+      else if (k.toLowerCase() === "r" && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); setMeasuring(!ruler); }
       else if (k.toLowerCase() === "d" && (marq || picked.size)) { e.preventDefault(); e.stopPropagation(); marq = null; pick([]); }
       else if (k.toLowerCase() === "j" && picked.size) { e.preventDefault(); e.stopPropagation(); duplicatePicked(); }
       else if (k.toLowerCase() === "c" && marq) { e.preventDefault(); e.stopPropagation(); copyMarq(); }
@@ -1362,6 +1415,8 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
       return;
     }
     if (e.altKey) return;
+    if (ruler && (k === "Delete" || k === "Backspace") && ruler.removeSelected()) { e.preventDefault(); e.stopPropagation(); return; }
+    if (ruler && k === "Escape") { e.preventDefault(); e.stopPropagation(); if (!ruler.clear()) setMeasuring(false); return; }
     const SHAPES = ["line", "arrow", "rect", "ellipse"];
     const ALIAS = { p: "pen", n: "pen", m: "marker" }; // the old keys still work
     const hit = TOOLS.find(([, , , key]) => key.toLowerCase() === k.toLowerCase());
@@ -1405,6 +1460,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     if (openEditor !== api) return;
     openEditor = null;
     closeText(true);
+    setMeasuring(false);
     persistSoon.cancel?.();
     const wait = dirty ? persist() : Promise.resolve();
     document.removeEventListener("keydown", onKey, true);

@@ -10,7 +10,7 @@
 import { keyOf } from "./fit.js";
 import { uuid } from "./util.js";
 
-export const GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Glutes", "Core", "Cardio", "Mobility"];
+export const GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Glutes", "Core", "Cardio", "Mobility", "Voice"];
 
 /** kind: weight (reps × load), reps (bodyweight), time (seconds), cardio (distance and time). */
 const E = (name, group, kind, cue) => ({ name, group, kind, cue });
@@ -71,6 +71,15 @@ export const EXERCISES = [
   E("Foam rolling", "Mobility", "time", "Slow passes; pause on the tender spots."),
   E("Hip openers", "Mobility", "time", "Deep lunge, lean into the front hip."),
   E("Cat-cow", "Mobility", "time", "Round and arch the back with the breath."),
+  // speaking: the warm-up people do before recording or presenting
+  E("Jaw release", "Voice", "time", "Fingertips on the jaw hinge, small circles; let the mouth hang open."),
+  E("Lip trills", "Voice", "time", "Lips loose, blow so they flutter; slide the pitch up and down."),
+  E("Tongue stretches", "Voice", "reps", "Tongue out and down, then to each corner of the mouth."),
+  E("Humming", "Voice", "time", "Lips closed, feel the buzz in the face; glide from low to high."),
+  E("Wide vowels", "Voice", "reps", "A, E, I, O, U - each one big, long and clear."),
+  E("Consonant drills", "Voice", "reps", "P-T-K, then B-D-G: crisp and fast, then faster."),
+  E("Tongue twisters", "Voice", "reps", "Slowly and clearly first, then up to speed - clear beats fast."),
+  E("Read aloud", "Voice", "time", "A paragraph at speaking pace, every word ending clean."),
 ];
 const BY_KEY = new Map(EXERCISES.map((e) => [keyOf(e.name), e]));
 
@@ -98,6 +107,14 @@ export const TEMPLATES = [
       S("Push and legs", ["Push-ups", 3, 8], ["Squats", 3, 12], ["Lunges", 2, 10], ["Plank", 3, 0, { dur: 30 }]),
       S("Hips and core", ["Glute bridge", 3, 12], ["Dips", 3, 6], ["Crunches", 3, 15], ["Mountain climbers", 3, 20]),
       S("Everything", ["Burpees", 3, 8], ["Squats", 3, 15], ["Push-ups", 3, 10], ["Side plank", 2, 0, { dur: 20 }]),
+    ],
+  },
+  {
+    id: "articulation", name: "Speak clearly", level: "Anyone who records or presents", weeks: 2, perWeek: 5,
+    blurb: "A ten-minute warm-up before recording a video, a call or a talk: jaw, lips, tongue, voice, then words. Each session runs top to bottom.",
+    days: [
+      S("Warm-up", ["Jaw release", 1, 0, { dur: 30 }], ["Lip trills", 2, 0, { dur: 30 }], ["Tongue stretches", 1, 10], ["Humming", 2, 0, { dur: 30 }],
+        ["Wide vowels", 1, 5], ["Consonant drills", 2, 5], ["Tongue twisters", 1, 3], ["Read aloud", 1, 0, { dur: 60 }]),
     ],
   },
   {

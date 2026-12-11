@@ -51,7 +51,7 @@ const COLORS = [
 const TOOLS = [
   { id: "highlight", icon: "marker", label: "Highlight", hint: "select the words first, or as you go" },
   { id: "underline", icon: "underline", label: "Underline", hint: "select the words first, or as you go" },
-  { id: "strike", icon: "strike", label: "Strike through", hint: "select the words first, or as you go" },
+  { id: "strike", icon: "strike", label: "Strikethrough", hint: "select the words first, or as you go" },
   { group: true },
   { id: "ink", icon: "edit", label: "Pen", hint: "draw freehand" },
   { id: "rect", icon: "square", label: "Rectangle", hint: "drag a box" },
@@ -90,7 +90,7 @@ export async function openPdf(host, path, { app, onSaved }) {
   const name = fileName(path);
   const known = (app.vault.files.get(path) || {}).size || 0;
   if (sizeVerdict(known) === "refuse") {
-    throw Object.assign(new Error(`${name} is ${Math.round(known / 1048576)} MB. Leonote edits PDFs in memory and will not load one over ${Math.round(MAX_PDF_BYTES / 1048576)} MB — it would take the whole app down with it.`), { code: "too-big" });
+    throw Object.assign(new Error(`${name} is ${Math.round(known / 1048576)} MB. Leonote edits PDFs in memory and will not load one over ${Math.round(MAX_PDF_BYTES / 1048576)} MB - it would take the whole app down with it.`), { code: "too-big" });
   }
   const res = await fetch(app.host.assetUrl(path), { cache: "no-store" });
   if (!res.ok) throw new Error(`could not read the file (${res.status})`);
@@ -174,20 +174,20 @@ export async function openPdf(host, path, { app, onSaved }) {
     fill(bar,
       h("button", { class: "icon-btn" + (side.hidden ? "" : " is-on"), title: "Thumbnails and bookmarks (F4)", onclick: toggleSide }, icon("sidebar")),
       h("div", { class: "pdfv-grp" },
-        h("button", { class: "icon-btn", title: "Previous page (Page Up)", onclick: () => view.goTo(view.page - 1) }, icon("arrowUp")),
+        h("button", { class: "icon-btn", title: "Previous page (PageUp)", onclick: () => view.goTo(view.page - 1) }, icon("arrowUp")),
         pageBox,
         h("span", { class: "pdfv-of", text: `/ ${n}` }),
-        h("button", { class: "icon-btn", title: "Next page (Page Down)", onclick: () => view.goTo(view.page + 1) }, icon("arrowDown"))),
+        h("button", { class: "icon-btn", title: "Next page (PageDown)", onclick: () => view.goTo(view.page + 1) }, icon("arrowDown"))),
       h("div", { class: "pdfv-grp" },
         h("button", { class: "icon-btn", title: "Zoom out (Ctrl -)", onclick: () => view.zoomBy(1 / 1.25) }, icon("minus")),
         h("button", { class: "btn btn-sm pdfv-zoom", title: "Zoom", onclick: (e) => zoomMenu(e.currentTarget) }, zoomLabel()),
         h("button", { class: "icon-btn", title: "Zoom in (Ctrl +)", onclick: () => view.zoomBy(1.25) }, icon("plus")),
         h("button", { class: "icon-btn", title: "Turn the view a quarter (R)", onclick: () => view.setSpin(view.spin + 90) }, icon("repeat"))),
       h("div", { class: "pdfv-right" },
-        h("button", { class: "icon-btn", disabled: !annots.canUndo, title: "Undo (Ctrl Z)", onclick: () => { annots.undo(); drawBar(); } }, icon("undo")),
-        annots.canRedo ? h("button", { class: "icon-btn", title: "Redo (Ctrl Shift Z)", onclick: () => { annots.redo(); drawBar(); } }, icon("rotateRight")) : null,
-        h("button", { class: "icon-btn", title: "Find in this document (Ctrl F)", onclick: () => openFind() }, icon("search")),
-        forms.count ? h("button", { class: "btn btn-sm" + (forms.active ? " is-on" : ""), title: `${forms.count} form field${forms.count === 1 ? "" : "s"} — click one on the page and type`, onclick: () => { forms.setActive(!forms.active); view.setFormMode(forms.active); drawBar(); } }, icon("checkSquare"), `Fields${forms.changes().length ? ` · ${forms.changes().length}` : ""}`) : null,
+        h("button", { class: "icon-btn", disabled: !annots.canUndo, title: "Undo (Ctrl+Z)", onclick: () => { annots.undo(); drawBar(); } }, icon("undo")),
+        annots.canRedo ? h("button", { class: "icon-btn", title: "Redo (Ctrl+Shift+Z)", onclick: () => { annots.redo(); drawBar(); } }, icon("rotateRight")) : null,
+        h("button", { class: "icon-btn", title: "Find in this document (Ctrl+F)", onclick: () => openFind() }, icon("search")),
+        forms.count ? h("button", { class: "btn btn-sm" + (forms.active ? " is-on" : ""), title: `${forms.count} form field${forms.count === 1 ? "" : "s"} - click one on the page and type`, onclick: () => { forms.setActive(!forms.active); view.setFormMode(forms.active); drawBar(); } }, icon("checkSquare"), `Fields${forms.changes().length ? ` · ${forms.changes().length}` : ""}`) : null,
         h("button", { class: "btn btn-sm", title: "Reorder, turn, remove, extract, insert, merge and split pages", onclick: () => openPages() }, icon("layers"), "Pages"),
         h("span", { class: "pdfv-dirty", hidden: !changed(), text: dirtyBytes ? "Unsaved page changes" : "Unsaved marks" }),
         h("button", { class: "btn btn-sm btn-primary", disabled: saving || !changed(), onclick: () => save() }, icon("check"), saving ? "Saving…" : "Save"),
@@ -205,12 +205,12 @@ export async function openPdf(host, path, { app, onSaved }) {
       h("div", { class: "pdfv-rail-sep" }),
       TOOLS.map((t) => (t.group ? h("div", { class: "pdfv-rail-sep" }) : h("button", {
         class: "pdfv-rail-btn" + (tool === t.id ? " is-on" : ""),
-        title: `${t.label} — ${t.hint}`,
+        title: `${t.label} - ${t.hint}`,
         onclick: () => setTool(tool === t.id ? null : t.id),
       }, icon(t.icon)))),
       h("div", { class: "pdfv-rail-sep" }),
       h("button", {
-        class: "pdfv-rail-btn pdfv-rail-color", title: `Colour — ${(COLORS.find(([c]) => c === annots.style.color) || [])[1] || "custom"}`,
+        class: "pdfv-rail-btn pdfv-rail-color", title: `Colour - ${(COLORS.find(([c]) => c === annots.style.color) || [])[1] || "custom"}`,
         onclick: (e) => menu(0, 0, [
           { header: "Colour" },
           ...COLORS.map(([c, label]) => ({ label, swatch: c, checked: annots.style.color === c, run: () => { annots.setStyle({ color: c }); drawRail(); drawStyleBar(); } })),
@@ -248,7 +248,7 @@ export async function openPdf(host, path, { app, onSaved }) {
     const st = annots.style;
     const kind = sel ? sel.type : tool;
     fill(styleBar,
-      h("span", { class: "pdfv-style-label", text: sel ? `${TOOL(sel.type).label || sel.type} selected` : `${TOOL(tool).label} — ${TOOL(tool).hint || ""}` }),
+      h("span", { class: "pdfv-style-label", text: sel ? `${TOOL(sel.type).label || sel.type} selected` : `${TOOL(tool).label} - ${TOOL(tool).hint || ""}` }),
       kind === "stamp" ? null : h("div", { class: "pdfv-swatches" },
         COLORS.map(([c, title]) => h("button", {
           class: "pdfv-swatch" + ((sel ? sel.color : st.color) === c ? " is-on" : ""), title,
@@ -337,7 +337,7 @@ export async function openPdf(host, path, { app, onSaved }) {
     icon("search"),
     findInput,
     findCount,
-    h("button", { class: "icon-btn", title: "Previous (Shift Enter)", onclick: () => stepFind(-1) }, icon("arrowUp")),
+    h("button", { class: "icon-btn", title: "Previous (Shift+Enter)", onclick: () => stepFind(-1) }, icon("arrowUp")),
     h("button", { class: "icon-btn", title: "Next (Enter)", onclick: () => stepFind(1) }, icon("arrowDown")),
     h("button", { class: "icon-btn", title: "Close (Esc)", onclick: closeFind }, icon("x")));
 
@@ -462,7 +462,7 @@ export async function openPdf(host, path, { app, onSaved }) {
 
     });
     closePages();
-    toast(`${order.length} page${order.length === 1 ? "" : "s"} rearranged — Save to write it to the file`, { ms: 4200 });
+    toast(`${order.length} page${order.length === 1 ? "" : "s"} rearranged - Save to write it to the file`, { ms: 4200 });
   }
 
   async function extractPages(indices) {
@@ -472,7 +472,7 @@ export async function openPdf(host, path, { app, onSaved }) {
       const out = await applyOrder(bytes, indices, null);
       const target = outputName(app.vault.files, path, `pages ${formatRanges(indices)}`, "pdf");
       const made = await app.host.importFile(target, out);
-      toast(`${fileName(made)} — ${indices.length} page${indices.length === 1 ? "" : "s"}`, { ms: 6000, action: { label: "Open", run: () => app.openFile(made) } });
+      toast(`${fileName(made)} - ${indices.length} page${indices.length === 1 ? "" : "s"}`, { ms: 6000, action: { label: "Open", run: () => app.openFile(made) } });
     });
   }
 
@@ -490,7 +490,7 @@ export async function openPdf(host, path, { app, onSaved }) {
       annots.remap(shiftOrder(view.pageCount, at, added));
       dirtyBytes = true;
       await load(next, { keepPlace: true });
-      toast(`${added} page${added === 1 ? "" : "s"} added from ${fileName(pick)} — Save to keep it`, { ms: 4600 });
+      toast(`${added} page${added === 1 ? "" : "s"} added from ${fileName(pick)} - Save to keep it`, { ms: 4600 });
     });
     if (mgr) { closePages(); openPages(); }
   }
@@ -520,7 +520,7 @@ export async function openPdf(host, path, { app, onSaved }) {
     const parts = res.mode === "every"
       ? splitEvery(total, parseInt(res.value, 10) || 1)
       : splitAt(total, String(res.value).split(/[,;\s]+/).map(Number).filter((n) => n >= 1));
-    if (parts.length < 2) return toast("That would make just one file — nothing to split", { ms: 3200 });
+    if (parts.length < 2) return toast("That would make just one file - nothing to split", { ms: 3200 });
     const { splitPdf } = await import("./pdfdoc.js");
     await busy(`Making ${parts.length} files…`, async () => {
       const outs = await splitPdf(bytes, parts);
@@ -582,7 +582,7 @@ export async function openPdf(host, path, { app, onSaved }) {
       const out = await compose({ flatten });
       const target = outputName(app.vault.files, path, flatten ? "filled" : "edited", "pdf");
       const made = await app.host.importFile(target, out);
-      toast(`Saved as ${fileName(made)} — ${name} is untouched`, { ms: 6000, action: { label: "Open", run: () => app.openFile(made) } });
+      toast(`Saved as ${fileName(made)} - ${name} is untouched`, { ms: 6000, action: { label: "Open", run: () => app.openFile(made) } });
     } catch (e) {
       toast(`Could not save a copy: ${(e && e.message) || e}`, { kind: "error" });
     }
@@ -613,9 +613,9 @@ export async function openPdf(host, path, { app, onSaved }) {
         const clean = text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
         if (clean) parts.push(`## Page ${i + 1}\n\n${clean}`);
       }
-      if (!parts.length) return toast("This PDF has no text to take — it is probably scanned pictures.", { ms: 5200 });
+      if (!parts.length) return toast("This PDF has no text to take - it is probably scanned pictures.", { ms: 5200 });
       const body = [`From [[${basename(path)}]] · [${name}](${encodeURI(name)})`, "", parts.join("\n\n")].join("\n");
-      await app.newNote({ dir: dirname(path), name: `${name.replace(/\.pdf$/i, "")} — text`, content: body });
+      await app.newNote({ dir: dirname(path), name: `${name.replace(/\.pdf$/i, "")} - text`, content: body });
     });
   }
 
@@ -627,7 +627,7 @@ export async function openPdf(host, path, { app, onSaved }) {
       const list = await app.host.saveImage(target, new Uint8Array(await blob.arrayBuffer()));
       if (Array.isArray(list)) app.vault.setFiles(list);
       const body = `From [[${basename(path)}]], page ${i + 1}\n\n${embedFor(target)}\n`;
-      await app.newNote({ dir: dirname(path), name: `${name.replace(/\.pdf$/i, "")} — page ${i + 1}`, content: body });
+      await app.newNote({ dir: dirname(path), name: `${name.replace(/\.pdf$/i, "")} - page ${i + 1}`, content: body });
     });
   }
 
@@ -650,7 +650,7 @@ export async function openPdf(host, path, { app, onSaved }) {
       canvas.addEventListener("pointermove", (e) => { if (!down) return; const [x, y] = at(e); ctx.lineTo(x, y); ctx.stroke(); });
       canvas.addEventListener("pointerup", () => { down = false; });
       return h("div", { class: "pdfm-form" },
-        h("p", { class: "pdfm-note", text: "Draw it once — it is kept for this vault and can be dropped on any page. It is saved into the PDF as a picture, not as a certificate." }),
+        h("p", { class: "pdfm-note", text: "Draw it once - it is kept for this vault and can be dropped on any page. It is saved into the PDF as a picture, not as a certificate." }),
         h("div", { class: "pdfm-sign-wrap" }, canvas),
         h("div", { class: "pdfm-btns" },
           h("button", { class: "btn", onclick: () => { ctx.clearRect(0, 0, W, H); empty = true; } }, "Clear"),
@@ -762,7 +762,7 @@ export async function openPdf(host, path, { app, onSaved }) {
       { header: "\u201c" + short + "\u201d", plain: true },
       { label: "Copy", icon: "clipboard", keys: "Ctrl C", run: () => navigator.clipboard.writeText(text) },
       "sep",
-      ...[["highlight", "Highlight", "marker"], ["underline", "Underline", "underline"], ["strike", "Strike through", "strike"]].map(([id, label, ic]) => ({
+      ...[["highlight", "Highlight", "marker"], ["underline", "Underline", "underline"], ["strike", "Strikethrough", "strike"]].map(([id, label, ic]) => ({
         label, icon: ic, run: () => { annots.applyToSelection(id); drawBar(); drawStyleBar(); },
       })),
       { label: "In another colour…", icon: "palette", run: () => pickCustom() },
@@ -825,7 +825,7 @@ export async function openPdf(host, path, { app, onSaved }) {
     throw e;
   }
   if (verdict === "heavy") {
-    toast(`${name} is large (${Math.round(bytes.length / 1048576)} MB) — pages are drawn as you reach them, so a jump across the whole file may pause for a moment.`, { ms: 6500 });
+    toast(`${name} is large (${Math.round(bytes.length / 1048576)} MB) - pages are drawn as you reach them, so a jump across the whole file may pause for a moment.`, { ms: 6500 });
   }
   requestAnimationFrame(() => view.scrollEl.focus({ preventScroll: true }));
 
@@ -844,7 +844,7 @@ export async function openPdf(host, path, { app, onSaved }) {
       view.destroy();
       host.replaceChildren();
       if (lost) {
-        toast(`${name} has unsaved changes — they are not on disk yet`, {
+        toast(`${name} has unsaved changes - they are not on disk yet`, {
           ms: 12000,
           action: {
             label: "Save now",

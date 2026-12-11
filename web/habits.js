@@ -40,7 +40,7 @@ export function mountHabits(app, el) {
     h("div", { class: "qa" }, icon("plus"), add),
     grid,
     h("div", { class: "qt-slot" }),
-    h("section", { class: "card heat-card" }, h("header", { class: "card-head" }, icon("flame"), h("h2", { text: "Last 20 weeks" })), heat)));
+    h("section", { class: "card heat-card", hidden: true }, h("header", { class: "card-head" }, icon("flame"), h("h2", { text: "Last 20 weeks" })), heat)));
 
   if (app.recurring) app.recurring.mountInto(el.querySelector(".habits-view"));
   // breaking a habit: clocks that count clean time on their own
@@ -114,7 +114,9 @@ export function mountHabits(app, el) {
         h("button", { class: "icon-btn hg-more", title: "More (or right-click the row)", onclick: (e) => menu(0, 0, items(), { anchor: e.currentTarget }) }, icon("more")));
     });
 
-    grid.replaceChildren(head, ...(rows.length ? rows : [h("div", { class: "empty-state" }, icon("flame"), h("h3", { text: "No habits yet" }), h("p", { text: "Add one above. Tick it off every day and watch the streak grow." }))]));
+    // nothing to tick yet: no row of dates over nothing, no empty 20-week grid
+    el.querySelector(".heat-card")?.toggleAttribute("hidden", !rows.length);
+    grid.replaceChildren(...(rows.length ? [head, ...rows] : [h("div", { class: "empty-state" }, icon("flame"), h("h3", { text: "No habits yet" }), h("p", { text: "Add one above. Tick it off every day and watch the streak grow." }))]));
     renderHeat(d);
   }
 

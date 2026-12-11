@@ -9,7 +9,7 @@
 // real time and records it (MediaRecorder, with every clip's sound mixed
 // through Web Audio) - MP4 where the engine can, WebM otherwise.
 
-import { h, debounce, keyOf } from "./util.js";
+import { h, debounce, keyOf, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { menu, toast, inlineEdit, askDialog, foldSections } from "./ui.js";
 import { mountLibrary, sameInVault, reuseDirFor } from "./videolib.js";
@@ -1505,7 +1505,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
     // the keys come along (Space, J/K/L): the stage holds the focus while it is full screen
     stage.tabIndex = -1;
     requestAnimationFrame(() => stage.focus({ preventScroll: true }));
-    stage.requestFullscreen().catch((e) => { stage.classList.remove("mp-unit"); toast("Could not go full screen: " + e, { ms: 3000 }); });
+    stage.requestFullscreen().catch((e) => { stage.classList.remove("mp-unit"); toast("Could not go full screen: " + e, { kind: "error", ms: 3000 }); });
   }
   const onFullscreen = () => {
     if (document.fullscreenElement !== stage) { stage.classList.remove("mp-unit", "is-idle"); requestAnimationFrame(() => tools && tools.paint()); }
@@ -1564,7 +1564,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
       ...(ov.length ? [
         { header: `Over ${ov.length} other clip${ov.length > 1 ? "s" : ""} here` },
         { label: "Bring to the front", icon: "arrowUp", run: () => edit(() => { proj.clips = [...proj.clips.filter((k) => k !== c), c]; }) },
-        { label: "Send to the back", icon: "arrowDown", run: () => edit(() => { proj.clips = [c, ...proj.clips.filter((k) => k !== c)]; }) },
+        { label: "Send to back", icon: "arrowDown", run: () => edit(() => { proj.clips = [c, ...proj.clips.filter((k) => k !== c)]; }) },
         { label: c.type === "audio" ? "Move to a sound track of its own" : "Move to a layer of its own", icon: "layers", run: () => edit(() => {
           const tr = { id: (c.type === "audio" ? "a" : "v") + uid(), kind: c.type === "audio" ? "audio" : "visual", name: c.type === "audio" ? "Sound" : "Layer" };
           const at = proj.tracks.findIndex((k) => k.id === c.track);
@@ -2091,7 +2091,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
           Object.assign(el2.style, { top: `calc(3px + ${r} * (100% - 6px) / ${n})`, height: `calc((100% - 6px) / ${n} - 2px)`, bottom: "auto" });
           el2.classList.add("is-stacked");
           const over = mine.filter((x) => x !== c && x.start < c.start + c.dur - 1e-3 && x.start + x.dur > c.start + 1e-3).length;
-          if (over) el2.title += ` · over ${over} other clip${over > 1 ? "s" : ""} on this track - ${r === 0 ? "shows on top" : "partly hidden under the row above"}; right-click to bring it forward or give it a layer of its own`;
+          if (over) el2.title += (r === 0 ? ` · over ${over} other clip${over > 1 ? "s" : ""} on this track - shows on top; right-click to bring it forward or give it a layer of its own` : ` · over ${over} other clip${over > 1 ? "s" : ""} on this track - partly hidden under the row above; right-click to bring it forward or give it a layer of its own`);
         }
         lane.append(el2);
       }
@@ -2552,7 +2552,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
       if (!on) return;
       tx.replaceChildren(h("div", { class: "ve-dim", text: "Listening…" }));
       let look;
-      try { look = await app.host.videoAi(JSON.stringify(proj)); } catch (e) { tx.replaceChildren(h("div", { class: "ve-dim", text: String(e) })); return; }
+      try { look = await app.host.videoAi(JSON.stringify(proj)); } catch (e) { tx.replaceChildren(h("div", { class: "ve-dim", text: plainError(e) })); return; }
       if ((look.notes || []).some((n) => /Whisper/.test(n))) speech.hidden = false;
       const ws = look.words || [];
       if (!ws.length) return tx.replaceChildren(h("div", { class: "ve-dim", text: "No speech heard in this video" }));
@@ -2838,7 +2838,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
       const T = target(c);
       const local = clamp(t - c.start, 0, c.dur);
       const here = keyAt(c, local);
-      rows.push(sec(c.keys && c.keys.length ? `Place · keyframe ${here ? "here" : "made here on a change"}` : "Place", "target", true, "Place"),
+      rows.push(sec(c.keys && c.keys.length ? (here ? `Place · keyframe here` : `Place · keyframe made here on a change`) : "Place", "target", true, "Place"),
         slider("Across", +T.x.toFixed(3), -0.5, 1.5, 0.005, (v) => { T.x = v; }, (v) => Math.round(v * 100) + "%"),
         slider("Down", +T.y.toFixed(3), -0.5, 1.5, 0.005, (v) => { T.y = v; }, (v) => Math.round(v * 100) + "%"),
         slider("Size", +T.scale.toFixed(3), 0.1, 4, 0.01, (v) => { T.scale = v; }, (v) => Math.round(v * 100) + "%"),

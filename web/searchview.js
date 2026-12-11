@@ -133,7 +133,7 @@ export function replacementFor(match, template, useRegex) {
 
 /**
  * Apply only the edits given. Anything not listed is copied through
- * untouched — this is the whole safety promise of the replace panel.
+ * untouched - this is the whole safety promise of the replace panel.
  */
 export function applyEdits(text, edits) {
   const list = [...edits].sort((a, b) => a.start - b.start);
@@ -166,7 +166,7 @@ export const PC_LIMIT = 300;
 /**
  * Best first, then newest. The backend already sorts, but a growing index
  * hands back batches that have to end up in one order, and the palette shows
- * the same list shorter — so the rule lives here, once.
+ * the same list shorter - so the rule lives here, once.
  */
 export function sortPcHits(hits) {
   return [...hits].sort((a, b) => (b.score || 0) - (a.score || 0) || (b.mtime || 0) - (a.mtime || 0) || naturalCompare(a.path, b.path));
@@ -182,7 +182,7 @@ export function pcActions(hit) {
   return { primary: hit.canOpen ? "leonote" : "app", inApp: !!hit.canOpen, canImport: true };
 }
 
-/** "Desktop\\2026" — the tail of the folder, since the head is always home. */
+/** "Desktop\\2026" - the tail of the folder, since the head is always home. */
 export function pcFolderLabel(dir, roots = []) {
   const d = String(dir || "");
   let best = "";
@@ -220,14 +220,14 @@ export function mountSearch(app, el) {
   let pcStarted = false;
 
   /* head */
-  const input = h("input", { class: "qa-input", spellcheck: false, autocomplete: "off", placeholder: "Search every file — words, \"a phrase\", -not, #tag, path:folder" });
+  const input = h("input", { class: "qa-input", spellcheck: false, autocomplete: "off", placeholder: "Search every file - words, \"a phrase\", -not, #tag, path:folder" });
   const clearBtn = h("button", { class: "sv-clear", title: "Clear", hidden: true, onclick: () => { input.value = ""; state.query = ""; clearBtn.hidden = true; schedule.cancel(); search(); input.focus(); } }, icon("x"));
   const tgl = (label, key, title) =>
     h("button", { class: "chip-btn sv-tgl", dataset: { k: key }, title, onclick: () => { state[key] = !state[key]; paintToggles(); search(); input.focus(); } }, label);
   const toggles = h("div", { class: "sv-tgls" },
     tgl("Aa", "caseSensitive", "Match case"),
     tgl("Word", "wholeWord", "Whole word only"),
-    tgl(".*", "regex", "Regular expression — the whole box is one pattern"));
+    tgl(".*", "regex", "Regular expression - the whole box is one pattern"));
   const box = h("div", { class: "qa sv-qa" }, icon("search"), input, clearBtn, toggles);
   const err = h("div", { class: "sv-err", hidden: true });
 
@@ -253,7 +253,7 @@ export function mountSearch(app, el) {
   const pcCount = h("span", { class: "sv-pc-count" });
   const pcBar = h("div", { class: "sv-pcbar", hidden: true },
     icon("monitor"),
-    h("span", { class: "sv-pc-note" }, h("strong", { text: "Names, not contents." }), " File and folder names in your own folders — add more in Settings."),
+    h("span", { class: "sv-pc-note" }, h("strong", { text: "Names, not contents." }), " File and folder names in your own folders - add more in Settings."),
     pcCount,
     h("button", { class: "chip-btn", title: "Walk the folders again and rebuild the index", onclick: () => rescan() }, icon("undo"), "Rescan"),
     h("button", { class: "chip-btn", title: "Choose which folders are searched", onclick: () => app.openView("settings") }, icon("settings"), "Folders"));
@@ -328,7 +328,7 @@ export function mountSearch(app, el) {
     folderBtn.hidden = state.scope !== "folder";
     input.placeholder = pcOn
       ? "Find a file or folder by name, anywhere in your folders"
-      : 'Search every file — words, "a phrase", -not, #tag, path:folder';
+      : 'Search every file - words, "a phrase", -not, #tag, path:folder';
     subEl.textContent = pcOn
       ? "File and folder names across your computer. Nothing is opened or changed until you ask."
       : "Every note and text file in the vault. Nothing is changed until you tick it.";
@@ -340,7 +340,7 @@ export function mountSearch(app, el) {
     for (const b of typeBar.children) b.classList.toggle("is-active", state.types.has(b.dataset.t));
     const name = state.folder || "Vault root";
     folderBtn.querySelector(".sv-folder-name").textContent = name;
-    folderBtn.title = `Searching ${name} — click to change`;
+    folderBtn.title = `Searching ${name} - click to change`;
     sortBtn.replaceChildren(icon(state.sort === "mtime" ? "clock" : "list"), state.sort === "mtime" ? "Newest first" : "By path");
     sortBtn.title = "Sort the files: " + (state.sort === "mtime" ? "newest changed first" : "by path");
   }
@@ -393,7 +393,7 @@ export function mountSearch(app, el) {
     picks = new Map();
     const pat = buildPattern(state.query, state);
     err.hidden = !pat.error;
-    err.textContent = pat.error ? "That regular expression is not valid yet — " + pat.error : "";
+    err.textContent = pat.error ? "That regular expression is not valid yet - " + pat.error : "";
     if (!pat.re) {
       results = [];
       status.replaceChildren(state.query.trim() && !pat.error ? "Type a word to search for." : "");
@@ -491,8 +491,8 @@ export function mountSearch(app, el) {
   function summary(total, files, ms, extra) {
     if (!total) return h("span", { text: "No matches" + (extra || "") });
     return h("span", {},
-      h("strong", { text: `${total}${total >= MAX_MATCHES ? "+" : ""} ${total === 1 ? "match" : "matches"}` }),
-      ` in ${files} ${files === 1 ? "file" : "files"} · ${ms.toFixed(0)} ms${extra || ""}`);
+      h("strong", { text: (total === 1 ? `${total}${total >= MAX_MATCHES ? "+" : ""} match` : `${total}${total >= MAX_MATCHES ? "+" : ""} matches`) }),
+      (files === 1 ? ` in ${files} file · ${ms.toFixed(0)} ms${extra || ""}` : ` in ${files} files · ${ms.toFixed(0)} ms${extra || ""}`));
   }
 
   /* ── selection ───────────────────────────────────────────────────────── */
@@ -542,7 +542,7 @@ export function mountSearch(app, el) {
     const n = pickedCount();
     const f = pickedFiles();
     doBtn.disabled = !n;
-    doBtn.textContent = n ? `Replace ${n} ${n === 1 ? "match" : "matches"} in ${f} ${f === 1 ? "file" : "files"}` : "Replace";
+    doBtn.textContent = n ? `Replace ${n} match${n === 1 ? "" : "es"} in ${f} file${f === 1 ? "" : "s"}` : "Replace";
     selAllBtn.replaceChildren(icon(allPicked() ? "square" : "checkSquare"), allPicked() ? "Clear selection" : `Select all ${totalMatches() || ""}`.trim());
   }
 
@@ -693,9 +693,9 @@ export function mountSearch(app, el) {
     render();
     const building = pc.index && pc.index.status === "building";
     status.replaceChildren(pc.matched
-      ? h("span", {}, h("strong", { text: `${pc.matched} ${pc.matched === 1 ? "name" : "names"}` }),
+      ? h("span", {}, h("strong", { text: (pc.matched === 1 ? `${pc.matched} name` : `${pc.matched} names`) }),
           ` · ${pc.ms} ms${pc.hits.length < pc.matched ? ` · showing the best ${pc.hits.length}` : ""}${building ? " · still reading folders…" : ""}`)
-      : h("span", { text: building ? "Nothing yet — still reading folders…" : "No file or folder of that name" }));
+      : h("span", { text: building ? "Nothing yet - still reading folders…" : "No file or folder of that name" }));
   }
 
   function paintPcBar() {
@@ -736,9 +736,9 @@ export function mountSearch(app, el) {
       const building = pc.index && pc.index.status === "building";
       list.replaceChildren(state.query.trim()
         ? h("div", { class: "empty-state" }, icon("monitor"), h("h3", { text: building ? "Still reading your folders" : "Nothing by that name" }),
-            h("p", { text: building ? "Results appear as the index fills in." : "Only names are matched — not what is inside the files." }))
+            h("p", { text: building ? "Results appear as the index fills in." : "Only names are matched - not what is inside the files." }))
         : h("div", { class: "empty-state" }, icon("monitor"), h("h3", { text: "Find anything on this PC" }),
-            h("p", {}, "Type a file or folder name. Your Desktop, Documents, Downloads, Pictures, Videos, Music and vault are indexed — add more folders in Settings.")));
+            h("p", {}, "Type a file or folder name. Your Desktop, Documents, Downloads, Pictures, Videos, Music and vault are indexed - add more folders in Settings.")));
       paintDo();
       return;
     }
@@ -817,7 +817,7 @@ export function mountSearch(app, el) {
     const names = jobs.slice(0, 3).map((j) => j.r.path.slice(j.r.path.lastIndexOf("/") + 1));
     const more = jobs.length - names.length;
     const ok = await confirmDialog(
-      `Replace ${n} ${n === 1 ? "match" : "matches"} in ${jobs.length} ${jobs.length === 1 ? "file" : "files"}?`,
+      `Replace ${n} match${n === 1 ? "" : "es"} in ${jobs.length} file${jobs.length === 1 ? "" : "s"}?`,
       `In ${names.join(", ")}${more > 0 ? ` and ${more} more` : ""}. Unticked matches stay as they are, and you can undo straight afterwards.`,
       { ok: "Replace", danger: n > 50 });
     if (!ok) return;
@@ -847,7 +847,7 @@ export function mountSearch(app, el) {
     if (!before.length) return;
     const done = before.reduce((s, b) => s + (jobs.find((j) => j.r.path === b.path)?.edits.length || 0), 0);
     undoSnap = { at: Date.now(), files: before };
-    app.toast(`Replaced ${done} ${done === 1 ? "match" : "matches"} in ${before.length} ${before.length === 1 ? "file" : "files"}`, {
+    app.toast(`Replaced ${done} match${done === 1 ? "" : "es"} in ${before.length} file${before.length === 1 ? "" : "s"}`, {
       ms: 8000,
       action: { label: "Undo", run: () => undoReplace(undoSnap) },
     });
@@ -870,7 +870,7 @@ export function mountSearch(app, el) {
         n++;
       } catch (e) { app.toast(`Could not restore ${f.path}: ${e}`, { kind: "error" }); }
     }
-    app.toast(`Restored ${n} ${n === 1 ? "file" : "files"}`);
+    app.toast((n === 1 ? `Restored ${n} file` : `Restored ${n} files`));
     search();
   }
 

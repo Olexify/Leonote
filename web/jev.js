@@ -13,7 +13,7 @@
 // (id "jev"); requests go out through the app (jev.rs), never from the page.
 // https://docs.typesafe.ai/api
 
-import { h, basename, dirname } from "./util.js";
+import { h, basename, dirname, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { notUtf8 } from "./vault.js";
 
@@ -224,7 +224,7 @@ export function createJev(app) {
         }
         parts.push(h("details", { class: "jev-raw" }, h("summary", { text: "The answer as JSON" }), h("pre", { class: "jev-pre", text: JSON.stringify(res, null, 2) })));
         out.replaceChildren(...parts);
-      } catch (e) { out.replaceChildren(h("div", { class: "jev-err", text: String(e) })); }
+      } catch (e) { out.replaceChildren(h("div", { class: "jev-err", text: plainError(e) })); }
     };
     const copy = (kind) => {
       let b;

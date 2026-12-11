@@ -115,11 +115,21 @@ function loadImage(url) {
  * A URL for the picture as edited, or null when it has no edits (callers then
  * keep using the original file, which costs nothing).
  */
+const rendering = new Map(); // path|maxSide -> the render under way: two asking at once share it
 export async function editedUrl(app, path, srcUrl, { maxSide = 0 } = {}) {
   const doc = await loadDoc(app, path);
   if (!docChangesPicture(doc)) return null;
   const have = urls.get(path);
   if (have && have.maxSide === maxSide) return have.url;
+  // two at once (the note and the viewer, two notes) used to render twice, and the second revoked the
+  // first one's blob while a lazy picture still had to load it: a broken picture until reopened
+  const key = path + "|" + maxSide;
+  if (rendering.has(key)) return rendering.get(key);
+  const job = renderEdited(path, srcUrl, doc, maxSide).finally(() => rendering.delete(key));
+  rendering.set(key, job);
+  return job;
+}
+async function renderEdited(path, srcUrl, doc, maxSide) {
   try {
     const img = await loadImage(srcUrl);
     const canvas = renderDoc(img, doc, { maxSide });

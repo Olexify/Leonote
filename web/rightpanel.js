@@ -4,7 +4,7 @@
 // and move - drag one by its title to another place (remembered). Skips all work
 // while hidden.
 
-import { h, relTime, debounce, basename } from "./util.js";
+import { h, relTime, debounce, basename, minutesFor } from "./util.js";
 import { icon } from "./icons.js";
 import { WIKI_RE } from "./mdparse.js";
 import { confirmDialog } from "./ui.js";
@@ -166,13 +166,13 @@ export function mountRightPanel(app, el) {
             h("button", { class: "chip-btn", title: "Turn the first mention into a link", onclick: () => linkMention(note, n) }, "Link"))))
       : null;
 
-    const readMin = Math.max(1, Math.round(n.words / 230));
+    const readMin = minutesFor(n.words);
     const info = h("div", { class: "rp-info" },
       row("Words", n.words.toLocaleString()),
       row("Characters", n.content.length.toLocaleString()),
       row("Reading", `${readMin} min`),
       // said out loud at the teleprompter's own pace (Script window, 150 words a minute unless set there)
-      row("Speaking", `~${Math.max(1, Math.round(n.words / speakWpm()))} min`),
+      row("Speaking", `${n.words ? "~" : ""}${minutesFor(n.words, speakWpm())} min`),
       n.tasks ? row("Checklist", `${n.done}/${n.tasks}`) : null,
       row("Links out", String(n.links.length)),
       row("Modified", relTime(n.mtime)),

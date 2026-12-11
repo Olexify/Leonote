@@ -489,3 +489,4 @@ button.iv-edited:hover { background: rgba(224, 168, 74, 0.3); }
 .ie-tool.is-on::after { color: var(--accent); }
 .ie-endbtns { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
 .ie-done:disabled { opacity: .45; filter: grayscale(.6); cursor: default; }
+.ie-btn.is-on { color: var(--accent); background: var(--accent-wash); }

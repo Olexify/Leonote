@@ -8,7 +8,7 @@ const LR = 0.2126, LG = 0.7152, LB = 0.0722;
 /* ── select by colour ────────────────────────────────────────────────────── */
 
 /**
- * Every pixel within `tolerance` of the one at (sx, sy), wherever it is — the
+ * Every pixel within `tolerance` of the one at (sx, sy), wherever it is - the
  * wand with "contiguous" switched off. Soft at the limit: the last quarter of
  * the tolerance fades out, so the edge of a selection is not a staircase.
  */
@@ -157,7 +157,7 @@ export function dominantColours(samples, k = 3, rounds = 8) {
     .map((x) => ({ rgb: x.c.map(Math.round), share: x.w / n }));
 }
 
-/** The pixels round the rim of a picture, as flat RGB — what the background probably is. */
+/** The pixels round the rim of a picture, as flat RGB - what the background probably is. */
 export function borderSamples(data, width, height, inset = 0) {
   const out = [];
   const take = (x, y) => { const i = (y * width + x) * 4; if (data[i + 3] > 16) out.push(data[i], data[i + 1], data[i + 2]); };
@@ -253,7 +253,7 @@ export function decontaminate(data, mask, bgColours) {
   return data;
 }
 
-/** Luminance of a hex colour, 0..1 — what painting on a mask with it means. */
+/** Luminance of a hex colour, 0..1 - what painting on a mask with it means. */
 export function hexLuma(hex) {
   const s = String(hex || "#000").replace("#", "");
   const n = parseInt(s.length === 3 ? s.replace(/./g, "$&$&") : s.slice(0, 6), 16) || 0;

@@ -156,8 +156,8 @@ export function mountPageManager(host, ctx) {
         h("button", { class: "btn", disabled: !n, title: "Save the chosen pages as their own PDF", onclick: () => ctx.onExtract(sources()) }, icon("expand"), "Extract…"),
         h("button", { class: "btn", onclick: (e) => addMenu(e.currentTarget) }, icon("plus"), "Insert…"),
         h("button", { class: "btn", title: "More", onclick: (e) => moreMenu(e.currentTarget) }, icon("more")),
-        h("button", { class: "icon-btn", disabled: !undos.length, title: "Undo (Ctrl Z)", onclick: () => stepPlan(undos, redos) }, icon("undo")),
-        redos.length ? h("button", { class: "icon-btn", title: "Redo (Ctrl Shift Z)", onclick: () => stepPlan(redos, undos) }, icon("rotateRight")) : null,
+        h("button", { class: "icon-btn", disabled: !undos.length, title: "Undo (Ctrl+Z)", onclick: () => stepPlan(undos, redos) }, icon("undo")),
+        redos.length ? h("button", { class: "icon-btn", title: "Redo (Ctrl+Shift+Z)", onclick: () => stepPlan(redos, undos) }, icon("rotateRight")) : null,
         dirty() ? h("button", { class: "btn", onclick: reset }, "Start over") : null,
         h("button", { class: "btn btn-primary", disabled: !dirty(), onclick: commit }, icon("check"), "Apply")));
   }

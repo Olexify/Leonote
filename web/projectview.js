@@ -5,7 +5,7 @@
 
 import { h, debounce } from "./util.js";
 import { icon } from "./icons.js";
-import { menu, toast, confirmDialog } from "./ui.js";
+import { menu, toast, confirmDialog, askDialog } from "./ui.js";
 import { outpostList, addOutpost } from "./outposts.js";
 
 const SEP = String.fromCharCode(92);
@@ -102,7 +102,7 @@ export function mountProject(app, el) {
         try { const n = await app.host.projectUndo(root, r.stamp); toast(`${n} file${n === 1 ? "" : "s"} put back`); runSearch(); } catch (e) { toast(String(e), { kind: "error" }); }
       } } });
       runSearch();
-    } catch (e) { toast("Replace failed: " + e, { kind: "error", ms: 7000 }); }
+    } catch (e) { toast("Could not replace: " + e, { kind: "error", ms: 7000 }); }
   }
 
   function findPane() {
@@ -180,7 +180,7 @@ export function mountProject(app, el) {
         { header: "Branches" },
         ...list.map((n) => ({ label: n, checked: n === git.branch, run: () => act("switch", n) })),
         "sep",
-        { label: "New branch…", icon: "plus", run: () => { const n = prompt("Name of the new branch"); if (n && n.trim()) act("branch-new", n.trim()); } },
+        { label: "New branch…", icon: "plus", run: async () => { const r = await askDialog("Name of the new branch", [{ key: "name", placeholder: "my-change" }], { ok: "Create" }); if (r && r.name) act("branch-new", r.name); } },
       ]);
     };
     const showDiff = async (path) => { diffOf = path; diffText = "…"; draw(); const r = await app.host.projectGit(rootNow(), "diff", path).catch((e) => ({ out: String(e) })); diffText = (r.out || "").trim() || "No diff to show - a new or binary file."; draw(); };

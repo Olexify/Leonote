@@ -70,7 +70,7 @@ export function voiceButton({ onText, title = "Say it", cls = "icon-btn", lang }
       if (ev.error === "no-speech") return;
       if (ev.error === "not-allowed" || ev.error === "audio-capture") fail(ev.error === "not-allowed" ? "The microphone was refused. Click the mic again to be asked once more." : "No microphone was found.");
       else if (ev.error === "network" || ev.error === "service-not-allowed") fail("No speech service behind this window (WebView2 has none). Typing does the same.");
-      else if (ev.error !== "aborted") fail(`Voice input failed: ${ev.error}`);
+      else if (ev.error !== "aborted") fail(`Could not start voice input: ${ev.error}`);
     };
     rec.onend = () => { rec = null; b.classList.remove("is-on"); if (!b.classList.contains("is-off")) b.title = title; };
     try { rec.start(); } catch { rec = null; b.classList.remove("is-on"); }

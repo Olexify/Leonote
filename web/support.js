@@ -27,7 +27,9 @@ const linksFor = (app) => LINKS.filter((l) => !(app.packaged && l.id === "patreo
 
 /** Commands for the palette: one per link. */
 export function supportCommands(app) {
-  return linksFor(app).map((l) => ({ id: "open-" + l.id, name: `Open ${l.name}`, icon: l.icon, run: () => app.openUrl(l.url) }));
+  const links = linksFor(app).map((l) => ({ id: "open-" + l.id, name: `Open ${l.name}`, icon: l.icon, run: () => app.openUrl(l.url) }));
+  // the Store copy is updated by the Store, so it has no check of its own (same as Settings › About)
+  return app.packaged ? links : [{ id: "check-updates", name: "Check for updates", icon: "download", run: () => app.checkUpdate() }, ...links];
 }
 
 /** Settings > About: version, licence line and the links. */
@@ -71,9 +73,9 @@ export function aboutSection(app) {
         icon(l.icon), h("span", { class: "about-link-name", text: l.name }), h("span", { class: "about-link-note", text: l.note })))),
     goal,
     donateRow(app),
-    h("div", { class: "about-sub" }, h("a", { href: "mailto:olexifyyy@gmail.com?subject=" + encodeURIComponent("AI content in Leonote"), title: "olexifyyy@gmail.com - something an AI answer in Leonote said that it should not have",
+    h("div", { class: "about-sub" }, h("a", { href: "mailto:olexifyyy@gmail.com?subject=" + encodeURIComponent("A problem in Leonote"), title: "Write to olexifyyy@gmail.com about anything that went wrong: a bug, something that does not work or looks off, or an AI answer that said something it should not have",
       // mail opens in the user's mail app; where it cannot, the address goes to the clipboard
-      onclick: (e) => { e.preventDefault(); app.host.openUrl(e.currentTarget.href).catch(() => navigator.clipboard.writeText("olexifyyy@gmail.com").then(() => app.toast("Copied olexifyyy@gmail.com - write to it about the AI content", { ms: 3500 }))); } }, "Report a problem with AI content")),
+      onclick: (e) => { e.preventDefault(); app.host.openUrl(e.currentTarget.href).catch(() => navigator.clipboard.writeText("olexifyyy@gmail.com").then(() => app.toast("Copied olexifyyy@gmail.com - write to it about the problem", { ms: 3500 }))); } }, "Report a problem")),
     h("div", { class: "about-credits" },
       h("div", { class: "about-credits-head" }, icon("heart"), "Credits"),
       h("div", { class: "about-credits-list" }, CREDITS.map((c) =>
@@ -131,7 +133,7 @@ export function keyChecker(app) {
     const k = app.describeKey(e);
     show(k.combo, k.id, "");
   });
-  app.bus.on("native-key", (id) => { if (document.activeElement === box) show(id.includes("space") ? "Alt + PageUp/PageDown" : "Ctrl + PageUp/PageDown", id, "caught by the window"); });
+  app.bus.on("native-key", (id) => { if (document.activeElement === box) show(id.includes("space") ? "Alt+PageUp/PageDown" : "Ctrl+PageUp/PageDown", id, "caught by the window"); });
   return box;
 }
 
@@ -145,7 +147,7 @@ const DAY = 864e5, GAPS = [14, 30, 60, 90];
 /** The month's goal: what was fetched last is shown. olexify.dev is asked only by `ask` (or `.ask()`), which runs
     when the user opens the About card themselves - a popup that comes by itself sends nothing. */
 export function goalBar({ ask = false } = {}) {
-  const goal = h("div", { class: "don-goal", text: "Monthly goal: $1000" });
+  const goal = h("div", { class: "don-goal", text: "Monthly goal" });
   const bar = h("div", { class: "don-bar" }, h("i", { style: "width:0%" }));
   const show = ({ raised, goal: g = 1000 } = {}) => {
     if (typeof raised !== "number") return;
@@ -154,7 +156,7 @@ export function goalBar({ ask = false } = {}) {
   };
   let c = null;
   try { c = JSON.parse(localStorage.getItem("leonote-goal")); } catch { /* none yet */ }
-  if (c) show(c.v);
+  if (c && Date.now() - c.t < 7 * 864e5) show(c.v); // an older copy is not shown: the month and the goal may have moved on
   const wrap = h("div", { class: "don-wrap" }, goal, bar);
   // called when the user opens About (settings.js), not when Settings is built
   wrap.ask = () => {

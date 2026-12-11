@@ -1112,3 +1112,14 @@ body:has(#app.is-playerfull) .yt-layer { z-index: 60; }
 .pv-search { text-overflow: ellipsis; }
 .pv-tools .pv-foldall { font-size: 0; gap: 0; width: 30px; padding: 0; justify-content: center; }
 .pv-tools .pv-foldall .ico { width: 14px; height: 14px; }
+
+/* the Sound panel's head: icon, name and arrow are one wide fold button; the arrow turns when it is shut */
+.sl-toggle { display: inline-flex; align-items: center; gap: 7px; flex: 0 1 auto; min-width: 70px; height: 30px; padding: 0 10px 0 6px; margin-left: -6px; border-radius: 8px;
+  font-weight: 600; font-size: 13px; color: var(--text); }
+.sl-toggle:hover { background: var(--hover); }
+.sl-toggle .sl-fold { display: inline-flex; flex: none; color: var(--accent); }
+.sl-toggle-caret { width: 13px; height: 13px; flex: none; opacity: .6; transition: transform .16s var(--ease); }
+.sl-toggle.is-shut .sl-toggle-caret { transform: rotate(-90deg); }
+.sl-toggle:hover .sl-toggle-caret { opacity: 1; }
+.sl-toggle .sl-view-name { overflow: visible; flex: none; white-space: nowrap; }
+.sl-head > .sl-presets { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

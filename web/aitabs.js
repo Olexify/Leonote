@@ -281,7 +281,7 @@ export function mountChatTabs(app, pane) {
       const g = it.group;
       const named = !!(g.name || "").trim();
       const chip = h("div", { class: "tg-chip aih-chip" + (g.collapsed ? " is-collapsed" : "") + (named ? "" : " is-bare"), dataset: { group: g.id }, draggable: true,
-        title: `${named ? g.name : "A group"} · ${it.tabs.length} chat${it.tabs.length === 1 ? "" : "s"}${(g.notes || []).length ? ` · ${g.notes.length} note${g.notes.length === 1 ? "" : "s"} go along` : ""}\nClick to ${g.collapsed ? "open" : "fold"} it, right-click for more`,
+        title: `${named ? g.name : "A group"} · ${it.tabs.length} chat${it.tabs.length === 1 ? "" : "s"}${(g.notes || []).length ? ` · ${g.notes.length} note${g.notes.length === 1 ? "" : "s"} go along` : ""}\n${g.collapsed ? "Click to open it, right-click for more" : "Click to fold it, right-click for more"}`,
         onclick: () => collapse(g.id), oncontextmenu: (e) => groupMenu(g, e) },
         h("span", { class: "tg-dot" }), named ? h("span", { class: "tg-label", text: g.name }) : null, g.collapsed ? h("span", { class: "tg-count", text: String(it.tabs.length) }) : null);
       out.push(h("div", { class: "aih-tg" + (g.collapsed ? " is-collapsed" : ""), style: `--gc:${colorVar(g.color)}` },

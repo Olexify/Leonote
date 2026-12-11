@@ -296,7 +296,7 @@ pub async fn external_open_in_app(app: tauri::AppHandle, path: String) -> Result
     if !p.is_file() {
         return Err(format!("{} is gone", name));
     }
-    if crate::vault::is_launchable(&name) {
+    if crate::vault::launchable_at(&name, p) {
         return Err(format!("{} is a program or shortcut; use Show in Explorer instead", name));
     }
     tauri_plugin_opener::open_path(p, None::<&str>).map_err(|e| e.to_string())
@@ -961,6 +961,8 @@ fn extra_tool(name: &str) -> Option<&'static ExtraTool> { EXTRA_TOOLS.iter().fin
 
 /// The tool installed by winget or Homebrew; None when neither is here (or has it).
 fn by_package_manager(name: &str, say: &dyn Fn(&str, u64, u64)) -> Option<Result<(), String>> {
+    // offline mode: winget and Homebrew download on their own, outside the proxy - not started
+    if crate::net::offline() { return Some(Err(crate::net::OFF.into())); }
     #[cfg(windows)]
     {
         let id = match name {
@@ -1052,7 +1054,7 @@ pub async fn tool_install(app: tauri::AppHandle, tool: String, direct: Option<bo
         let fetch = |u: &str| -> Result<Vec<u8>, String> {
             // a read timeout is the silence between two reads, not the whole download: a stalled server gives up
             // after a minute, a slow line still finishes
-            let resp = ureq::AgentBuilder::new().https_only(true).timeout_connect(std::time::Duration::from_secs(20)).timeout_read(std::time::Duration::from_secs(60)).build().get(u).call().map_err(|e| format!("could not download it: {e}"))?;
+            let resp = crate::net::builder().https_only(true).timeout_connect(std::time::Duration::from_secs(20)).timeout_read(std::time::Duration::from_secs(60)).build().get(u).call().map_err(|e| format!("could not download it: {e}"))?;
             let total: u64 = resp.header("Content-Length").and_then(|s| s.parse().ok()).unwrap_or(0);
             // the server's Content-Length is a hint, not a size to reserve: a huge one would end the app
             let mut body = Vec::with_capacity(total.min(256 << 20) as usize);

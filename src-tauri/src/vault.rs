@@ -135,6 +135,12 @@ pub fn is_launchable(rel: &str) -> bool {
     ext_of(name).is_some_and(|e| LAUNCHABLE.contains(&e.as_str()))
 }
 
+/// is_launchable for a file on disk, judged by the name it was given and by its real name: Windows also takes a
+/// short 8.3 name ("X~1.SET" for "x.settingcontent-ms"), whose cut extension is not on the list
+pub fn launchable_at(given: &str, abs: &Path) -> bool {
+    is_launchable(given) || abs.canonicalize().ok().and_then(|r| r.file_name().map(|n| is_launchable(&n.to_string_lossy()))).unwrap_or(false)
+}
+
 /// What a rename or trash operates on. Notes and files are both regular
 /// files; they are kept apart so a note move always goes through the
 /// note command and its echo bookkeeping.
@@ -198,21 +204,21 @@ pub fn check_rel(rel: &str) -> Result<(), String> {
         return Err("empty path".into());
     }
     if rel.starts_with('/') || rel.contains('\\') {
-        return Err(format!("not a vault-relative forward-slash path: {}", rel));
+        return Err(format!("that is not a place inside the vault: {}", rel));
     }
     for seg in rel.split('/') {
         if seg.is_empty() {
-            return Err(format!("empty path segment in {}", rel));
+            return Err(format!("a folder name is empty in {}", rel));
         }
         if seg.starts_with('.') {
-            return Err(format!("dot-prefixed names are reserved: {}", rel));
+            return Err(format!("a name cannot start with a dot (Leonote keeps those for itself): {}", rel));
         }
         if seg.chars().any(|c| (c as u32) < 32 || "<>:\"|?*".contains(c)) {
-            return Err(format!("invalid character in {}", rel));
+            return Err(format!("a name has a character Windows does not allow (\\ / : * ? \" < > |): {}", rel));
         }
         // Windows silently strips these, so `a.` and `a` would be one file.
         if seg.ends_with(' ') || seg.ends_with('.') {
-            return Err(format!("names may not end in a space or dot: {}", rel));
+            return Err(format!("a name cannot end in a space or a dot: {}", rel));
         }
         if is_device_name(seg.split('.').next().unwrap_or("")) {
             return Err(format!("reserved Windows name: {}", rel));

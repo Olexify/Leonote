@@ -54,7 +54,7 @@ pub async fn speech_transcribe(base: String, model: String, key_ids: Vec<String>
     let body = multipart(&boundary, &bytes, &mime, ext, &model, lang.as_deref().unwrap_or(""), prompt.as_deref().unwrap_or(""));
     let url = format!("{}/audio/transcriptions", base.trim_end_matches('/'));
     tauri::async_runtime::spawn_blocking(move || {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(12)).timeout_read(Duration::from_secs(90)).build();
+        let agent = crate::net::builder().timeout_connect(Duration::from_secs(12)).timeout_read(Duration::from_secs(90)).build();
         let res = agent
             .post(&url)
             .set("Authorization", &format!("Bearer {}", key))

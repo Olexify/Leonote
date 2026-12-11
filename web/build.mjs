@@ -10,6 +10,8 @@ import { cpSync, mkdirSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { writeNotices } from "./notices.mjs";
+import { readFileSync } from "node:fs";
+import { wrapDisplay } from "../scripts/i18n-ast.mjs";
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const dist = process.env.LEONOTE_DIST || path.join(root, "..", "dist");
@@ -32,6 +34,8 @@ cpSync(path.join(root, "pluginframe.js"), path.join(dist, "pluginframe.js")); //
 cpSync(path.join(root, "sounds"), path.join(dist, "sounds"), { recursive: true });
 cpSync(path.join(root, "voice"), path.join(dist, "voice"), { recursive: true }); // the breaks' spoken lines (ElevenLabs, "Leonote Friend"), ~130 KB
 cpSync(path.join(root, "pay"), path.join(dist, "pay"), { recursive: true }); // the QR codes of the donation picker
+cpSync(path.join(root, "locales"), path.join(dist, "locales"), { recursive: true }); // the interface in other languages (i18n.js)
+cpSync(path.join(root, "lang.js"), path.join(dist, "lang.js")); // reads the chosen language's dictionary before the app starts
 
 // pdf.js parses in a worker, which has to be its own file rather than part of
 // the bundle. The shipped build is already self-contained ESM, so it is copied
@@ -44,6 +48,19 @@ cpSync(path.join(pdfjs, "standard_fonts"), path.join(dist, "standard_fonts"), { 
 // scanned pages (JBIG2, JPEG 2000) are decoded by these two: the plain-script versions, because the app's CSP has no WebAssembly
 mkdirSync(path.join(dist, "pdfdecoders"), { recursive: true });
 for (const f of ["jbig2_nowasm_fallback.js", "openjpeg_nowasm_fallback.js", "LICENSE_JBIG2", "LICENSE_OPENJPEG"]) cpSync(path.join(pdfjs, "wasm", f), path.join(dist, "pdfdecoders", f));
+
+// Every word the app's own code shows goes through __tr / __trf (scripts/i18n-ast.mjs): the translation lang.js read.
+// A window without lang.js (the small ones) shows English. The user's own words - note names, task text - are values,
+// not words in the code, and are never touched.
+const I18N_HEAD = String.raw`const __tr = globalThis.__tr || ((s) => s), __trf = globalThis.__trf || ((p, a) => p.replace(/\{(\d+)\}/g, (m, i) => (a[i] === undefined ? m : String(a[i]))));` + "\n";
+const i18nPlugin = { name: "i18n", setup(b) {
+  b.onLoad({ filter: /[\\/]web[\\/][^\\/]+\.js$/ }, (args) => {
+    if (/[\\/](mock|lang|build)\.js$/.test(args.path)) return undefined;
+    const src = readFileSync(args.path, "utf8");
+    const out = wrapDisplay(src);
+    return { contents: out === src ? src : I18N_HEAD + out, loader: "js" };
+  });
+} };
 
 const options = {
   entryPoints: {
@@ -66,6 +83,10 @@ const options = {
   loader: { ".woff2": "file", ".woff": "file" },
   assetNames: "fonts/[name]-[hash]",
   logLevel: "info",
+  // __YT_FREE__: a YouTube video plays on while Leonote is hidden, as any other video does. Off by default, which keeps
+  // to YouTube's player terms. Building your own copy from source, LEONOTE_YT_FREE=1 turns it on - the one switch.
+  define: { __YT_FREE__: String(process.env.LEONOTE_YT_FREE === "1") },
+  plugins: [i18nPlugin],
 };
 
 if (serve) {
@@ -75,6 +96,8 @@ if (serve) {
   console.log(`serving http://localhost:${port}`);
 } else {
   const result = await esbuild.build({ ...options, metafile: true });
+  // LEONOTE_META=<file>: what went into each output file, for looking at sizes
+  if (process.env.LEONOTE_META) (await import("node:fs")).writeFileSync(process.env.LEONOTE_META, JSON.stringify(result.metafile));
   // the open-source notices travel with the app (Settings › About › Open-source licences)
   const n = writeNotices({ metafile: result.metafile, repo: path.join(root, ".."), dist });
   console.log(`licenses.txt: ${n.js} JavaScript packages, ${n.rust} Rust crates, ${n.texts} licence texts`);

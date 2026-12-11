@@ -3,7 +3,7 @@
 // edits save straight back to where the file lies, and the banner on top can
 // copy or move it into the vault whenever you decide it belongs there.
 
-import { h, debounce, relTime } from "./util.js";
+import { h, debounce, relTime, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { mountCode } from "./codeview.js";
 import { fmtSize, KIND_ICON, archivePanel } from "./fileview.js";
@@ -188,7 +188,7 @@ export function mountExtView(app, el, { makeEditor } = {}) {
       pane("gone");
       cardBody.hidden = false;
       cardBody.replaceChildren(h("div", { class: "empty-state" }, icon("outside"),
-        h("h3", { text: String(e).includes("Not allowed") ? "Leonote did not open this file" : "This file is not there any more" }), h("p", { text: String(e) })));
+        h("h3", { text: String(e).includes("Not allowed") ? "Leonote did not open this file" : "This file is not there any more" }), h("p", { text: plainError(e) })));
       app.extGone(path);
       return;
     }
@@ -214,7 +214,7 @@ export function mountExtView(app, el, { makeEditor } = {}) {
       text = read.text;
     } catch (e) {
       // too big to open by default: the user may say open it anyway
-      return card(String(e), /is larger than/.test(String(e)) && !bigOk.has(path) ? () => { bigOk.add(path); render(path); } : null);
+      return card(plainError(e), /is larger than/.test(String(e)) && !bigOk.has(path) ? () => { bigOk.add(path); render(path); } : null);
     }
     if (data.kind === "note" && makeEditor) {
       // the note editor, with the vault-only behaviour taken out: a link opens

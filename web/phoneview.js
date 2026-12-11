@@ -4,7 +4,7 @@
 // move them to this computer (copied whole, then taken off the phone) or
 // delete them there. The listing comes in as it is read, so a folder of
 // thousands of photos shows its first ones at once (phone.rs).
-import { h, pressable } from "./util.js";
+import { h, pressable, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { confirmDialog, menu, foldSections } from "./ui.js";
 
@@ -207,7 +207,7 @@ export function mountPhone(app, el) {
   async function findDevices() {
     if (!host.phoneDevices) { note.textContent = "Phones are read in the Leonote app on Windows."; return; }
     note.textContent = "Looking for phones…";
-    try { devices = await host.phoneDevices(); } catch (e) { devices = []; note.textContent = String(e); return; }
+    try { devices = await host.phoneDevices(); } catch (e) { devices = []; note.textContent = plainError(e); return; }
     if (dev && !devices.some((d) => d.id === dev.id)) { dev = null; trail = []; items = []; forgetPhone(); }
     if (!dev && devices.length) { dev = devices.find((d) => d.id === S.phoneLast) || devices[0]; trail = []; }
     paintDevs();
@@ -247,7 +247,7 @@ export function mountPhone(app, el) {
     const r = ++req;
     paintCrumbs();
     paint();
-    host.phoneList(dev.id, folder ? folder.id : "", r).catch((e) => { if (r === req) { reading = false; note.textContent = String(e); paint(); } });
+    host.phoneList(dev.id, folder ? folder.id : "", r).catch((e) => { if (r === req) { reading = false; note.textContent = plainError(e); paint(); } });
   }
   const off = host.on ? host.on("phone:list", (p) => {
     const d = p && (p.payload || p);
@@ -275,7 +275,7 @@ export function mountPhone(app, el) {
       if (gone.size) { for (const it of [...items, ...(index || [])]) if (gone.has(it.id)) it.deleted = true; for (const id of gone) sel.delete(id); }
       const show = { label: "Show", run: () => host.externalReveal && host.externalReveal(d.dir) };
       if (d.done) app.toast(`${b.remove ? "Moved" : "Copied"} ${d.done - stay} of ${d.total} to ${d.dir}${stay ? ` · ${stay} copied, but still on the phone` : ""}`, { ms: 7000, action: show });
-      if (d.failed || d.error) app.toast(`${d.failed || d.total} of ${d.total} could not be ${b.remove ? "moved" : "copied"}${d.error ? ": " + d.error : " - each says why on its tile"}`, { kind: "error", ms: 9000 });
+      if (d.failed || d.error) app.toast((b.remove ? `${d.failed || d.total} of ${d.total} could not be moved${d.error ? ": " + d.error : " - each says why on its tile"}` : `${d.failed || d.total} of ${d.total} could not be copied${d.error ? ": " + d.error : " - each says why on its tile"}`), { kind: "error", ms: 9000 });
       else if (app.sound) app.sound("done");
       paint();
     } else if (d.id) retag(d.id);
@@ -341,7 +341,7 @@ export function mountPhone(app, el) {
       scanning = false;
       scanTrouble = d.gone ? `The phone stopped answering after ${d.folders} folders, so this list is only part of it. Keep it plugged in and unlocked, then Scan again.`
         : d.stopped ? `Stopped after ${d.folders} folders, so this list is only part of the phone.`
-        : d.unread ? `${d.unread} ${d.unread === 1 ? "folder" : "folders"} could not be read, so this list may miss some files. Scan again to try once more.` : "";
+        : d.unread ? (d.unread === 1 ? `${d.unread} folder could not be read, so this list may miss some files. Scan again to try once more.` : `${d.unread} folders could not be read, so this list may miss some files. Scan again to try once more.`) : "";
     }
     // all the tiles anew each time: every moment or so is enough while it reads
     if (d.done || Date.now() - scanPainted > 2500) { scanPainted = Date.now(); paintSoon(); }

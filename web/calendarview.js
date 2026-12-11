@@ -116,7 +116,7 @@ export function mountCalendar(app, el) {
     title.textContent = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
     const at = monthsFromNow(ym), n = Math.abs(at), yrs = Math.floor(n / 12), mos = n % 12;
     const far = [yrs ? `${yrs} year${yrs > 1 ? "s" : ""}` : "", mos ? `${mos} month${mos > 1 ? "s" : ""}` : ""].filter(Boolean).join(" ");
-    when.textContent = at === 0 ? "This month" : `${far} ${at > 0 ? "ahead" : "ago"}`;
+    when.textContent = at === 0 ? "This month" : (at > 0 ? `${far} ahead` : `${far} ago`);
     when.className = "cal-when " + (at === 0 ? "is-now" : at > 0 ? "is-future" : "is-past");
     const root = el.querySelector(".view-inner.cal");
     if (root) { root.dataset.when = at === 0 ? "now" : at > 0 ? "future" : "past"; root.style.setProperty("--far", String(Math.min(1, n / 12))); }
@@ -257,7 +257,7 @@ export function mountCalendar(app, el) {
     if (it.kind === "workout") { app.openView("fit"); app.showFit && app.showFit({ day: it.day }); return; }
     if (it.kind === "task" || it.kind === "rule") { sel = it.kind === "task" ? it.t.due_date : sel; render(); }
     else if (it.kind === "daily") app.openDaily(it.day);
-    else if (it.kind === "event" && it.link) app.host.openUrl(it.link);
+    else if (it.kind === "event" && it.link) app.openUrl(it.link).catch(() => {});
   }
 
   function cell(d, items, now) {

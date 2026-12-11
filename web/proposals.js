@@ -171,9 +171,10 @@ export function mountProposals(app) {
       chip.hidden = !n;
       // the compact window shows the sparkle and the number only
       chip.querySelector(".sb-pn").textContent = String(n);
-      chip.lastChild.textContent = n === 1 ? "proposed edit" : "proposed edits";
-      chip.title = `${n} ${chip.lastChild.textContent} from agents - click to review`;
-      if (more && !quiet && n > lastSeen && app.settings.agentToasts !== false) app.toast(`An agent proposes ${n === 1 ? "a change" : "changes"} to your notes`, { ms: 6000, action: { label: "Review", run: review } });
+      // one short word, so the chip keeps one line however narrow the status bar gets
+      chip.lastChild.textContent = "proposed";
+      chip.title = `${n} proposed edit${n === 1 ? "" : "s"} from agents, waiting for you - click to review`;
+      if (more && !quiet && n > lastSeen && app.settings.agentToasts !== false) app.toast((n === 1 ? `An agent proposes a change to your notes` : `An agent proposes changes to your notes`), { ms: 6000, action: { label: "Review", run: review } });
       lastSeen = n;
       app.bus.emit("proposals", n);
     }

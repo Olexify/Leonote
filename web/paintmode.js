@@ -94,7 +94,7 @@ export function modeBadge(app, path, { compact = false } = {}) {
   const mode = modeOf(path) || MODES[0];
   return h("button", {
     class: "pt-mode-badge" + (compact ? " is-compact" : ""),
-    title: `${mode.name} mode — ${mode.blurb}`,
+    title: `${mode.name} mode - ${mode.blurb}`,
     onclick: (e) => modeMenu(app, path, e.currentTarget),
   }, icon(mode.icon), h("span", { text: mode.name }), icon("chevronDown"));
 }

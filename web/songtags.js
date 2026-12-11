@@ -3,7 +3,7 @@
 // A file's tags live in the file itself, in its Grouping field, so any other
 // player shows them too; an online video's live in its entry here. The
 // details are written into the file by the app (a copy first, swapped in).
-import { h } from "./util.js";
+import { h, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { isOnline, isLib } from "./playqueue.js";
 import { peekMeta, loadMeta, forgetMeta } from "./mediameta.js";
@@ -79,7 +79,7 @@ export function tagCounts(app, M, keys) {
 function dialog(title, body, { ok = "Save", onOk }) {
   return new Promise((resolve) => {
     const done = async (v) => {
-      if (v && onOk) { okBtn.disabled = true; try { if ((await onOk()) === false) { okBtn.disabled = false; return; } } catch (e) { okBtn.disabled = false; err.textContent = String(e && e.message ? e.message : e); return; } }
+      if (v && onOk) { okBtn.disabled = true; try { if ((await onOk()) === false) { okBtn.disabled = false; return; } } catch (e) { okBtn.disabled = false; err.textContent = plainError(e); return; } }
       back.remove(); document.removeEventListener("keydown", onKey, true); resolve(v);
     };
     const err = h("p", { class: "dlg-text st-err" });

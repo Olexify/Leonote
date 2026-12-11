@@ -108,7 +108,7 @@ export function mountMeasure(ctx) {
     save({ on });
     applyOn();
     ctx.invalidate(true); // the kept dimensions change hands between the renderer and this overlay
-    ctx.toast(on ? "Rulers and exact sizes on (Shift R). Drag a guide out of a ruler; U measures." : "Rulers off", { ms: 2600 });
+    ctx.toast(on ? "Rulers and exact sizes on (Shift+R). Drag a guide out of a ruler; U measures." : "Rulers off", { ms: 2600 });
   }
 
   /* ── rulers ─────────────────────────────────────────────────────────── */
@@ -1170,7 +1170,7 @@ export function mountMeasure(ctx) {
         cfg.unit === "ft-in" || cfg.unit === "px" ? null : h("div", { class: "sk-units-row" }, h("span", { text: "Decimals" }),
           h("div", { class: "sk-mb-modes" }, ...[0, 1, 2, 3].map((p) => textBtn(String(p), "", () => { save({ precision: p }); changed(); draw(); }, cfg.precision === p ? "is-on" : "")))),
         h("label", { class: "sk-units-row" }, h("span", { text: "Snap grid" }), gridIn,
-          h("button", { class: "sk-textbtn" + (ctx.gridOn() ? " is-on" : ""), title: "Snap to the grid (G)", onclick: () => { ctx.toggleGrid(); draw(); } }, ctx.gridOn() ? "On" : "Off")),
+          h("button", { class: "sk-textbtn" + (ctx.gridOn() ? " is-on" : ""), title: "Snap to grid (G)", onclick: () => { ctx.toggleGrid(); draw(); } }, ctx.gridOn() ? "On" : "Off")),
         h("div", { class: "sk-note", text: cfg.unit === "px" ? "Pixels measure the drawing itself. Pick a real unit to draw to scale." : `One ${MS.UNIT_BY_ID.get(cfg.unit).short} is ${Math.round(cfg.pxPerUnit * 1000) / 1000} px on the board. A grid square is ${MS.formatLength(MS.fromUnits(gridUnits, cfg), cfg)}.` }),
         // true size: a centimetre on the drawing is a centimetre on the glass.
         // The browser cannot know the monitor's real size, so it is asked once.
@@ -1186,7 +1186,7 @@ export function mountMeasure(ctx) {
             ctx.toast("True size: hold a ruler to the screen - one centimetre is one centimetre", { ms: 3200 });
           })),
         h("div", { class: "sk-row" },
-          textBtn(cfg.on ? "Hide rulers" : "Show rulers", "Rulers, exact sizes and live readouts (Shift R)", () => { toggle(); draw(); }),
+          textBtn(cfg.on ? "Hide rulers" : "Show rulers", "Rulers, exact sizes and live readouts (Shift+R)", () => { toggle(); draw(); }),
           textBtn("Set scale from a length…", "For a scanned plan or a photo", () => openCalibrate(anchor, lastDistance)),
           ctx.readOnly ? null : textBtn("Scale bar", "Put a scale bar on the drawing", () => { ctx.closePop(); insertScaleBar(); }),
           cfg.guides.length ? textBtn(`Clear ${cfg.guides.length} guide${cfg.guides.length === 1 ? "" : "s"}`, "", () => { save({ guides: [] }); paintSoon(); ctx.invalidate(false); draw(); }) : null));

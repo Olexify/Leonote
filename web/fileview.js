@@ -3,7 +3,7 @@
 // PDFs and media in place; anything else gets a card that opens it in its
 // own app. Edits save by themselves a moment after you stop typing.
 
-import { h, relTime, debounce, dirname } from "./util.js";
+import { h, relTime, debounce, dirname, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { mountCode } from "./codeview.js";
 import { openViewer } from "./images.js";
@@ -425,7 +425,7 @@ export function mountFileView(app, el) {
             if (current !== path) { ve.destroy(); return; }
             ed = { getBytes: async () => new TextEncoder().encode(ve.getText()), destroy: ve.destroy, focus: ve.focus, setText: ve.setText };
             ve.focus();
-          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the video: ${e}` })); });
+          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the video: ${plainError(e)}` })); });
           break;
         }
         if (/\.(leocanvas|leopaint|leovector|excalidraw)$/i.test(path)) {
@@ -444,7 +444,7 @@ export function mountFileView(app, el) {
             if (current !== path) { sk.destroy(); return; }
             ed = { getBytes: async () => new TextEncoder().encode(sk.getText()), destroy: sk.destroy, focus: sk.focus, sketch: sk };
             sk.focus();
-          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the drawing: ${e}` })); });
+          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the drawing: ${plainError(e)}` })); });
           break;
         }
         if (/\.canvas$/i.test(path)) {
@@ -457,7 +457,7 @@ export function mountFileView(app, el) {
             if (current !== path) { board.destroy(); return; }
             ed = { getBytes: async () => new TextEncoder().encode(board.getText()), destroy: board.destroy, focus: board.focus, board };
             board.focus();
-          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the board: ${e}` })); });
+          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the board: ${plainError(e)}` })); });
           break;
         }
         // a CSV opens as a table to edit, written back as CSV (Settings › Files › CSV opens as text: the raw text)
@@ -470,7 +470,7 @@ export function mountFileView(app, el) {
             const view = await mod.mountXlsx(host, null, { onEdit: edited, csv: t, name });
             if (current !== path) { view.destroy(); return; }
             ed = view;
-          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the table: ${e}` })); });
+          }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the table: ${plainError(e)}` })); });
           break;
         }
         body = h("div", { class: "fv-body fv-code" }, h("div", { class: "fv-loading", text: "Loading…" }));
@@ -479,7 +479,7 @@ export function mountFileView(app, el) {
           const code = mountCode(body, t, name, { onChange: edited, onSave: () => { saveSoon.cancel?.(); save(); } });
           ed = { getBytes: async () => new TextEncoder().encode(code.getText()), destroy: code.destroy, focus: code.focus, code };
           if (wantLine) { code.goLine(wantLine); wantLine = 0; } else code.focus();
-        }).catch((e) => { body.replaceChildren(h("div", { class: "fv-loading", text: String(e) })); });
+        }).catch((e) => { body.replaceChildren(h("div", { class: "fv-loading", text: plainError(e) })); });
         break;
       }
       case "archive": {
@@ -815,6 +815,6 @@ export function archivePanel(app, abs, { name, here = null, openInApp, alive = (
     head.querySelector("h3").after(h("span", { class: "fv-arch-sum", text: `${all.length} file${all.length === 1 ? "" : "s"} · ${fmtSize(total)} inside · ${fmtSize(packed)} packed` }));
     head.after(tools);
     draw();
-  }).catch((e) => { if (alive()) list.replaceChildren(h("div", { class: "trash-none", text: `Could not read it: ${e}` })); });
+  }).catch((e) => { if (alive()) list.replaceChildren(h("div", { class: "trash-none", text: `Could not read it: ${plainError(e)}` })); });
   return root;
 }

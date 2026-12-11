@@ -158,7 +158,7 @@ export class History {
 
 /**
  * The rectangle a stroke actually touched, clamped to the canvas and padded
- * for the tip's soft edge. Returns null when nothing was touched — an empty
+ * for the tip's soft edge. Returns null when nothing was touched - an empty
  * step must never reach the stack, or undo starts doing nothing.
  */
 export function dirtyRect(box, width, height, pad = 2) {

@@ -259,7 +259,7 @@ export function applySharpen(ctx, w, h, amount) {
  * The whole picture as edited: the photo with its adjustments, then the
  * layers on top. `ctx.canvas` must already be the right size.
  *
- * Layers are drawn after the adjustments on purpose — a drawn arrow should
+ * Layers are drawn after the adjustments on purpose - a drawn arrow should
  * not go grey when the picture does.
  */
 export function drawDoc(ctx, image, doc, { scale = 1, adjust = true, layers = true, preview = null, sharpen = true } = {}) {

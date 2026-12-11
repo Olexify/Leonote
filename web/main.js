@@ -3,7 +3,7 @@
 // first frame is painted, so there is never a loading screen to look at.
 
 import { host } from "./host.js";
-import { h, $, debounce, dayKey, addDays, parseDay, basename, dirname, joinPath, safeName, isTyping, emitter, relTime, clamp, resolveMotion, motionOk, motionFull } from "./util.js";
+import { h, $, debounce, dayKey, addDays, parseDay, basename, dirname, joinPath, safeName, isTyping, emitter, relTime, clamp, resolveMotion, motionOk, motionFull, minutesFor, plainError } from "./util.js";
 import { undo as cmUndo } from "@codemirror/commands";
 import { mountSpaces } from "./spaces.js";
 import * as TG from "./tabgroups.js";
@@ -20,7 +20,7 @@ import { mountRightPanel } from "./rightpanel.js";
 import { mountTasks } from "./tasksview.js";
 import { mountHome, trackUsage } from "./home.js";
 import { mountHabits } from "./habits.js";
-import { mountSettings, migrateSettings, DEFAULTS, MEDIA_DIRS, ACCENTS, resolveHeadingStyle, resolveHeadingSize } from "./settings.js";
+import { migrateSettings, DEFAULTS, MEDIA_DIRS, ACCENTS, resolveHeadingStyle, resolveHeadingSize } from "./settingsdata.js";
 import { HL_COLORS, setOwnPictureRoots } from "./mdparse.js";
 import { expandTemplate, templatesIn } from "./templates.js";
 import { mountSplit } from "./split.js";
@@ -59,6 +59,7 @@ import { startYtSync } from "./ytsync.js";
 import { createYtPush } from "./ytpush.js";
 import { findProjects, makeProject, pickWorkspaceFolder, workspaceSpace, workspaceSpaceIds } from "./projects.js";
 import { faviconOf, keepFavicon } from "./favicons.js";
+import { wantsOnboarding, openOnboarding } from "./onboarding.js";
 
 const T0 = performance.now();
 
@@ -78,14 +79,15 @@ async function start() {
     boot = await host.boot();
   } catch (err) {
     const missing = /^vault-missing:(.*)$/s.exec(String(err));
-    const pick = (create) => host.vaultMissing(create).then(() => host.restart(), (e) => alert(String(e)));
+    const pick = (create) => host.vaultMissing(create).then(() => host.restart(), (e) => alert(plainError(e)));
     document.body.replaceChildren(missing
       ? h("div", { class: "fatal" }, h("h1", { text: "The vault folder is not there" }), h("pre", { text: missing[1] }),
           h("p", { text: "A drive that is not plugged in, or a folder renamed or moved? Nothing was made in its place." }),
           h("p", {}, h("button", { class: "btn btn-primary", onclick: () => host.restart() }, "Try again"), " ",
             h("button", { class: "btn", onclick: () => pick(true) }, "Make an empty vault there"), " ",
             h("button", { class: "btn", onclick: () => pick(false) }, "Use the default vault")))
-      : h("div", { class: "fatal" }, h("h1", { text: "Leonote could not start" }), h("pre", { text: String(err) })));
+      : h("div", { class: "fatal" }, h("h1", { text: "Leonote could not start" }), h("p", { text: plainError(err) }),
+          h("p", {}, h("button", { class: "btn btn-primary", onclick: () => host.restart() }, "Try again")), h("pre", { text: String(err) })));
     host.win.show();
     return;
   }
@@ -508,6 +510,8 @@ async function start() {
     editedImage: (url) => editedImage(url),
     pictureExtras: (target) => originalRows(target, ed().path),
     picturePath: (target) => { const f = app.vault.resolveFile(target, ed().path); return f ? f.path : ""; },
+    // the bar's brush: the picture editor at once, no viewer in between
+    editPicture: (target) => { const f = app.vault.resolveFile(target, ed().path); if (f) app.editImage(f.path); else toast("Only pictures in the vault can be drawn on"); },
     trashFiles: (paths, view) => trashPictures(ed().path, paths, view),
     askPictureDelete: (paths) => askPictureDelete(paths),
     // the question's Replace: the link stays and shows another picture (one of the vault, or the copied one)
@@ -570,6 +574,19 @@ async function start() {
   app.bus.on("image-edits", editsChanged);
 
   // what the picture viewer can do with a vault file
+  /** A vault path as Explorer shows it: G:\Vault\Diary\2026.md */
+  app.fullPath = (rel) => {
+    if (/^[a-z]:[\\/]|^\\\\/i.test(rel || "")) return rel; // already a full path (a file outside the vault)
+    const r = String(app.vault.root || "").replace(/[\\/]+$/, "");
+    if (!r || /^[a-z]+:(?![\\/])/i.test(r)) return rel; // no folder on disk (the built-in vault)
+    const sep = /\\|^[a-z]:/i.test(r) ? "\\" : "/";
+    return rel ? r + sep + rel.split("/").join(sep) : r;
+  };
+  /** Copy path · Copy name, side by side - the full path, as an address bar gives the whole address */
+  app.copyPathRow = (rel) => ({ row: [
+    { label: "Copy path", title: app.fullPath(rel), icon: "link", run: () => { navigator.clipboard.writeText(app.fullPath(rel)); toast("Path copied", { ms: 1600 }); } },
+    { label: "Copy name", title: rel.split(/[\\/]/).pop(), icon: "clipboard", run: () => { navigator.clipboard.writeText(rel.split(/[\\/]/).pop()); toast("Name copied", { ms: 1600 }); } },
+  ] });
   app.openUrl = (url) => host.openUrl(url).catch((e) => { toast("Could not open the link: " + e, { kind: "error" }); throw e; });
   /** A link followed from a note: your browser, or a Leonote tab, as Settings say. */
   app.followLink = (url) => {
@@ -580,7 +597,8 @@ async function start() {
       if (rel) return app.vault.notes.has(rel) ? app.openNote(rel) : app.openFile(rel);
       try { return app.openExternal(decodeURIComponent(new URL(u).pathname).replace(/^\/+/, "")); } catch { /* not an address after all */ }
     }
-    if (app.settings.linkOpen !== "browser" && app.newWebTab) return app.newWebTab(u);
+    // a Leonote tab shows web pages (and .html files) only: mailto: opens a new mail in the mail program
+    if (app.settings.linkOpen !== "browser" && app.newWebTab && /^(https?:|file:)/i.test(u)) return app.newWebTab(u);
     const r = app.openUrl(u);
     // "stay here": Leonote takes the front back from the browser that just opened
     if (app.settings.linkTabBackground !== false && host.real) for (const ms of [350, 900]) setTimeout(() => host.win.setFocus().catch(() => {}), ms);
@@ -589,12 +607,15 @@ async function start() {
   app.removePictureFile = async (it) => {
     if (!it.path) return false;
     const n = app.vault.notes.size ? picturesUsedIn([it.path], null).length : 0;
-    const ok = await confirmDialog(`Delete “${it.name || it.path}”?`, `Its file goes to the trash.${n ? ` ${n} note${n > 1 ? "s" : ""} show it and keep their links.` : ""}`, { ok: "Move to the trash" });
+    const ok = await confirmDialog(`Delete “${it.name || it.path}”?`, `Its file goes to the trash.${n ? ` ${n} note${n > 1 ? "s" : ""} show it and keep their links.` : ""}`, { ok: "Move to trash" });
     return ok ? !!(await app.trashItems([[it.path, "file"]], { mode: "trash" })) : false;
   };
   app.imageActions = () => ({
     barPos: () => app.settings.imageViewerBar || "top",
     setBarPos: (v) => app.setSetting("imageViewerBar", v),
+    // the measuring lines' unit and keep-or-replace, shared with Studio
+    pref: (k) => app.settings[k],
+    setPref: (k, v) => app.setSetting(k, v),
     open: (it) => (it.path ? host.openPath(it.path) : app.openUrl(it.url)).catch?.((err) => toast(String(err), { kind: "error" })),
     reveal: (it) => { if (it.path) { app.setSetting("sidebar", true); setTimeout(() => sidebar.reveal(it.path), 60); } },
     explorer: (it) => { if (it.path) app.reveal(it.path); },
@@ -649,7 +670,7 @@ async function start() {
   app.editImage = async (path, { onFlatten } = {}) => {
     const f = app.vault.files.get(path);
     if (!f || f.kind !== "image") return toast("Only pictures can be edited here");
-    if (/\.svg$/i.test(path)) return toast("SVG drawings are vectors — open them in their own app");
+    if (/\.svg$/i.test(path)) return toast("SVG drawings are vectors - open them in their own app");
     const mod = await import("./imageedit.js");
     // whatever was drawn, adjusted or cropped shows in the notes once the editor closes
     const editorDone = mod.openImageEditor(app, {
@@ -844,7 +865,7 @@ async function start() {
     }
     const others = picturesUsedIn(paths, note);
     const what = paths.length > 1 ? `${paths.length} pictures` : "The picture";
-    toast(`${what} went to the trash · Ctrl+Z brings ${paths.length > 1 ? "them" : "it"} back${others.length ? ` · still in ${others.length} other note${others.length > 1 ? "s" : ""}` : ""}`, { ms: 9000, actions: [
+    toast((paths.length > 1 ? `${what} went to the trash · Ctrl+Z brings them back${others.length ? ` · still in ${others.length} other note${others.length > 1 ? "s" : ""}` : ""}` : `${what} went to the trash · Ctrl+Z brings it back${others.length ? ` · still in ${others.length} other note${others.length > 1 ? "s" : ""}` : ""}`), { ms: 9000, actions: [
       view ? { label: "Undo", run: () => { cmUndo(view); view.focus(); } } : null,
       others.length ? { label: "Where…", run: () => picturesElsewhere(paths, others) } : null,
     ] });
@@ -862,7 +883,7 @@ async function start() {
       const done = (v) => { back.remove(); document.removeEventListener("keydown", onKey, true); if ((v === "link" || v === "trash") && remember.checked) { app.setSetting("pictureDelete", v); app.setSetting("pictureDeleteAsk", false); } resolve(v); };
       const n = paths.length;
       const link = h("button", { class: "btn" + (usual === "link" ? " btn-primary" : ""), onclick: () => done("link") }, n > 1 ? "Remove the links" : "Remove the link");
-      const trash = h("button", { class: "btn" + (usual === "trash" ? " btn-danger" : ""), onclick: () => done("trash") }, icon("trash"), "Move to the trash");
+      const trash = h("button", { class: "btn" + (usual === "trash" ? " btn-danger" : ""), onclick: () => done("trash") }, icon("trash"), "Move to trash");
       const box = h("div", { class: "dlg pic-del", role: "dialog", "aria-modal": "true" },
         // the pictures themselves, small, beside a short title; the file name quiet under it
         h("div", { class: "pic-del-head" },
@@ -872,7 +893,7 @@ async function start() {
             h("div", { class: "pic-del-name", title: paths.join("\n"), text: n > 1 ? paths.slice(0, 3).map((p) => basename(p)).join(", ") + (n > 3 ? "…" : "") : basename(paths[0]) }))),
         h("ul", { class: "pic-del-text" },
           h("li", {}, h("b", { text: n > 1 ? "Remove the links" : "Remove the link" }), ` - the file${n > 1 ? "s stay" : " stays"} in the vault`),
-          h("li", {}, h("b", { text: "Move to the trash" }), " - the file goes too; Ctrl+Z brings both back")),
+          h("li", {}, h("b", { text: "Move to trash" }), " - the file goes too; Ctrl+Z brings both back")),
         h("div", { class: "dlg-btns" },
           // one picture can be swapped instead: its link stays and shows another picture
           n === 1 ? h("button", { class: "btn pic-del-swap", title: "Keep the link, show another picture in it", onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [
@@ -899,9 +920,9 @@ async function start() {
     const elsewhere = picturesUsedIn(paths, note);
     const n = Math.max(0, here) + elsewhere.reduce((k, o) => k + o.hits.length, 0);
     const what = paths.length > 1 ? `${paths.length} pictures` : `“${basename(paths[0])}”`;
-    const used = n ? ` ${paths.length > 1 ? "They are" : "It is"} still shown in ${n} more place${n > 1 ? "s" : ""}${elsewhere.length ? ` (${elsewhere.slice(0, 3).map((o) => basename(o.path).replace(/\.md$/i, "")).join(", ")}${elsewhere.length > 3 ? "…" : ""})` : ""} - ${n > 1 ? "they" : "it"} would show a broken picture.` : "";
-    if (!(await confirmDialog(`Delete ${what} permanently?`, `Not to the trash: the file${paths.length > 1 ? "s are" : " is"} deleted for good and ${paths.length > 1 ? "their links leave" : "its link leaves"} this note.${used}`, { ok: "Delete permanently", safe: true }))) return false;
-    return confirmDialog("Last check: delete for good?", `Nothing can bring ${paths.length > 1 ? "them" : "it"} back - not Ctrl+Z, not the trash.`, { ok: "Yes, delete for good", safe: true });
+    const used = n ? (n > 1 ? ` ${paths.length > 1 ? "They are" : "It is"} still shown in ${n} more place${n > 1 ? "s" : ""}${elsewhere.length ? ` (${elsewhere.slice(0, 3).map((o) => basename(o.path).replace(/\.md$/i, "")).join(", ")}${elsewhere.length > 3 ? "…" : ""})` : ""} - they would show a broken picture.` : ` ${paths.length > 1 ? "They are" : "It is"} still shown in ${n} more place${n > 1 ? "s" : ""}${elsewhere.length ? ` (${elsewhere.slice(0, 3).map((o) => basename(o.path).replace(/\.md$/i, "")).join(", ")}${elsewhere.length > 3 ? "…" : ""})` : ""} - it would show a broken picture.`) : "";
+    if (!(await confirmDialog(`Delete ${what} for good?`, (paths.length > 1 ? "Not to the trash: the files are deleted for good and their links leave this note." : "Not to the trash: the file is deleted for good and its link leaves this note.") + used, { ok: "Delete for good", safe: true }))) return false;
+    return confirmDialog("Last check: delete for good?", (paths.length > 1 ? `Nothing can bring them back - not Ctrl+Z, not the trash.` : `Nothing can bring it back - not Ctrl+Z, not the trash.`), { ok: "Yes, delete for good", safe: true });
   }
   /** The embeds of `paths` in a note's text (by name; one in the trash no longer resolves). */
   function usesIn(text, notePath, paths) {
@@ -931,11 +952,11 @@ async function start() {
       ].filter(Boolean);
       const keep = h("button", { class: "btn btn-primary", onclick: () => done("keep") }, "Keep the file");
       const box = h("div", { class: "dlg used-dlg", role: "alertdialog", "aria-modal": "true" },
-        h("h3", { class: "dlg-title", text: `${name} ${paths.length > 1 ? "are" : "is"} still used in ${rows.length} place${rows.length > 1 ? "s" : ""}` }),
+        h("h3", { class: "dlg-title", text: (paths.length > 1 ? `${name} are still used in ${rows.length} place${rows.length > 1 ? "s" : ""}` : `${name} is still used in ${rows.length} place${rows.length > 1 ? "s" : ""}`) }),
         h("p", { class: "dlg-text", text: "Its link left this note. Moved to the trash, the picture goes from every place below too (they show a broken picture until Ctrl+Z). Click a place to go there." }),
         h("div", { class: "used-list" }, ...rows),
         h("div", { class: "dlg-btns" },
-          h("button", { class: "btn btn-danger", onclick: () => done("trash") }, "Move to the trash anyway"),
+          h("button", { class: "btn btn-danger", onclick: () => done("trash") }, "Move to trash anyway"),
           paths.length === 1 ? h("button", { class: "btn", title: "Another picture in every place that shows this one", onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left, r.bottom + 4, [
             { label: "A picture from the vault…", icon: "image", run: () => done("relink") },
             { label: "The copied picture (from the clipboard)", icon: "clipboard", run: () => done("replace") },
@@ -1355,7 +1376,7 @@ async function start() {
         const ok = await confirmDialog(withFile ? `Delete “${it.name}”?` : `Take “${it.name}” out of the note?`,
           withFile ? `It leaves this note and its file goes to the trash.${others.length ? ` ${others.length} other note${others.length > 1 ? "s" : ""} still show it and keep their links - the message after offers to take it out of them too.` : ""} Ctrl+Z in the note brings both back.`
             : "The file stays where it is. Ctrl+Z in the note puts it back.",
-          { ok: withFile ? "Move to the trash" : "Take it out", danger: true });
+          { ok: withFile ? "Move to trash" : "Take it out", danger: true });
         if (!ok) return false;
         const doc = view.state.doc;
         const ln = doc.lineAt(it.from);
@@ -1522,8 +1543,24 @@ async function start() {
   let seq = 0;
   const closed = [];
   const tabsEl = $("#tabs");
+  // the search box in the title bar: with room, its words; without room for them, a small square with only the
+  // icon (it used to stay a wide empty box). Tried wide first in the same frame, so it grows back with no flicker.
+  {
+    const box = document.querySelector(".tb-search");
+    const fit = () => {
+      if (!box || $("#app").classList.contains("is-compact")) return;
+      box.classList.remove("is-tight");
+      if (box.getBoundingClientRect().width < 112) box.classList.add("is-tight");
+    };
+    if (box && window.ResizeObserver) {
+      new ResizeObserver(() => requestAnimationFrame(fit)).observe(document.querySelector(".titlebar"));
+      new MutationObserver(() => requestAnimationFrame(fit)).observe(tabsEl, { childList: true, subtree: true });
+    }
+  }
   const views = {};
-  const mounts = { home: mountHome, tasks: mountTasks, habits: mountHabits, calendar: mountCalendar, settings: mountSettings, focus: mountAreas, timer: mountTimer,
+  const mounts = { home: mountHome, tasks: mountTasks, habits: mountHabits, calendar: mountCalendar, // the Settings page loads on first use (its defaults are in settingsdata.js, read at start); a group asked for before it is up waits
+    settings: (a, el) => { let v = null; let want = null; const ready = import("./settings.js").then((m) => { v = m.mountSettings(a, el); if (want) v.show(want); }); return { show: (o) => (v ? v.show(o) : ((want = o || want), ready)) }; },
+    focus: mountAreas, timer: mountTimer,
     // the graph and the workout load on first use (about 230 KB that a start without them never reads)
     graph: (a, el) => { let v = null; const ready = import("./graph.js").then((m) => { v = m.mountGraph(a, el); if (!el.hidden) v.show(); }); return { show: (o) => (v ? v.show(o) : ready) }; },
     fit: (a, el) => { let v = null; let want = null; const ready = import("./fitview.js").then((m) => { v = m.mountFit(a, el); v.show(want || {}); }); return { show: (o) => (v ? v.show(o) : ((want = o || want), ready)) }; },
@@ -1955,7 +1992,7 @@ async function start() {
     const t = cur();
     const on = !!t && t.kind === "view" && t.view === "room";
     const pinned = app.settings.wsHomePinned !== false;
-    return [h("button", { class: "tab-ws" + (on ? " is-on" : "") + (pinned ? " is-held" : ""), title: `${p.name}: the workspace's home (Alt+R) · right-click: ${pinned ? "unpin" : "pin"}`, onclick: (e) => { e.stopPropagation(); app.openRoom(folder); },
+    return [h("button", { class: "tab-ws" + (on ? " is-on" : "") + (pinned ? " is-held" : ""), title: (pinned ? `${p.name}: the workspace's home (Alt+R) · right-click: unpin` : `${p.name}: the workspace's home (Alt+R) · right-click: pin`), onclick: (e) => { e.stopPropagation(); app.openRoom(folder); },
       oncontextmenu: (e) => { e.preventDefault(); e.stopPropagation(); menu(e.clientX, e.clientY, [{ header: `${p.name} · Home` }, { label: "Open the workspace's home", icon: "home", run: () => app.openRoom(folder) },
         pinned ? { label: "Unpin - scrolls with the tabs", icon: "pin", run: () => { app.setSetting("wsHomePinned", false); renderTabs(); } } : { label: "Pin - stays at the left", icon: "pin", run: () => { app.setSetting("wsHomePinned", true); renderTabs(); } }]); } },
       icon("home"), h("span", { text: "Home" }))];
@@ -2241,9 +2278,9 @@ async function start() {
       doc ? { header: t.path, plain: true } : null,
       t.kind === "note" ? { label: "Reveal in sidebar", icon: "folder", run: () => { app.setSetting("sidebar", true); sidebar.reveal(t.path); } } : null,
       t.kind === "note" && app.settings.scriptMenu !== false ? { label: "Read as script", icon: "play", run: () => app.readAsScript(t.path) } : null,
-      t.kind === "note" ? { label: "Print or save as PDF…", icon: "file", run: () => printNote(t.path) } : null,
+      t.kind === "note" && app.settings.tabMenuPrint !== false ? { label: "Print or save as PDF…", icon: "file", run: () => printNote(t.path) } : null,
       doc ? { label: "Show in Explorer", icon: "reveal", run: () => app.reveal(t.path) } : null,
-      doc ? { label: "Copy path", icon: "link", run: () => { navigator.clipboard.writeText(t.path); toast("Path copied"); } } : null,
+      doc ? app.copyPathRow(t.path) : null,
       t.kind === "file" ? { label: "Open in default app", icon: "reveal", run: () => host.openPath(t.path).catch((err) => toast(String(err), { kind: "error" })) } : null,
       t.kind === "web" && t.path ? { label: "Open in its own Leonote window", icon: "layers", run: () => host.webOpen({ id: "t" + t.wid, url: t.path, title: t.title || "" }).catch((err) => toast(String(err), { kind: "error" })) } : null,
       t.kind === "web" && t.path ? { label: "Open in your browser", icon: "outside", run: () => app.openUrl(t.path) } : null,
@@ -2252,13 +2289,19 @@ async function start() {
       loaded ? { label: mem > 0 ? `Unload the page - frees about ${fmtSize(mem)}` : "Unload the page - it loads again when opened", icon: "moon", run: () => { webTab.unload(t.wid); toast(mem > 0 ? `Page unloaded, about ${fmtSize(mem)} back` : "Page unloaded", { ms: 1800 }); } } : null,
       t.kind === "note" ? { label: "Rename", icon: "edit", keys: "F2", run: () => { activate(i); titleEl.focus(); titleEl.select(); } } : null,
       { label: "Duplicate", icon: "layers", keys: "Ctrl D", run: () => { activate(i); duplicateTab(); } },
-      canSplit(t) ? { label: "Move to split view", icon: "columns", run: () => moveToSplit(i) } : null,
-      doc ? { label: "Open to the side", icon: "columns", run: () => split.open(loc(t)) } : null,
+      (canSplit(t) || doc) ? { row: [
+        canSplit(t) ? { label: "Move to split", title: "Move this tab to the split view", icon: "columns", run: () => moveToSplit(i) } : null,
+        doc ? { label: "Open to the side", icon: "panelRight", run: () => split.open(loc(t)) } : null] } : null,
+      t.kind === "note" && app.settings.tabMenuTrash ? { label: "Move to trash", icon: "trash", danger: true, run: () => app.trashNote(t.path) } : null,
+      t.kind === "file" && app.settings.tabMenuTrash ? { label: "Move to trash", icon: "trash", danger: true, run: () => app.trashFile(t.path) } : null,
       doc ? "sep" : null,
       t.pinned ? { label: "Unpin tab", icon: "pin", run: () => setPinned(i, false) } : { label: "Pin tab - stays in view at the left", icon: "pin", run: () => setPinned(i, true) },
       t.pinned ? null : t.mini ? { label: "Restore tab to full size", icon: "expand", run: () => setMini(i, false) } : { label: "Minimize tab - just its icon", icon: "shrink", run: () => setMini(i, true) },
       { label: "Preview tabs when the pointer rests on them", icon: "eye", checked: app.settings.tabPreview !== false, run: () => app.setSetting("tabPreview", app.settings.tabPreview === false) },
       app.settings.tabPreview !== false ? { label: "Preview how soon", icon: "clock", sub: [[0, "At once"], [250, "Quickly"], [650, "After a moment"]].map(([v, label]) => ({ label, checked: Number(app.settings.tabPreviewDelay ?? 250) === v, run: () => app.setSetting("tabPreviewDelay", v) })) } : null,
+      { label: "Show in this menu", icon: "sliders", sub: [
+        ["scriptMenu", "Read as script", true], ["tabMenuPrint", "Print or save as PDF", true], ["tabMenuTrash", "Move to trash", false],
+      ].map(([k, label, on]) => ({ label, keep: true, checked: (app.settings[k] ?? on) !== false, run: () => app.setSetting(k, (app.settings[k] ?? on) === false) })) },
       { label: "Customize…", icon: "palette", run: () => customizeTab(rect, tabInfo(t), t, app.settings.tabColorStyle, () => { renderTabs(); saveSession(); }) },
       ...(t.pinned ? [] : groupItems(t, rect)),
       ...(others.length ? ["sep", { header: "Move to space" }, ...others.map((s) => ({ label: `${emojiOf(s)}${s.name}`, icon: s.icon && s.icon.startsWith("i:") ? s.icon.slice(2) : undefined, run: () => moveTabToSpace(i, s), sub: spotsIn(s, t) }))] : []),
@@ -2493,6 +2536,8 @@ async function start() {
   // a press on a tab (a click, the menu, a drag) means the hand is busy there: no card until the pointer has been on another tab or off the strip
   let peekMuted = null;
   tabsEl.addEventListener("pointerdown", (e) => { const el = e.target.closest(".tab"); const t = el ? tabs[+el.dataset.i] : null; clearTimeout(tabPeekTimer); hideTabPeek(); peekMuted = t ? t.id : null; }, true);
+  // the pointer gone off the strip: the press is over, and that tab's full card comes back next time (it stayed name-only)
+  tabsEl.addEventListener("mouseleave", () => { peekMuted = null; });
   tabsEl.addEventListener("mouseover", (e) => {
     const el = e.target.closest(".tab");
     const t = el ? tabs[+el.dataset.i] : null;
@@ -2723,7 +2768,7 @@ async function start() {
     if (hold.ready >= 0) return;
     const plan = TG.dropPlan(tabs, groups, dragTab, over);
     // no line where the tab would not move at all
-    const still = (plan.slot === dragTab || plan.slot === dragTab + 1) && plan.group === (tabs[dragTab].group || null);
+    const still = (plan.slot === dragTab || plan.slot === dragTab + 1) && plan.group === (tabs[dragTab].group || null) && plan.pin === undefined;
     markSlot(still ? null : plan.slot, plan.group);
   });
   tabsEl.addEventListener("dragleave", (e) => { if (!tabsEl.contains(e.relatedTarget)) { clearMarks(); clearHold(); tabsEl.classList.remove("is-file-drop"); } });
@@ -3034,7 +3079,7 @@ async function start() {
     const real = paths.filter((p) => !/[\\/]leonote-dropped[\\/]/i.test(p));
     let moveIt = false;
     const moveBox = real.length ? h("label", { class: "drop-card-move" }, h("input", { type: "checkbox", onchange: async (e) => {
-      if (e.target.checked && !(await confirmDialog("Remove the original after adding?", `${real.length > 1 ? "These files" : names[0]} will be moved into the vault and will no longer be where ${real.length > 1 ? "they are" : "it is"} now.`, { ok: "Move it", danger: true }))) e.target.checked = false;
+      if (e.target.checked && !(await confirmDialog("Remove the original after adding?", (real.length > 1 ? `${real.length > 1 ? "These files" : names[0]} will be moved into the vault and will no longer be where they are now.` : `${real.length > 1 ? "These files" : names[0]} will be moved into the vault and will no longer be where it is now.`), { ok: "Move it", danger: true }))) e.target.checked = false;
       moveIt = e.target.checked;
     } }), h("span", { text: "Remove it from where it is now (move, not copy)" })) : h("div", { class: "drop-card-note", text: "The original stays where you dragged it from - a dropped file never tells Leonote where that is." });
     const addBtn = h("button", { class: "btn btn-primary", onclick: () => add() }, icon("filePlus"), paths.length > 1 ? `Add ${paths.length} to the vault` : "Add to the vault");
@@ -3732,7 +3777,7 @@ async function start() {
       "sep",
       { label: "Ask the Assistant about this", icon: "sparkles", tail: mic, run: () => ask("") },
       { label: "Assistant", icon: "sparkles", sub: [
-        { label: "Summarise", icon: "sparkles", run: () => ask("Summarise this in a few plain sentences.") },
+        { label: "Summarize", icon: "sparkles", run: () => ask("Summarize this in a few plain sentences.") },
         { label: "Improve the writing", icon: "edit", run: () => ask("Rewrite this so it reads better - same meaning, same voice, tighter. Give only the rewritten text.") },
         { label: "Fix spelling and grammar", icon: "check", run: () => ask("Fix the spelling and grammar only; change nothing else. Give only the corrected text.") },
         { label: "Explain", icon: "lightbulb", run: () => ask("Explain this plainly, as to a smart friend.") },
@@ -3895,6 +3940,12 @@ async function start() {
         h("span", { class: "crumb-sep", text: "/" }),
       ];
     }));
+    // on hover: copy the whole path, as a browser's address is copied (right-click: the name, or the path in the vault)
+    crumbsEl.append(h("button", { class: "crumb-copy", title: `${app.fullPath(p)}
+Click to copy the path · right-click for the name`,
+      onclick: () => { navigator.clipboard.writeText(app.fullPath(p)); toast("Path copied", { ms: 1600 }); },
+      oncontextmenu: (e) => { e.preventDefault(); menu(e.clientX, e.clientY, [{ header: app.fullPath(p) }, app.copyPathRow(p),
+        { label: "Copy the path in the vault", icon: "link", title: p, run: () => { navigator.clipboard.writeText(p); toast("Path copied", { ms: 1600 }); } }]); } }, icon("clipboard")));
     // a note with an id: the faintest mark, its id in the tip
     const n = app.vault.get(p);
     if (n && n.id) crumbsEl.append(h("span", { class: "crumb-id", title: `This note has an id (${n.id}) - renamed or moved outside Leonote, it is found again and its links follow. Settings › Editor › Note ids` }, "id"));
@@ -3968,7 +4019,7 @@ async function start() {
       : android ? { label: "Install", run: () => { app.openUrl(ANDROID_APK); toast("Downloading the new version - tap it when it is done, then Update. Your notes stay.", { ms: 9000 }); } }
       : { label: "Download page", run: () => app.openUrl(r.url) };
     const what = r.level === "critical" ? "a critical update" : r.security ? "security fixes" : "";
-    const line = `Leonote ${r.latest} ${ready ? "is ready" : "is out"}${what ? ` - ${what}` : ""}. ${ready ? (isAndroid ? "It goes in when you leave Leonote for a while." : "It installs when you quit Leonote.") : `You have ${r.current}.`}`;
+    const line = (ready ? `Leonote ${r.latest} is ready${what ? ` - ${what}` : ""}. ${ready ? (isAndroid ? "It goes in when you leave Leonote for a while." : "It installs when you quit Leonote.") : `You have ${r.current}.`}` : `Leonote ${r.latest} is out${what ? ` - ${what}` : ""}. ${ready ? (isAndroid ? "It goes in when you leave Leonote for a while." : "It installs when you quit Leonote.") : `You have ${r.current}.`}`);
     if (r.level === "critical") {
       const close = () => back.remove();
       const back = h("div", { class: "dlg-back is-in" },
@@ -4359,7 +4410,8 @@ async function start() {
       .filter((j) => j.to && !j.to.startsWith(".") && dirname(j.f.path) !== j.to);
     if (!jobs.length) return toast(`Nothing to move from ${src || "the vault"} - its pictures, videos and songs are where the settings say already`, { ms: 5000 });
     const n = (k, test) => jobs.filter((j) => j.f.kind === k && test(j.f.path)).length;
-    const parts = [[n("image", () => true), "picture"], [n("media", (p) => !AUDIO.test(p)), "video"], [n("media", (p) => AUDIO.test(p)), "song"]].filter(([c]) => c).map(([c, w]) => `${c} ${w}${c === 1 ? "" : "s"}`).join(", ");
+    const pics = n("image", () => true), vids = n("media", (p) => !AUDIO.test(p)), songs = n("media", (p) => AUDIO.test(p));
+    const parts = [pics && `${pics} picture${pics === 1 ? "" : "s"}`, vids && `${vids} video${vids === 1 ? "" : "s"}`, songs && `${songs} song${songs === 1 ? "" : "s"}`].filter(Boolean).join(", ");
     if (!(await confirmDialog(`Move ${parts} out of ${src || "the vault"}?`, "They go to the media folders set in Settings. Every file keeps its name, so links in your notes go on working; a link that spells out the old path is rewritten. Nothing is deleted.", { ok: "Move them", danger: false }))) return;
     const close = toast(`Moving ${jobs.length} files…`, { ms: 600000 });
     let moved = 0;
@@ -5136,7 +5188,7 @@ async function start() {
       await app.vault.renameFile(path, to);
       renamed("file", path, to);
       show();
-    } catch (e) { toast("Rename failed: " + e, { kind: "error" }); }
+    } catch (e) { toast("Could not rename: " + e, { kind: "error" }); }
   };
 
   app.moveFile = async (path, dir) => {
@@ -5151,7 +5203,7 @@ async function start() {
       const n = await app.vault.relinkFile(path, to);
       show();
       toast(`Moved to ${dir || "vault root"}${n ? ` · links updated in ${n} note${n === 1 ? "" : "s"}` : ""}`);
-    } catch (e) { toast("Move failed: " + e, { kind: "error" }); }
+    } catch (e) { toast("Could not move: " + e, { kind: "error" }); }
   };
 
   // One deletion, done properly: what is unsaved is written first, and a
@@ -5199,7 +5251,7 @@ async function start() {
       renamed("note", path, to);
       if (r.relinked && !replaying) toast(`Renamed · updated links in ${r.relinked} note${r.relinked === 1 ? "" : "s"}`);
     } catch (e) {
-      toast("Rename failed: " + e, { kind: "error" });
+      toast("Could not rename: " + e, { kind: "error" });
       if (editor.path === path) titleEl.value = basename(path);
     }
   };
@@ -5213,7 +5265,7 @@ async function start() {
     try {
       await app.vault.rename(path, to);
       toast(`Moved to ${dir || "vault root"}`);
-    } catch (e) { toast("Move failed: " + e, { kind: "error" }); }
+    } catch (e) { toast("Could not move: " + e, { kind: "error" }); }
   };
 
   // settings that name a vault folder or a file in one
@@ -5243,7 +5295,7 @@ async function start() {
       sidebar.renderTree();
       const said = [r && r.relinked ? `links updated in ${r.relinked} note${r.relinked === 1 ? "" : "s"}` : "", followed.length ? `${followed.length} setting${followed.length === 1 ? "" : "s"} pointed at it now point at “${basename(to)}”` : ""].filter(Boolean);
       if (said.length) toast(`Renamed · ${said.join(" · ")}`, { ms: 4000 });
-    } catch (e) { toast("Rename failed: " + e, { kind: "error" }); }
+    } catch (e) { toast("Could not rename: " + e, { kind: "error" }); }
   };
 
   app.trashNote = (path) => app.trashItems([[path, "note"]]);
@@ -5432,7 +5484,7 @@ async function start() {
           { header: t.path },
           { label: "Find it in the sidebar", icon: "sidebar", run: () => { app.setSetting("sidebar", true); sidebar.reveal(t.path); } },
           { label: "Show in Explorer", icon: "reveal", run: () => app.reveal(t.path) },
-          { label: "Copy path", icon: "link", run: () => { navigator.clipboard.writeText(t.path); toast("Path copied", { ms: 1600 }); } },
+          app.copyPathRow(t.path),
           t.kind === "file" ? { label: "Where it is used…", icon: "link", run: () => app.showUsedIn(t.path, e.clientX, e.clientY) } : null,
           "sep",
           { label: "The folder…", icon: "folder", sub: [
@@ -5488,14 +5540,24 @@ async function start() {
   // agents' edits waiting for you, and what agents may do with each folder (proposals.js)
   app.proposals = mountProposals(app);
   app.plugins = mountPlugins(app);
-  statusEl.append(saveDot, pathEl, agentEl, app.proposals.chip, app.media.pill, playingEl, h("span", { class: "sb-spacer" }), pomoEl, infoEl, layoutBtn, modeBtn);
+  // offline mode on: said where it is always seen; a click goes to its switch
+  const offlineEl = h("button", { class: "sb-offline", hidden: true, title: "Offline mode: Leonote reaches nothing on the internet - click for its switch", onclick: () => app.openSettings("Start and close") }, icon("shield"), "Offline");
+  const paintOffline = (on) => { offlineEl.hidden = !on; };
+  host.offlineGet().then(paintOffline).catch(() => {});
+  app.bus.on("offline", paintOffline);
+  statusEl.append(saveDot, pathEl, agentEl, app.proposals.chip, app.media.pill, playingEl, h("span", { class: "sb-spacer" }), offlineEl, pomoEl, infoEl, layoutBtn, modeBtn);
   app.bus.on("settings", (k) => { if (k === "imageLayout") status(); });
 
   function setSaveState() {
     const pending = dirty.size || app.vault.saving;
     saveDot.className = "sb-save" + (pending ? " is-pending" : "");
     const said = app.vault.failed.size ? "Not saved" : pending ? "Saving…" : "Saved";
-    if (saveDot.textContent !== said) saveDot.textContent = said;
+    if (saveDot.textContent !== said) {
+      saveDot.textContent = said;
+      // the whole vault's state, whichever view is open
+      saveDot.title = app.vault.failed.size ? "A note could not be written to disk - Leonote tries again every few seconds"
+        : pending ? "Writing your changes to disk…" : "Every note is written to disk";
+    }
     const t = cur();
     const activeEl = active >= 0 ? tabsEl.querySelector(".tab.is-active") : null;
     if (activeEl && t.kind === "note") activeEl.classList.toggle("is-dirty", dirty.has(t.path));
@@ -5573,7 +5635,7 @@ async function start() {
       const s = sr && !sr.empty ? editor.view.state.sliceDoc(sr.from, sr.to) : "";
       const sw = s ? (s.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu) || []).length : 0;
       infoEl.textContent = !n ? "" : sw ? `${sw.toLocaleString()} of ${n.words.toLocaleString()} words selected · ${s.length.toLocaleString()} characters`
-        : `${n.words.toLocaleString()}${goalOf(n)} words · ${Math.max(1, Math.round(n.words / 230))} min read · Ln ${app.cursorLine + 1}`;
+        : `${n.words.toLocaleString()}${goalOf(n)} words${n.words ? ` · ${minutesFor(n.words)} min read` : ""} · Ln ${app.cursorLine + 1}`;
       infoEl.title = n && !sw ? "A writing target: add word_goal: 1500 to the note's front matter" : "";
       modeBtn.hidden = false;
       modeBtn.textContent = app.settings.livePreview ? "Live preview" : "Source";
@@ -5707,7 +5769,7 @@ async function start() {
     }
     if (!e.external) return;
     if (e.path === app.currentPath()) paintTitle();
-    record({ by: "external", text: `${e.isNew ? "created" : "edited"} “${basename(e.path)}”`, path: e.path });
+    record({ by: "external", text: (e.isNew ? `created “${basename(e.path)}”` : `edited “${basename(e.path)}”`), path: e.path });
   });
 
   /* ── activity (agents) ────────────────────────────────────────────────── */
@@ -5852,7 +5914,7 @@ async function start() {
   };
   app.commands = [
     { id: "switcher", name: "Quick switcher", keys: "Ctrl O", icon: "search", run: () => openPalette(app, "switcher") },
-    { id: "commands", name: "Command palette", keys: "Ctrl P", icon: "command", run: () => openPalette(app, "commands") },
+    { id: "commands", name: "Command palette", keys: "Ctrl P", icon: "command", run: () => { if (!app.settings.firstStepsPalette) app.setSetting("firstStepsPalette", true); openPalette(app, "commands"); } },
     { id: "search", name: "Search all notes", keys: "Ctrl Shift F", icon: "search", run: () => openPalette(app, "search") },
     { id: "capture", name: "Quick capture", keys: "Ctrl Shift Space", icon: "bolt", run: () => openPalette(app, "capture") },
     { id: "new-note", name: "New note", keys: "Ctrl N", icon: "filePlus", run: () => app.newNote({}) },
@@ -5900,7 +5962,7 @@ async function start() {
     { id: "view-images", name: "View the pictures in this note", keys: "Ctrl Shift I", icon: "image", run: () => { if (inNote()) viewImages(editor.view); } },
     { id: "open-external", name: "Open a file from your computer…", keys: "Ctrl Shift O", icon: "outside", run: () => app.pickExternal() },
     { id: "new-folder", name: "New folder", keys: "Ctrl Shift N", icon: "folderPlus", run: () => { app.setSetting("sidebar", true); sidebar.newFolderHere(); } },
-    { id: "daily", name: "Open today's note", keys: "Alt D", icon: "note", run: () => app.openDaily() },
+    { id: "daily", name: "Open today's note", keys: "Alt D", icon: "today", run: () => app.openDaily() },
     { id: "yesterday", name: "Open yesterday's note", icon: "calendar", run: () => app.openDaily(dayKey(addDays(new Date(), -1))) },
     { id: "tomorrow", name: "Open tomorrow's note", icon: "calendar", run: () => app.openDaily(dayKey(addDays(new Date(), 1))) },
     { id: "welcome", name: "Welcome and the main keys", icon: "book", run: async () => {
@@ -5911,12 +5973,13 @@ async function start() {
       const { openText } = await import("./support.js");
       openText("Welcome and the main keys", "data:,", "", text);
     } },
+    { id: "tour", name: "The welcome tour again", icon: "compass", run: () => openOnboarding(app, { again: true }) },
     { id: "daily-of", name: "Open the note of a day…", icon: "calendar", run: async () => { const r = await askDialog("Open the note of a day", [{ key: "d", label: "Day", type: "date", value: dayKey() }], { ok: "Open" }); if (r && /^\d{4}-\d{2}-\d{2}$/.test(r.d)) app.openDaily(r.d); } },
     { id: "home", name: "Go to Home", keys: "Alt 1", icon: "home", run: () => app.openView("home") },
     { id: "tasks", name: "Go to Tasks", keys: "Alt 2", icon: "checkSquare", run: () => app.openView("tasks") },
     { id: "docs", name: "Go to Docs - ready texts to copy", icon: "clipboard", run: () => app.openView("docs") },
-    { id: "phone", name: "Phone - photos and files on a phone plugged in by USB", icon: "phone", run: () => app.openView("phone") },
-    { id: "space", name: "Disk space - what takes the room, in the vault or anywhere on the PC", icon: "chart", run: () => app.openView("space") },
+    { id: "phone", name: "Go to Phone - photos and files on a phone plugged in by USB", icon: "phone", run: () => app.openView("phone") },
+    { id: "space", name: "Go to Disk space - what takes the room, in the vault or anywhere on the PC", icon: "chart", run: () => app.openView("space") },
     { id: "habits", name: "Go to Habits", keys: "Alt 3", icon: "flame", run: () => app.openView("habits") },
     { id: "calendar", name: "Go to Calendar", keys: "Alt C", icon: "calendar", run: () => app.openView("calendar") },
     { id: "fit", name: "Go to Workout", keys: "Alt W", icon: "dumbbell", run: () => app.openView("fit") },
@@ -5938,17 +6001,17 @@ async function start() {
     { id: "pomo-toggle", name: "Start / pause timer", keys: "Alt P", icon: "clock", run: () => app.pomo.toggle() },
     { id: "pomo-skip", name: "Skip focus timer to next phase", icon: "forward", run: () => app.pomo.skip() },
     { id: "pomo-reset", name: "Reset focus timer", icon: "undo", run: () => app.pomo.reset() },
-    { id: "graph", name: "Open graph", keys: "Alt 4", icon: "graph", run: () => app.openView("graph") },
+    { id: "graph", name: "Go to Graph", keys: "Alt 4", icon: "graph", run: () => app.openView("graph") },
     { id: "room", name: "Workspace room: a workspace as a whole", keys: "Alt R", icon: "briefcase", run: () => app.openRoom() },
     { id: "room-make", name: "Make a folder a workspace…", icon: "folderPlus", run: () => app.pickWorkspaceFolder() },
-    { id: "music", name: "Open player", keys: "Alt 7", icon: "music", run: () => app.openView("music") },
+    { id: "music", name: "Go to Player", keys: "Alt 7", icon: "music", run: () => app.openView("music") },
     { id: "project-find", name: "Project: find and replace in this space's project", keys: "Ctrl Alt F", icon: "search", run: () => { app.openView("project"); views.project.show({ tab: "find" }); } },
     { id: "project-files", name: "Project: go to file", keys: "Ctrl Alt O", icon: "file", run: () => { app.openView("project"); views.project.show({ tab: "files" }); } },
     { id: "project-settings", name: "Project: this project's settings", icon: "settings", run: () => { app.openView("project"); views.project.show({ settings: true }); } },
     { id: "project-git", name: "Project: git - changes, commit, push, pull", keys: "Ctrl Alt K", icon: "code", run: () => { app.openView("project"); views.project.show({ tab: "git" }); } },
     { id: "assistant", name: "Assistant: ask a model about your notes", keys: "Alt 0", icon: "sparkles", run: () => app.askAssistant() },
     { id: "assistant-beside", name: "Assistant: open beside this note", icon: "columns", run: () => app.assistantBeside() },
-    { id: "assistant-summarise", name: "Assistant: summarise this note or selection", icon: "sparkles", run: () => app.askAssistant({ prompt: "Summarise this in a few plain sentences, then the key points as a short list." }) },
+    { id: "assistant-summarise", name: "Assistant: summarize this note or selection", icon: "sparkles", run: () => app.askAssistant({ prompt: "Summarize this in a few plain sentences, then the key points as a short list." }) },
     { id: "print-note", name: "Print this note or save it as PDF…", icon: "file", when: inNote, run: () => printNote(app.currentPath()) },
     { id: "copy-formatted", name: "Copy this note, formatted (for mail or Docs)", icon: "clipboard", when: inNote, run: () => copyFormatted(app.currentPath()) },
     { id: "read-script", name: "Read this note as a script (teleprompter window)", icon: "play", when: inNote, run: () => app.readAsScript(app.currentPath()) },
@@ -5987,7 +6050,7 @@ async function start() {
     { id: "pin-tab", name: "Pin / unpin current tab (stays in view)", icon: "pin", when: () => active >= 0, run: () => setPinned(active, !tabs[active].pinned) },
     { id: "minimize-tab", name: "Minimize / restore current tab (icon only)", icon: "shrink", when: () => active >= 0, run: () => { if (!tabs[active].pinned) setMini(active, !tabs[active].mini); else toast("A pinned tab is already small - unpin it first", { ms: 2500 }); } },
     { id: "group-new", name: "New tab group from current tab", keys: "Ctrl Alt G", icon: "plus", when: () => active >= 0 && !tabs[active].pinned, run: () => newGroupFrom(active) },
-    { id: "group-toggle", name: "Toggle current tab group collapsed", keys: "Ctrl Alt Shift G", icon: "shrink", when: () => !!foldTarget(), run: () => toggleGroup(foldTarget()) },
+    { id: "group-toggle", name: "Fold or unfold the current tab group", keys: "Ctrl Alt Shift G", icon: "shrink", when: () => !!foldTarget(), run: () => toggleGroup(foldTarget()) },
     { id: "group-close", name: "Close current tab group", icon: "x", when: () => !!foldTarget(), run: () => closeGroup(foldTarget()) },
     { id: "spaces", name: "Spaces…", icon: "sparkles", run: () => spacesUi.open() },
     { id: "next-space", name: "Next space", keys: "Alt PageDown", icon: "forward", run: () => spacesApi.step(1) },
@@ -6107,6 +6170,18 @@ async function start() {
   };
   app.describeKey = (e) => { const combo = comboOf(e); return { combo: combo.replace(/\+/g, " + ").replace(/Key([A-Z])/, "$1").replace(/Digit(\d)/, "$1"), id: KEYMAP[combo] || null }; };
 
+  // the find box of what is on screen: the visible input whose hint starts "Find" or "Search" (or a search field),
+  // nearest the focus first, then anywhere in the main area; it gets the focus with its text selected
+  const findBoxHere = (from) => {
+    const seen = (x) => x.offsetParent && !x.disabled && !x.closest("[hidden], .rightpanel, #overlay-root");
+    const isFind = (x) => x.type === "search" || /^(find|search)(?![a-z])/i.test(x.placeholder || "");
+    const all = [...document.querySelectorAll(".main input, .main textarea")].filter((x) => isFind(x) && seen(x));
+    if (!all.length) return false;
+    const near = from && from.closest ? all.find((x) => from.closest(".view, .fv-host, .main > *") && from.closest(".view, .fv-host, .main > *").contains(x)) : null;
+    const box = near || all[0];
+    box.focus(); if (box.select) box.select();
+    return true;
+  };
   window.addEventListener("keydown", (e) => {
     if (e.target.closest && e.target.closest(".key-test")) return;
     const mod = e.ctrlKey || e.metaKey;
@@ -6124,6 +6199,12 @@ async function start() {
       const n = +e.code.slice(5);
       return activate(n === 9 ? tabs.length - 1 : n - 1);
     }
+    // Ctrl+F outside a note's editor: the find box of whatever is open (a sheet, an archive, Settings, the Player...),
+    // one rule instead of each view hooking it - a view that handles Ctrl+F itself has already taken the key
+    if (combo === "Ctrl+KeyF" && !e.defaultPrevented && !at(".cm-editor") && findBoxHere(e.target)) { e.preventDefault(); return; }
+    // ...and where there is no find box and no note on screen (Home, Habits), it searches all notes - the welcome
+    // promises Ctrl F finds "wherever you are"
+    if (combo === "Ctrl+KeyF" && !e.defaultPrevented && !at(".cm-editor") && document.getElementById("view-note")?.hidden) { e.preventDefault(); return openPalette(app, "search"); }
     let id = KEYMAP[combo];
     // zoom by the character the key types, not where it sits: German + and - are elsewhere, Czech = is on the minus key
     if (mod && !e.altKey && !/^Numpad/.test(e.code)) {
@@ -6142,6 +6223,8 @@ async function start() {
     if (canvasKey(id)) return;
     // a command that cannot run here (one for notes, outside a note) leaves its key to whatever has the focus
     const cmd = app.commands.find((x) => x.id === id);
+    // Ctrl+F outside a note: the find box of whatever is open (a sheet, an archive, a PDF's, Settings', the Player's...),
+    // one rule instead of each view hooking it - a view that handles Ctrl+F itself has already taken the key
     if (cmd && cmd.when && !cmd.when()) return;
     // after a click on a row in the tree, F2 renames it there (the tree takes it): click, F2, type, Enter, next
     if (id === "rename" && (!inNote() || (app.sidebarArmed && app.sidebarArmed()))) return;
@@ -6479,7 +6562,7 @@ async function start() {
         const worst = ev.reduce((m, e) => Math.max(m, Math.abs(e.d)), 0);
         const report = [
           `Leonote scroll report · ${editor.path || "?"} · ${secs} s, ${frames} frames · ${ev.length} jumps, worst ${worst} px`,
-          `window ${innerWidth}x${innerHeight} @${devicePixelRatio} · column ${Math.round((document.querySelector("#view-note .cm-content") || {}).clientWidth || 0)} px · note ${sc.scrollHeight} px · pictures beside text in their line: ${app.settings.floatContain ? "on" : "off"}`,
+          (app.settings.floatContain ? `window ${innerWidth}x${innerHeight} @${devicePixelRatio} · column ${Math.round((document.querySelector("#view-note .cm-content") || {}).clientWidth || 0)} px · note ${sc.scrollHeight} px · pictures beside text in their line: on` : `window ${innerWidth}x${innerHeight} @${devicePixelRatio} · column ${Math.round((document.querySelector("#view-note .cm-content") || {}).clientWidth || 0)} px · note ${sc.scrollHeight} px · pictures beside text in their line: off`),
           "at s | jump px | scrolling | scrollTop | note height (change) | pictures just loaded | line read is a picture's",
           ...ev.slice(0, 150).map((e) => `${e.at} | ${e.d > 0 ? "+" : ""}${e.d} | ${e.dir < 0 ? "up" : e.dir > 0 ? "down" : "-"} | ${e.st} | ${e.h} (${e.dh > 0 ? "+" : ""}${e.dh}) | ${e.pics} | ${e.pic ? "yes" : ""}`),
           "",
@@ -6684,13 +6767,15 @@ async function start() {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await Promise.race([work, wait(800)]); // a normal quit is done by now: no dialog flashing past
     const unwritten = () => Math.max(app.vault.saving, app.vault.failed.size);
+    // with `then` (a new language, an update) Leonote goes on instead of quitting: the backend is not told to hold a quit
+    const quitting = typeof then !== "function";
     if (unwritten() && host.quitHold) {
       // notes are still being written: the app says so, keeps writing, and quits by itself the moment they are on disk - or now, if told to
-      host.quitHold().catch(() => {});
+      if (quitting) host.quitHold().catch(() => {});
       const n = unwritten();
       await new Promise((res) => {
         const title = h("h3", { class: "dlg-title", text: `Still saving ${n} note${n === 1 ? "" : "s"}…` });
-        const text = h("p", { class: "dlg-text", text: "Leonote quits by itself the moment they are written. Quitting before that could lose the last keystrokes." });
+        const text = h("p", { class: "dlg-text", text: quitting ? "Leonote quits by itself the moment they are written. Quitting before that could lose the last keystrokes." : "Leonote goes on by itself the moment they are written. Going on before that could lose the last keystrokes." });
         const waitEl = h("span", { class: "dlg-wait", text: "Writing…" });
         // a save that keeps failing (a full disk, a read-only file) is not "writing": it says so, offers the text,
         // and waits for the user instead of quitting by itself with the text lost
@@ -6699,7 +6784,7 @@ async function start() {
           navigator.clipboard.writeText(all).then(() => { copyBtn.textContent = "Copied"; }).catch(() => {});
         } }, "Copy the text");
         const box = h("div", { class: "dlg", role: "alertdialog", "aria-modal": "true" }, title, text,
-          h("div", { class: "dlg-btns" }, waitEl, h("span", { class: "trash-gap" }), copyBtn, h("button", { class: "btn btn-danger", onclick: () => res("now") }, "Quit now anyway")));
+          h("div", { class: "dlg-btns" }, waitEl, h("span", { class: "trash-gap" }), copyBtn, h("button", { class: "btn btn-danger", onclick: () => res("now") }, quitting ? "Quit now anyway" : "Go on now anyway")));
         const back = h("div", { class: "dlg-back is-in" }, box);
         document.getElementById("overlay-root").append(back);
         let late = setTimeout(() => res("late"), 55000);
@@ -6708,11 +6793,11 @@ async function start() {
           if (!app.vault.saving && app.vault.failed.size) {
             const names = [...app.vault.failed].map((p) => basename(p).replace(/\.md$/i, "")).join(", ");
             title.textContent = `Could not save ${names}`;
-            text.textContent = "Copy the text before quitting, so nothing is lost. Leonote waits for you.";
+            text.textContent = quitting ? "Copy the text before quitting, so nothing is lost. Leonote waits for you." : "Copy the text before going on, so nothing is lost. Leonote waits for you.";
             waitEl.textContent = "";
             copyBtn.hidden = false;
             clearTimeout(late); late = 0;
-            if (host.quitHold) host.quitHold(true).catch(() => {}); // the app's own minute limit waits too
+            if (quitting && host.quitHold) host.quitHold(true).catch(() => {}); // the app's own minute limit waits too
           } else {
             const k = unwritten();
             title.textContent = `Still saving ${k} note${k === 1 ? "" : "s"}…`;
@@ -6729,6 +6814,8 @@ async function start() {
     host.quit();
   }
   host.on("app:close-requested", shutdown);
+  // a new interface language: saved as on a quit, then the page drawn again in it (no restart of the app)
+  app.redraw = () => shutdown(() => host.redraw());
   // hidden to the tray: nothing is lost, but write everything out now anyway
   host.on("app:hidden", () => {
     flushAll();
@@ -6814,6 +6901,8 @@ async function start() {
       for (const ed of [editor, ...(app.split ? app.split.editors : [])]) if (ed) ed.refresh();
     }).catch(() => {});
     if (!boot.hidden) host.win.show();
+    // a first start: the short welcome (language, look, three keys), skippable at every step
+    if (!boot.hidden && wantsOnboarding(app)) openOnboarding(app);
     host.trace(`first paint ${performance.now().toFixed(0)} ms after page start (app ${app.bootMs.toFixed(0)} ms, rust boot ${(boot.ms || 0).toFixed(1)} ms)`);
     if (cur().kind === "note") editor.focus();
     console.info(`Leonote ready in ${app.bootMs.toFixed(1)} ms (rust boot ${(boot.ms || 0).toFixed(1)} ms, ${app.vault.notes.size} notes, ${app.tasks.all.length} tasks)`);

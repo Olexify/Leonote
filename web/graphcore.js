@@ -1513,7 +1513,7 @@ export function addLinkLine(content, target) {
     else {
       lines.length = last + 1;
       if (lines.length) lines.push("");
-      lines.push("Related: " + link);
+      lines.push(String.raw`Related: ` + link); // written into the note and found again by RELATED_RE: never translated
     }
   }
   return lines.join("\n") + "\n";

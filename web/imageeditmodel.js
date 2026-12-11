@@ -82,7 +82,7 @@ export function adjustFromPreset(id) {
 }
 
 /**
- * The CSS `filter` value for these adjustments — the same string drives the
+ * The CSS `filter` value for these adjustments - the same string drives the
  * live preview (an element's style) and the flattened copy (`ctx.filter`).
  * Empty when nothing changes, so callers can write "none".
  *
@@ -344,7 +344,7 @@ export function embedFor(path) {
 }
 
 /**
- * The same note with `embed` at the end — one blank line between it and
+ * The same note with `embed` at the end - one blank line between it and
  * whatever was there, and the file left newline-terminated. A note that
  * already shows this picture is handed back untouched, so "Insert into a
  * note…" can say so instead of embedding it twice.

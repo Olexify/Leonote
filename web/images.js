@@ -8,6 +8,7 @@ import { h, safeName, dirname, joinPath, refocus, keyOf } from "./util.js";
 import { icon } from "./icons.js";
 import { wheelSideways } from "./folderdrawer.js";
 import { isWebPicture } from "./mdparse.js";
+import { createMeasure } from "./paintmeasure.js";
 
 const KEEP_TYPES = new Set(["image/gif", "image/svg+xml"]); // animation / vectors lose everything in WebP
 const EXT_OF = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/bmp": "bmp", "image/avif": "avif" };
@@ -244,7 +245,8 @@ export function openViewer(items, index = 0, actions = {}) {
   const actualBtn = btn("actualSize", "Actual size (F)", () => setActual(!actual), "iv-pic");
   const thumbBtn = btn("grid", "Thumbnails (T)", () => { thumbsOn = !thumbsOn; paintThumbs(); });
   const saveBtn = actions.save ? h("button", { class: "iv-save", title: "Write the rotation, flip and colours into the file (S)", onclick: (e) => { e.stopPropagation(); saveToFile(); } }, icon("save"), "Save to file") : null;
-  const editBtn = actions.edit ? btn("pen", "Draw on it, add layers and filters (E)", () => openEditor()) : null;
+  const editBtn = actions.edit ? btn("brush", "Draw on it, add layers and filters (E)", () => openEditor()) : null;
+  const rulerBtn = btn("ruler", "Measure: drag across the picture for a length and an angle (M)", () => setMeasuring(!measure), "iv-pic");
   // a real switch, not a label: your edits on, or the file as it is on disk
   const editedTag = h("button", { class: "iv-edited", hidden: true, title: "Show the picture with or without your edits (O)", onclick: (e) => { e.stopPropagation(); toggleOriginal(); } },
     icon("layers"), h("span", { class: "iv-edited-text", text: "Edits on" }), h("i", { class: "iv-switch" }));
@@ -257,11 +259,12 @@ export function openViewer(items, index = 0, actions = {}) {
       btn("flipH", "Flip horizontally (H)", () => { flipX *= -1; apply(); }),
       btn("flipV", "Flip vertically (V)", () => { flipY *= -1; apply(); })),
     h("div", { class: "iv-group" }, invertBtn, grayBtn, actualBtn, items.length > 1 ? thumbBtn : null),
-    editBtn ? h("div", { class: "iv-group iv-pic" }, editBtn) : null,
+    h("div", { class: "iv-group iv-pic" }, rulerBtn, editBtn),
     h("div", { class: "iv-group" },
       actions.jump ? btn("fileText", "Show in the note", () => { close(); actions.jump(items[i]); }) : null,
       actions.reveal ? btn("folder", "Show in the file tree", () => { const x = items[i]; close(); actions.reveal(x); }) : null,
-      actions.open ? btn("reveal", "Open in the default app", () => actions.open(items[i])) : null,
+      // one click to the file in Windows' Explorer (opening it in another app is in the right-click menu)
+      actions.explorer && items[i] && items[i].path ? btn("reveal", "Show in Explorer", () => actions.explorer(items[i])) : actions.open ? btn("reveal", "Open in the default app", () => actions.open(items[i])) : null,
       btn(barAt === "bottom" ? "arrowUp" : "arrowDown", "Move the toolbar", () => moveBar()),
       btn("x", "Close (Esc)", () => close())));
   const stage = h("div", { class: "iv-stage" }, img, vid);
@@ -293,7 +296,68 @@ export function openViewer(items, index = 0, actions = {}) {
     editedTag.querySelector(".iv-edited-text").textContent = showOriginal ? "Edits off" : "Edits on";
     // baking a rotation into the file must never quietly bake the layers too
     if (saveBtn) saveBtn.hidden = !(changed() && items[i].path) || (!!edited && !showOriginal);
+    if (measure) measureDraw();
   }
+
+  /* Measuring (M): Studio's measuring lines and rulers (paintmeasure.js), laid over the picture in its
+     own pixels. Zoom, pan, turn and flip keep working; Esc clears the lines, then leaves. */
+  let measure = null;
+  const mview = { cx: 0, cy: 0, zoom: 1, angle: 0, flip: false };
+  const mdoc = { width: 1, height: 1 };
+  const mguides = [];
+  const mcanvas = h("canvas", { class: "iv-measure-canvas" });
+  const mlayer = h("div", { class: "iv-measure" }, mcanvas);
+  function measureDraw() {
+    const dpr = window.devicePixelRatio || 1;
+    const W = mlayer.clientWidth, H = mlayer.clientHeight;
+    if (mcanvas.width !== Math.round(W * dpr) || mcanvas.height !== Math.round(H * dpr)) { mcanvas.width = Math.round(W * dpr); mcanvas.height = Math.round(H * dpr); }
+    const c = mcanvas.getContext("2d");
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, mcanvas.width, mcanvas.height);
+    if (img.naturalWidth) {
+      // the picture as the stage lays it out (before the transform), then the viewer's own zoom, pan, turn and flips
+      mdoc.width = img.naturalWidth; mdoc.height = img.naturalHeight;
+      mview.zoom = (img.offsetWidth / img.naturalWidth) * zoom;
+      mview.cx = img.offsetLeft + img.offsetWidth / 2 + tx;
+      mview.cy = img.offsetTop + img.offsetHeight / 2 + ty;
+      // a vertical flip is a horizontal one turned half round
+      mview.flip = flipX * flipY < 0;
+      mview.angle = (spin * Math.PI) / 180 + (flipY < 0 ? Math.PI : 0);
+      const k = mview.flip ? -1 : 1;
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.translate(mview.cx, mview.cy);
+      c.rotate(mview.angle);
+      c.scale(mview.zoom * k, mview.zoom);
+      c.translate(-mdoc.width / 2, -mdoc.height / 2);
+      measure.draw(c);
+    }
+    measure.after();
+  }
+  function setMeasuring(on) {
+    if (on && (measure || isVid())) return;
+    rulerBtn.classList.toggle("is-on", !!on);
+    root.classList.toggle("is-measuring", !!on);
+    if (!on) { if (measure) { measure.destroy(); measure = null; mlayer.remove(); } return; }
+    stage.append(mlayer);
+    measure = createMeasure({ root: mlayer, canvas: mcanvas, view: mview, doc: mdoc, guides: mguides,
+      changed: () => {}, invalidate: () => measure && measureDraw(),
+      // the rulers are always out here; the unit and keep-or-replace are the same as in Studio
+      pref: (k) => (k === "paintRulers" ? true : actions.pref ? actions.pref(k) : undefined),
+      setPref: (k, v) => { if (k !== "paintRulers" && actions.setPref) actions.setPref(k, v); } });
+    measure.setActive(true);
+    measureDraw();
+  }
+  mlayer.addEventListener("pointerdown", (e) => {
+    if (e.target !== mcanvas || e.button !== 0 || !measure) return; // middle button: the stage pans
+    e.preventDefault();
+    e.stopPropagation();
+    const r = mlayer.getBoundingClientRect();
+    const sp = { x: e.clientX - r.left, y: e.clientY - r.top };
+    measure.down(e, measure.toDoc(sp.x, sp.y), sp);
+  });
+  mlayer.addEventListener("click", (e) => e.stopPropagation()); // a measuring click never steps or closes
+  const onResize = () => { if (measure) measureDraw(); };
+  window.addEventListener("resize", onResize);
   const resetView = () => { zoom = 1; tx = 0; ty = 0; };
   function turn(d) { if (isVid()) return; rot = (rot + d + 360) % 360; spin += d; resetView(); apply(); }
   function setActual(on) { actual = on; resetView(); apply(); }
@@ -309,6 +373,8 @@ export function openViewer(items, index = 0, actions = {}) {
   function show() {
     const it = items[i];
     root.classList.toggle("is-video", !!it.video);
+    // another picture: the lines and guides were on the one before
+    if (measure) { measure.clear(); mguides.splice(0); if (it.video) setMeasuring(false); }
     if (it.video) {
       img.hidden = true;
       img.removeAttribute("src");
@@ -381,12 +447,14 @@ export function openViewer(items, index = 0, actions = {}) {
     await actions.edit(it);
     if (items[i] === it) loadEdited(it);
   }
-  img.addEventListener("load", () => { size.textContent = `${img.naturalWidth} × ${img.naturalHeight}`; });
+  img.addEventListener("load", () => { size.textContent = `${img.naturalWidth} × ${img.naturalHeight}`; if (measure) measureDraw(); });
   vid.addEventListener("loadedmetadata", () => { size.textContent = `${vid.videoWidth} × ${vid.videoHeight}`; });
   function go(d) { if (items.length > 1) { i = (i + d + items.length) % items.length; show(); } }
   function close() {
     closeMenu();
     stopVideo();
+    setMeasuring(false);
+    window.removeEventListener("resize", onResize);
     root.remove();
     document.removeEventListener("keydown", onKey, true);
     refocus(prevFocus);
@@ -397,7 +465,7 @@ export function openViewer(items, index = 0, actions = {}) {
   function moveBar() {
     barAt = barAt === "bottom" ? "top" : "bottom";
     root.classList.toggle("bar-bottom", barAt === "bottom");
-    const b = bar.querySelector('[title="Move the toolbar"]');
+    const b = bar.querySelector('[title="Move the toolbar"],[data-ttl="Move the toolbar"]');
     if (b) b.replaceChildren(icon(barAt === "bottom" ? "arrowUp" : "arrowDown"));
     if (actions.setBarPos) actions.setBarPos(barAt);
   }
@@ -463,7 +531,8 @@ export function openViewer(items, index = 0, actions = {}) {
       it.video ? row("repeat", "Loop", "", () => { vid.loop = !vid.loop; }, vid.loop) : null,
       it.video && actions.playMedia && it.path ? row("music", "Play in the Player", "", () => { const x = items[i]; const t = vid.currentTime; close(); actions.playMedia(x, t); }) : null,
       it.video ? sep() : null,
-      !it.video && actions.edit && it.path ? row("pen", edited ? "Edit layers and filters" : "Draw, layers and filters", "E", openEditor) : null,
+      !it.video && actions.edit && it.path ? row("brush", edited ? "Edit layers and filters" : "Draw, layers and filters", "E", openEditor) : null,
+      it.video ? null : row("ruler", "Measure", "M", () => setMeasuring(!measure), !!measure),
       edited ? row("eye", showOriginal ? "Show my edits" : "Show the file on disk", "O", toggleOriginal, !showOriginal) : null,
       edited && actions.removeEdits ? row("trash", "Remove my edits", "", () => { const x = items[i]; actions.removeEdits(x, () => { if (items[i] !== x) return; img.src = x.url; loadEdited(x); }); }) : null,
       !it.video && actions.edit && it.path ? sep() : null,
@@ -561,7 +630,11 @@ export function openViewer(items, index = 0, actions = {}) {
     if (e.ctrlKey && (e.code === "KeyC" || k.toLowerCase() === "c") && !getSelection().toString()) copyImage();
     else if (e.ctrlKey && k.toLowerCase() === "s") saveToFile();
     else if (e.ctrlKey || e.altKey || e.metaKey) return;
+    // measuring: Esc clears the lines first, then puts the ruler away
+    else if (k === "Escape" && measure) { if (!measure.clear()) setMeasuring(false); }
+    else if ((k === "Delete" || k === "Backspace") && measure && measure.removeSelected()) { /* the line or guide last touched */ }
     else if (k === "Escape") close();
+    else if ((k === "m" || k === "M") && !isVid()) setMeasuring(!measure);
     else if (k === "ArrowRight" || k === " " || k === "PageDown") go(1);
     else if (k === "ArrowLeft" || k === "PageUp") go(-1);
     else if (k === "Home") { i = 0; show(); }

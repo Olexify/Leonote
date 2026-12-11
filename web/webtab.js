@@ -13,7 +13,7 @@
 
 import { faviconOf } from "./favicons.js";
 import { createHistory, openHistory } from "./webhistory.js";
-import { h, basename, dirname, debounce } from "./util.js";
+import { h, basename, dirname, debounce, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { menu, toast, confirmDialog, askDialog, sortable } from "./ui.js";
 import { bookmarkGrounds, groupsOf, markInto } from "./webmarks.js";
@@ -444,7 +444,7 @@ export function mountWebTab(app, el, api) {
     // (a tab playing sound is not let go of: the music would stop)
     for (let k = 0; live.length > MAX_LIVE && k < live.length;) { const old = live[k]; const t = api.findTab(old); if (t && t.audio && old !== tab.wid) { k++; continue; } live.splice(k, 1); shown.delete(old); app.host.tabWebClose([old]).catch(() => {}); }
     const wid = tab.wid;
-    app.host.tabWebShow(wid, nav ? tab.path : null, rect, sleepSecs(), awakeMax()).catch((e) => { up = false; shown.delete(wid); note.hidden = false; note.replaceChildren(icon("globe"), h("div", { text: String(e) })); });
+    app.host.tabWebShow(wid, nav ? tab.path : null, rect, sleepSecs(), awakeMax()).catch((e) => { up = false; shown.delete(wid); note.hidden = false; note.replaceChildren(icon("globe"), h("div", { text: plainError(e) })); });
   }
   // the page's own full screen: the window goes full too, and the view covers everything until the page leaves it (Esc, its button)
   if (app.host.real) app.bus.on("tabweb:fullscreen", async (p) => {
@@ -604,7 +604,7 @@ export function mountWebTab(app, el, api) {
     const show = (on) => { list.hidden = !on; changed(); };
     const paintSug = () => {
       rows = suggest(box.value, bar);
-      at = Math.max(0, rows.findIndex((r) => r.web));
+      at = Math.max(0, rows.findIndex((r) => r.file), rows.findIndex((r) => r.web && !rows.some((x) => x.file)));
       list.replaceChildren(...rows.map((r, i) => h("button", { class: "wt-sug-row" + (i === at ? " is-on" : ""), onmousedown: (e) => { e.preventDefault(); show(false); r.run(); } }, icon(r.ic), h("span", { class: "wt-row-label", text: r.label }), r.sub ? h("span", { class: "wt-row-sub", text: r.sub }) : null)));
       show(!!rows.length);
     };
@@ -622,7 +622,7 @@ export function mountWebTab(app, el, api) {
     box.addEventListener("keydown", (e) => {
       e.stopPropagation();
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (rows.length && !list.hidden) { at = (at + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length; [...list.children].forEach((c, i) => c.classList.toggle("is-on", i === at)); } }
-      else if (e.key === "Enter") { e.preventDefault(); if (list.hidden || !rows[at]) { const u = toUrl(box.value, engine()); if (u) open(u); } else { show(false); rows[at].run(); } }
+      else if (e.key === "Enter") { e.preventDefault(); if (list.hidden || !rows[at]) { const f = fileOf(box.value); if (f) { show(false); f.run(); return; } const u = toUrl(box.value, engine()); if (u) open(u); } else { show(false); rows[at].run(); } }
       else if (e.key === "Escape") { if (!list.hidden && bar) show(false); else { esc(); if (!bar) paintSug(); } }
     });
     box.addEventListener("blur", () => setTimeout(() => show(false), 120));
@@ -631,6 +631,15 @@ export function mountWebTab(app, el, api) {
     return list;
   }
 
+  // a path typed into the box: a vault path ("Diary/2026.md"), a full one ("G:\…\2026.md") or file:/// - opened in Leonote, not searched
+  function fileOf(q) {
+    const t = String(q || "").trim().replace(/^["']|["']$/g, "");
+    const rel = t.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (rel && (app.vault.notes.has(rel) || app.vault.files.has(rel))) return { label: rel, run: () => (app.vault.notes.has(rel) ? api.replaceTab({ kind: "note", path: rel }) : app.openFile(rel)) };
+    if (/^[a-z]:[\\/]|^\\\\/i.test(t)) return { label: t, run: () => app.followLink("file:///" + t.replace(/\\/g, "/").split("/").map(encodeURIComponent).join("/").replace(/^([A-Za-z])%3A/, "$1:")) };
+    if (/^file:\/\/\//i.test(t)) return { label: t, run: () => app.followLink(t) };
+    return null;
+  }
   function suggest(q, bar) {
     const s = q.trim().toLowerCase();
     if (!s) return [];
@@ -647,10 +656,15 @@ export function mountWebTab(app, el, api) {
     }
     // the address bar is about pages: the links first, your notes after them
     const out = bar ? [...links, ...notes] : [...notes, ...links];
+    const file = fileOf(q);
+    if (file) out.unshift({ ic: "fileText", label: `Open ${file.label}`, sub: "in Leonote", run: file.run, file: true });
     const u = toUrl(q, engine());
     const isAddr = u !== searchUrl(engine(), q);
-    if (isAddr && /\.(jpe?g|png|webp|gif|bmp|avif)(\?|$)/i.test(u)) out.push({ ic: "image", label: "Find this picture with Google Lens", sub: u, run: () => open(searchUrl("lens", u)) });
-    out.push({ ic: isAddr ? "globe" : "search", label: isAddr ? `Go to ${u}` : `Search ${E()[engine()][0]} for “${q.trim()}”`, sub: "", run: () => open(u), web: true });
+    // a note or file of yours stays on Leonote's side: never loaded into the websites' container (their add-ons
+    // could read it there) nor its path sent to Google - only a local .html page opens as a page
+    const local = file && !/\.html?["']?$/i.test(q.trim());
+    if (isAddr && !/^file:/i.test(u) && /\.(jpe?g|png|webp|gif|bmp|avif)(\?|$)/i.test(u)) out.push({ ic: "image", label: "Find this picture with Google Lens", sub: u, run: () => open(searchUrl("lens", u)) });
+    if (!local) out.push({ ic: isAddr ? "globe" : "search", label: isAddr ? `Go to ${u}` : `Search ${E()[engine()][0]} for “${q.trim()}”`, sub: "", run: () => open(u), web: true });
     if (!bar) out.push({ ic: "search", label: `Search your notes for “${q.trim()}”`, sub: "Ctrl+Shift+F", run: () => { api.closeSelf(); app.openSearch({ query: q.trim() }); } });
     return out;
   }

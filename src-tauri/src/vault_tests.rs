@@ -765,3 +765,18 @@ fn scan_of_a_big_vault_measured() {
         eprintln!("scan: {} notes in {:?}", s.notes.len(), t.elapsed());
     }
 }
+
+#[test]
+fn launchable_by_real_name() {
+    let dir = std::env::temp_dir().join(format!("leonote-launch-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let f = dir.join("t.settingcontent-ms");
+    std::fs::write(&f, "x").unwrap();
+    std::fs::write(dir.join("n.txt"), "x").unwrap();
+    assert!(launchable_at("t.settingcontent-ms", &f));
+    assert!(!launchable_at("n.txt", &dir.join("n.txt")));
+    // the short name, where the drive keeps them: judged by the real name it stands for
+    let short = dir.join("T~1.SET");
+    if short.exists() { assert!(launchable_at("T~1.SET", &short)); eprintln!("short name checked"); }
+    let _ = std::fs::remove_dir_all(&dir);
+}

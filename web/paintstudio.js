@@ -95,7 +95,7 @@ export function mountStudio(ed) {
 
   /* ── the histogram ──────────────────────────────────────────────────── */
 
-  /** The tones of the picture as it is WITHOUT this adjustment — what its controls act on. */
+  /** The tones of the picture as it is WITHOUT this adjustment - what its controls act on. */
   function histogramUnder(layerId) {
     const l = D.layerOf(doc, layerId);
     const was = l ? l.visible : true;
@@ -163,7 +163,7 @@ export function mountStudio(ed) {
       slider("Lightest", lv.outWhite ?? 255, 0, 255, 1, set("outWhite"), (v) => String(Math.round(v)), done),
       h("div", { class: "pt-param-acts" },
         h("button", { class: "btn", title: "Stretch the tones to fill the range", onclick: () => { const auto = A.autoLevels(hist); live((a) => ({ ...a, rgb: auto.rgb })); commit("Auto levels"); } }, "Auto"),
-        h("button", { class: "btn", title: "Stretch each colour on its own — also takes out a colour cast", onclick: () => { const auto = A.autoLevels(hist, { perChannel: true }); live((a) => ({ ...a, r: auto.r, g: auto.g, b: auto.b })); commit("Auto colour"); } }, "Auto colour")),
+        h("button", { class: "btn", title: "Stretch each colour on its own - also takes out a colour cast", onclick: () => { const auto = A.autoLevels(hist, { perChannel: true }); live((a) => ({ ...a, r: auto.r, g: auto.g, b: auto.b })); commit("Auto colour"); } }, "Auto colour")),
     ];
   }
 
@@ -370,7 +370,7 @@ export function mountStudio(ed) {
           h("button", { class: "pt-mini-btn", title: "Cut the subject out: hides the background with a mask you can paint back", disabled: ed.readOnly, onclick: backgroundDialog }, "Cut out"))),
       hist,
       h("div", { class: "pt-adj-grid" }, ...A.ADJUSTMENTS.map((a) =>
-        h("button", { class: "pt-adj-add", title: `${a.name}: a layer above this one. It changes nothing underneath for good — hide or delete it any time.`, disabled: ed.readOnly, onclick: () => ed.addAdjust(A.newAdjust(a.id)) }, adjIcon(a.icon), h("span", { text: a.short || a.name })))));
+        h("button", { class: "pt-adj-add", title: `${a.name}: a layer above this one. It changes nothing underneath for good - hide or delete it any time.`, disabled: ed.readOnly, onclick: () => ed.addAdjust(A.newAdjust(a.id)) }, adjIcon(a.icon), h("span", { text: a.short || a.name })))));
   }
 
   function makeHistogramCard() {
@@ -385,7 +385,7 @@ export function mountStudio(ed) {
     // on top of everything, because it was measured from everything
     ed.select(doc.layers[doc.layers.length - 1].id);
     const l = ed.addAdjust(adj);
-    if (l) toast("Added a Levels layer. Nothing underneath was changed — delete the layer to take it back.", { ms: 4200 });
+    if (l) toast("Added a Levels layer. Nothing underneath was changed - delete the layer to take it back.", { ms: 4200 });
   }
 
   const adjustItems = () => A.ADJUSTMENTS.map((a) => ({ label: a.name, icon: "sliders", run: () => { if (ed.workspace !== "studio") ed.setWorkspace("studio"); ed.addAdjust(A.newAdjust(a.id)); } }));
@@ -669,7 +669,7 @@ export function mountStudio(ed) {
     if (l.locked) { toast(`${l.name} is locked`, { ms: 1800 }); return null; }
     const key = ed.targetKey();
     if (!engine.surface(key) || (key === l.id && l.kind !== "raster")) {
-      toast(l.kind === "text" ? "Rasterise the text first: a filter needs pixels." : "Filters work on a layer of pixels. Pick one in the layer list.", { ms: 3600 });
+      toast(l.kind === "text" ? "Rasterize the text first: a filter needs pixels." : "Filters work on a layer of pixels. Pick one in the layer list.", { ms: 3600 });
       return null;
     }
     return key;
@@ -905,7 +905,7 @@ export function mountStudio(ed) {
     const finish = () => { modal = null; if (raf) cancelAnimationFrame(raf); ed.thumbSoon(); };
     drawChips();
     dialog("Cut out the subject", [
-      h("p", { class: "pt-dlg-lede", text: "Takes out whatever reaches in from the edges in these colours. Best on plain backgrounds — a studio wall, a product shot, a screenshot, line art. For a busy background, select the subject with the lasso and use Mask instead." }),
+      h("p", { class: "pt-dlg-lede", text: "Takes out whatever reaches in from the edges in these colours. Best on plain backgrounds - a studio wall, a product shot, a screenshot, line art. For a busy background, select the subject with the lasso and use Mask instead." }),
       h("div", { class: "pt-field" }, h("span", { text: "Background" }), chips),
       slider("Tolerance", opt.tolerance * 100, 1, 60, 1, (v) => { opt.tolerance = v / 100; run(); }, (v) => `${Math.round(v)}%`),
       slider("Soft edge", opt.softness * 100, 0, 30, 1, (v) => { opt.softness = v / 100; run(); }, (v) => `${Math.round(v)}%`),

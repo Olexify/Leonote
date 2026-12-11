@@ -651,3 +651,6 @@
 .gx-result-tag { margin-left: auto; flex: none; font-size: 11px; padding: 0 6px; border-radius: 8px; color: var(--accent); background: var(--accent-wash); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gx-result-why { margin-left: auto; min-width: 0; max-width: 55%; font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gx-tip-alt { margin-left: auto; align-self: center; flex: none; font: 500 9.5px/1 var(--font, inherit); padding: 2px 5px; border-radius: 4px; color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line); opacity: .85; }
+/* the empty state centred in the part of the canvas the panel leaves free */
+@media (min-width: 900px) { .gx:has(> .gx-panel:not(.is-collapsed):not(.is-moved)) .gx-empty { padding-left: 312px; } }
+.gx-empty .btn { pointer-events: auto; margin-top: 10px; }

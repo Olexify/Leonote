@@ -69,8 +69,22 @@ export const dayPart = (t) => { const hr = Number(String(t).slice(11, 13)); retu
 export function planBreak({ kinds, have, own, base, defs, habits = [], rnd = Math.random }, data, t) {
   const today = onDay(data.breaks, String(t).slice(0, 10));
   const out = [];
-  const mv = kinds.includes("move") ? pickMove(have, data.sets, [], own, base, defs, data.breaks.filter((b) => b.kind === "move")) : null;
+  // the daily ones keep their own times (below), out of the turn-taking
+  const mv = kinds.includes("move") ? pickMove(have, data.sets, [], (own || []).filter((m) => !m.perDay), base, defs, data.breaks.filter((b) => b.kind === "move")) : null;
   if (mv) out.push({ id: uuid(), t, kind: "move", ...mv, done: false });
+  // the daily ones (an exercise of your own with "N times a day"): not done that often yet today, and its share of
+  // the working day gone by since it last came up
+  if (kinds.includes("move")) {
+    const every = workDayMinutes(data.breaks, String(t).slice(0, 10));
+    for (const m of own || []) {
+      if (!m.perDay) continue;
+      const mine = today.filter((b) => b.kind === "move" && keyOf(b.name) === keyOf(m.ex));
+      if (mine.filter((b) => b.done).length >= m.perDay) continue;
+      const lastAt = mine.map((b) => Date.parse(b.t)).sort((a, b) => b - a)[0];
+      if (lastAt && Date.parse(t) - lastAt < (every / m.perDay) * 60000 * 0.8) continue;
+      out.push({ id: uuid(), t, kind: "move", name: m.ex, reps: m.reps || 0, w: m.w || 0, unit: m.unit || "kg", dur: m.dur || 0, daily: m.perDay, done: false });
+    }
+  }
   // a habit for this part of the day that has not come up in the last hour
   if (kinds.includes("move")) {
     const lately = (id) => today.some((b) => b.kind === "habit" && b.habit === id && Date.parse(t) - Date.parse(b.t) < 60 * 60000);
@@ -121,8 +135,29 @@ export function xpFor(d, id, set) {
 }
 /** A line typed for an exercise of one's own: "kettlebell halo 10", "wall sit 30 sec", "farmer walk 20 kg 40 sec". */
 export function ownMove(line, unit) {
-  const p = parseSet(line, {}, unit);
-  return p ? { ex: p.ex, need: "", reps: p.dur ? 0 : p.reps, dur: p.dur, w: p.w, unit: p.unit } : null;
+  // "… 5 times a day" / "5x a day" / "5/day": a daily one, brought up that often, spread over the working day
+  const daily = /\s*(\d{1,2})\s*(?:x|times|×)?\s*(?:a|per|\/)\s*day\s*$/i.exec(String(line || ""));
+  const p = parseSet(daily ? String(line).slice(0, daily.index) : line, {}, unit);
+  if (!p) return null;
+  const m = { ex: p.ex, need: "", reps: p.dur ? 0 : p.reps, dur: p.dur, w: p.w, unit: p.unit };
+  if (daily) m.perDay = Math.max(1, Math.min(24, Number(daily[1])));
+  return m;
+}
+/** Ready to add with a click: short ones meant for several times a day (face, jaw, neck - no equipment). */
+export const DAILY_IDEAS = [
+  { ex: "Tongue to the roof of the mouth", dur: 20, perDay: 5, cue: "The whole tongue flat against the palate, lips closed, teeth lightly together - hold." },
+  { ex: "Chin tucks", reps: 10, perDay: 3, cue: "Head level, slide the chin straight back, hold a second, let go." },
+  { ex: "Jaw opening against the fist", reps: 10, perDay: 3, cue: "A fist under the chin; open slowly against it." },
+  { ex: "Neck side stretch", dur: 20, perDay: 3, cue: "Ear towards the shoulder, both sides." },
+];
+/** How long a working day usually is, in minutes: from the first break to the last on recent days with a few
+ *  (a day of one break says nothing); 8 hours until there are such days. */
+export function workDayMinutes(breaks, today) {
+  const byDay = new Map();
+  for (const b of breaks || []) { const d = String(b.t).slice(0, 10); if (d === today) continue; const l = byDay.get(d) || []; l.push(Date.parse(b.t)); byDay.set(d, l); }
+  const spans = [...byDay.values()].filter((l) => l.length >= 3).map((l) => (Math.max(...l) - Math.min(...l)) / 60000).filter((m) => m >= 120).slice(-7);
+  if (!spans.length) return 8 * 60;
+  return Math.round(spans.reduce((a, b) => a + b, 0) / spans.length);
 }
 /** What was really done: planned 10, did 5. */
 export function setNumbers(d, id, patch) {
@@ -262,6 +297,9 @@ export function mountDeskBreaks(app) {
       if (!timer) return;
       // only the seconds change each second: the lists are not redrawn (focus, tooltips and screen readers stay)
       const show = () => { for (const el of document.querySelectorAll(".db-left")) el.textContent = `${timer.left} s`; };
+      // its entry ticked off some other way (the box, the desktop card): the count stops with it
+      const mineNow = data && data.breaks && data.breaks.find((x) => x.id === timer.id);
+      if (mineNow && mineNow.done) { stopTimer(); return; }
       if (timer.up) { timer.left++; tickSound(); show(); return; }
       timer.left--;
       // the last three seconds, one word each, on the second itself (not queued: a queued line waits its breath)
@@ -281,7 +319,7 @@ export function mountDeskBreaks(app) {
     const timing = timer && timer.id === b.id;
     const cue = b.kind === "eyes" ? (EYES.find((e) => e.name === b.name) || {}).cue : info && info.cue;
     return h("div", { class: "db-row" + (b.done ? " is-done" : ""), title: cue ? cue + (b.kind === "move" ? " · right-click: make it the default, add a weight" : "") : b.kind === "move" ? "Right-click: make it the default, add a weight" : "", oncontextmenu: b.kind === "move" ? (e) => moveMenu(e, b) : null },
-      h("input", { type: "checkbox", checked: !!b.done, "aria-label": b.name, onchange: (e) => { if (e.target.checked) app.sound("done"); change((d) => { setDone(d, b.id, e.target.checked); reward(d, [b.id]); }); } }),
+      h("input", { type: "checkbox", checked: !!b.done, "aria-label": b.name, onchange: (e) => { if (timer && timer.id === b.id) stopTimer(); if (e.target.checked) app.sound("done"); change((d) => { setDone(d, b.id, e.target.checked); reward(d, [b.id]); }); } }),
       icon(b.kind === "move" ? "dumbbell" : b.kind === "eyes" ? "eye" : b.kind === "habit" ? "flame" : "drop"),
       h("span", { class: "db-name", text: b.name }),
       b.kind === "move" && b.reps ? num(b, "reps", "×") : null,
@@ -385,16 +423,21 @@ export function mountDeskBreaks(app) {
       h("button", { class: "seg" + ((Number(S.deskRemindMins) || 0) === v ? " is-active" : ""), onclick: () => { app.setSetting("deskRemindMins", v); paintRemind(); } }, label)));
     paintRemind();
     const ownEl = h("div", { class: "db-chips" });
-    const label = (m) => `${m.ex}${m.reps ? ` × ${m.reps}` : ""}${m.w ? ` ${m.w} ${m.unit}` : ""}${m.dur ? ` ${m.dur} s` : ""}`;
+    const label = (m) => `${m.ex}${m.reps ? ` × ${m.reps}` : ""}${m.w ? ` ${m.w} ${m.unit}` : ""}${m.dur ? ` ${m.dur} s` : ""}${m.perDay ? ` · ${m.perDay}× a day` : ""}`;
     const paintOwn = () => ownEl.replaceChildren(
-      ...mine().map((m) => h("button", { class: "seg is-active", title: "Click to take it off your list", text: label(m) + "  ×", onclick: () => { const was = mine(); app.setSetting("deskMoves", was.filter((x) => x !== m)); paintOwn(); app.toast(`${m.ex} taken off your list`, { ms: 5000, action: { label: "Undo", run: () => { app.setSetting("deskMoves", was); paintOwn(); } } }); } })),
+      ...mine().map((m) => h("button", { class: "seg is-active", title: "Click to take it off your list", text: label(m) + "  ×", onclick: () => { const was = mine(); app.setSetting("deskMoves", was.filter((x) => x !== m)); paintOwn(); paintIdeas(); app.toast(`${m.ex} taken off your list`, { ms: 5000, action: { label: "Undo", run: () => { app.setSetting("deskMoves", was); paintOwn(); paintIdeas(); } } }); } })),
       h("button", { class: "seg", text: "+ Add an exercise", onclick: async () => {
-        const r = await askDialog("An exercise of your own", [{ key: "line", placeholder: "wall sit 30 sec   ·   kettlebell halo 10   ·   bench 100 kg 10" }], { ok: "Add", text: "Its name, then how many times or how long, and a weight if it has one. It takes its turn with the others in your breaks." });
+        const r = await askDialog("An exercise of your own", [{ key: "line", placeholder: "wall sit 30 sec   ·   chin tucks 10 3 times a day   ·   bench 100 kg 10" }], { ok: "Add", text: "Its name, then how many times or how long, and a weight if it has one. It takes its turn with the others in your breaks - or end it with \"5 times a day\": then breaks bring it up that often, spread over your usual working hours." });
         const m = r && ownMove(r.line, S.fitUnit);
         if (r && !m) return app.toast("That needs a name", { ms: 2000 });
         if (m) { app.setSetting("deskMoves", [...mine().filter((x) => keyOf(x.ex) !== keyOf(m.ex)), m]); paintOwn(); }
       } }));
     paintOwn();
+    // a few to add with a click: short ones for several times a day (face, jaw, neck)
+    const ideasEl = h("div", { class: "db-chips db-ideas" });
+    const paintIdeas = () => ideasEl.replaceChildren(...DAILY_IDEAS.filter((m) => !mine().some((x) => keyOf(x.ex) === keyOf(m.ex))).map((m) =>
+      h("button", { class: "seg", title: m.cue, text: "+ " + label(m), onclick: () => { app.setSetting("deskMoves", [...mine(), { ex: m.ex, need: "", reps: m.reps || 0, dur: m.dur || 0, w: 0, unit: S.fitUnit || "kg", perDay: m.perDay }]); paintOwn(); paintIdeas(); } })));
+    paintIdeas();
     // a preset brings its equipment along; clicking it again goes back to the built-in list
     const presetEl = h("div", { class: "db-chips" });
     const haveEl = h("div");
@@ -431,6 +474,7 @@ export function mountDeskBreaks(app) {
         h("div", { class: "db-opt" }, h("span", { class: "db-label", text: "Preset" }), presetEl),
         h("div", { class: "db-opt" }, h("span", { class: "db-label", text: "Equipment" }), haveEl)),
       h("div", { class: "db-opt" }, h("span", { class: "db-label", text: "Your exercises" }), ownEl),
+      h("div", { class: "db-opt" }, h("span", { class: "db-label", text: "Several times a day", title: "Short ones a break brings up a few times a day, spread over your usual working hours" }), ideasEl),
       h("div", { class: "db-opt" }, h("span", { class: "db-label", text: "While working" }), remind),
       h("div", { class: "db-today" }, h("span", { class: "db-label", text: "Today" }), kinds().includes("water") ? water() : null, h("button", { class: "link-btn", text: "Try one now", onclick: () => start(true) })),
       list((d) => onDay(d.breaks, today()).slice().reverse(), { empty: "Nothing yet today. A ticked exercise also lands in the Workout log." }));

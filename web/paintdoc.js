@@ -128,7 +128,7 @@ export const layerBytes = (width, height) => width * height * 4;
 /**
  * What a document will cost in memory: every layer, plus the three working
  * buffers the engine keeps (stroke scratch, flatten cache, selection mask).
- * See paintengine.js — this is the number the New drawing sheet shows.
+ * See paintengine.js - this is the number the New drawing sheet shows.
  */
 export function memoryEstimate(width, height, layers = 1) {
   const one = layerBytes(width, height);
@@ -235,7 +235,7 @@ for (const k of Object.keys(BLEND_WHOLE)) {
 /**
  * One pixel of `src` over `dst`, both straight (non-premultiplied) RGBA 0..1,
  * with a layer opacity. Returns straight RGBA. This is the general formula
- * from the compositing spec — with alpha 1 underneath it reduces to BLEND_FN.
+ * from the compositing spec - with alpha 1 underneath it reduces to BLEND_FN.
  */
 export function blendPixel(dst, src, mode = "normal", opacity = 1) {
   const f = BLEND_FN[mode] || BLEND_FN.normal;
@@ -311,7 +311,7 @@ export function newLayer(over = {}) {
   return { id: layerId(), ...LAYER_DEFAULTS, ...over };
 }
 
-/** "Layer 3" — the first number nothing else is already using. */
+/** "Layer 3" - the first number nothing else is already using. */
 export function nextLayerName(layers, stem = "Layer") {
   const used = new Set(layers.map((l) => l.name));
   for (let i = layers.length + 1; ; i++) if (!used.has(`${stem} ${i}`)) return `${stem} ${i}`;
