@@ -10,6 +10,7 @@ import { cornerCard, askDialog, menu } from "./ui.js";
 import { XP } from "./stats.js";
 import { keyOf, onDay, parseSet } from "./fit.js";
 import { exerciseInfo } from "./fitprograms.js";
+import { dbStep } from "./dbstep.js";
 
 export const EQUIPMENT = [["mat", "Mat or floor space"], ["dumbbells", "Dumbbells"], ["bar", "Pull-up bar"], ["band", "Resistance band"], ["kettlebell", "Kettlebell"], ["barbell", "Barbell and bench"], ["bench", "Bench"]];
 const M = (ex, need, reps, dur = 0) => ({ ex, need, reps, dur });
@@ -177,6 +178,13 @@ export function swapMove(d, id, have, own, base, defs) {
 
 export function mountDeskBreaks(app) {
   const S = app.settings;
+  // a focus block's or a break's minutes, from either card's gear; returns the stats key it set
+  const setMins = (which, value) => {
+    const key = which === "work" ? "pomo_work_mins" : "pomo_break_mins";
+    app.stats.set(key, Math.min(which === "work" ? 180 : 60, Math.max(1, Math.round(Number(value)) || 1)));
+    if (app.pomo) app.pomo.refresh();
+    return key;
+  };
   const kinds = () => (Array.isArray(S.deskBreakKinds) ? S.deskBreakKinds : ["move", "eyes", "water"]);
   const have = () => (Array.isArray(S.deskEquipment) ? S.deskEquipment : []);
   const mine = () => (Array.isArray(S.deskMoves) ? S.deskMoves.filter((m) => m && m.ex) : []);
@@ -185,14 +193,21 @@ export function mountDeskBreaks(app) {
   const own = () => [...mine(), ...((preset() || {}).moves || [])];
   const base = () => (preset() ? [] : MOVES);
   const defs = () => (S.deskDefaults && typeof S.deskDefaults === "object" ? S.deskDefaults : {});
+  // a number changed on a card is the one next time too: it becomes that exercise's default
+  const tweak = (id, key, value) => change((d) => {
+    setNumbers(d, id, { [key]: value });
+    const b = d.breaks.find((x) => x.id === id);
+    if (b && b.kind === "move") app.setSetting("deskDefaults", { ...defs(), [keyOf(b.name)]: { reps: b.reps || 0, dur: b.dur || 0, w: b.w || 0, unit: b.unit || "kg" } });
+  });
   // right-click an exercise: its numbers become its default, or it gets a weight
   function moveMenu(e, b) {
     e.preventDefault();
     const k = keyOf(b.name), has = defs()[k];
     const what = `${b.reps ? b.reps + " ×" : ""}${b.dur ? " " + b.dur + " s" : ""}${b.w ? " " + b.w + " " + (b.unit || "kg") : ""}`.trim();
     menu(e.clientX, e.clientY, [
-      { label: `Make ${what || "these numbers"} its default`, icon: "check", run: () => { app.setSetting("deskDefaults", { ...defs(), [k]: { reps: b.reps || 0, dur: b.dur || 0, w: b.w || 0, unit: b.unit || "kg" } }); app.toast(`${b.name}: ${what} from now on`, { ms: 2200 }); } },
-      !b.w ? { label: "Add a weight", icon: "plus", run: () => change((d) => setNumbers(d, b.id, { w: 10 })) } : { label: "No weight", icon: "x", run: () => change((d) => setNumbers(d, b.id, { w: 0 })) },
+      // what you change is remembered by itself (tweak); this only for numbers that came from elsewhere
+      has && has.reps === (b.reps || 0) && has.dur === (b.dur || 0) && has.w === (b.w || 0) ? null : { label: `Make ${what || "these numbers"} its default`, icon: "check", run: () => { app.setSetting("deskDefaults", { ...defs(), [k]: { reps: b.reps || 0, dur: b.dur || 0, w: b.w || 0, unit: b.unit || "kg" } }); app.toast(`${b.name}: ${what} from now on`, { ms: 2200 }); } },
+      !b.w ? { label: "Add a weight", icon: "plus", run: () => tweak(b.id, "w", 10) } : { label: "No weight", icon: "x", run: () => tweak(b.id, "w", 0) },
       has ? { label: "Back to last time's numbers", icon: "undo", run: () => { const n = { ...defs() }; delete n[k]; app.setSetting("deskDefaults", n); } } : null,
     ]);
   }
@@ -213,27 +228,29 @@ export function mountDeskBreaks(app) {
   /* Leonote out of sight (minimized, in the tray): the break shows on the desktop too, in a small window at the top
      right (breakpop.html) - Settings: "On the desktop when Leonote is hidden". A tick there is a tick here. */
   let pop = null; // { ids, title, timer }
-  const popItems = () => (pop && data ? data.breaks.filter((b) => pop.ids.includes(b.id)).map((b) => ({ id: b.id, kind: b.kind, name: b.name, done: !!b.done, sub: b.reps ? `× ${b.reps}${b.w ? " · " + b.w + " " + (b.unit || "kg") : ""}` : b.dur ? `${b.dur} s` : "" })) : []);
+  const popItems = () => (pop && data ? data.breaks.filter((b) => pop.ids.includes(b.id)).map((b) => ({ id: b.id, kind: b.kind, name: b.name, done: !!b.done, reps: b.reps || 0, dur: b.dur || 0, w: b.w || 0, unit: b.unit || "kg", sub: b.reps ? `× ${b.reps}${b.w ? " · " + b.w + " " + (b.unit || "kg") : ""}` : b.dur ? `${b.dur} s` : "" })) : []);
   function popSend() {
     if (!pop || !app.host.emitTo) return;
     const items = popItems();
-    app.host.emitTo("breakpop", "breakpop:show", { title: pop.title, items, endAt: S.deskPopStay === true ? 0 : pop.endAt, look: { theme: document.documentElement.dataset.theme, style: document.documentElement.getAttribute("style") || "" }, prefs: { voice: S.deskVoice !== false, stay: S.deskPopStay === true, pop: S.deskPopOut !== false } }).catch(() => {});
+    app.host.emitTo("breakpop", "breakpop:show", { title: pop.title, items, endAt: S.deskPopStay === true ? 0 : pop.endAt, look: { theme: document.documentElement.dataset.theme, style: document.documentElement.getAttribute("style") || "" }, prefs: { voice: S.deskVoice !== false, stay: S.deskPopStay === true, pop: S.deskPopOut !== false, work: app.stats.data.pomo_work_mins, brk: app.stats.data.pomo_break_mins }, back: pop.back ? pop.back.title : "" }).catch(() => {});
     // all of it ticked: it goes by itself, a moment later
     if (pop.ticked && items.length && items.every((x) => x.done)) { clearTimeout(pop.timer); pop.timer = setTimeout(popClose, 1500); }
   }
   function popClose() { if (!pop) return; clearTimeout(pop.timer); pop = null; app.host.breakPop(false).catch(() => {}); }
-  async function popOut(ids, title, ms) {
+  async function popOut(ids, title, ms, back) {
     if (S.deskPopOut === false || !app.host.breakPop || !app.host.win) return;
     const unseen = await Promise.all([app.host.win.isVisible(), app.host.win.isMinimized()]).then(([v, m]) => !v || m).catch(() => false);
     if (!unseen) return;
     if (pop) clearTimeout(pop.timer);
     // "stays until closed": no clock on it
     const stay = S.deskPopStay === true;
-    pop = { ids, title, endAt: Date.now() + ms, timer: stay ? 0 : setTimeout(popClose, ms) };
+    pop = { ids, title, back, startAt: Date.now(), endAt: Date.now() + ms, timer: stay ? 0 : setTimeout(popClose, ms) };
     app.host.breakPop(true).then(popSend).catch(() => { pop = null; });
   }
   // Leonote back in sight: the break is on its own card there, the desktop one goes
   if (typeof window !== "undefined") window.addEventListener("focus", () => { if (pop) popClose(); });
+  const showMain = () => { app.host.win.show().catch(() => {}); if (app.host.win.unminimize) app.host.win.unminimize().catch(() => {}); };
+  const eyesOnly = (pp) => pp.title === "A minute for your eyes"; // the eyes' minute keeps its minute
   if (app.host.on) app.host.on("breakpop:cmd", (p) => {
     const c = p && p.cmd;
     if (c === "hello") popSend();
@@ -248,8 +265,18 @@ export function mountDeskBreaks(app) {
       else if (p.key === "pop") app.setSetting("deskPopOut", v);
       popSend();
     }
-    else if (c === "settings") { popClose(); app.host.win.show().catch(() => {}); if (app.host.win.unminimize) app.host.win.unminimize().catch(() => {}); app.openView("timer"); setTimeout(() => { const el = document.querySelector(".db-panel"); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 300); }
-    else if (c === "open") { popClose(); app.host.win.show().catch(() => {}); if (app.host.win.unminimize) app.host.win.unminimize().catch(() => {}); app.openView("timer"); }
+    // an exercise's reps, seconds or weight, changed on the card
+    else if (c === "num" && pop && pop.ids.includes(p.id) && ["reps", "dur", "w"].includes(p.key)) tweak(p.id, p.key, p.value);
+    // the minutes, changed on the card: the Timer takes them, and a new break length is how long this card stays
+    else if (c === "mins" && (p.key === "work" || p.key === "brk")) {
+      const key = setMins(p.key, p.value);
+      if (key === "pomo_break_mins" && pop && !eyesOnly(pop)) { pop.endAt = pop.startAt + Math.max(60000, app.stats.data.pomo_break_mins * 60000); if (S.deskPopStay !== true) { clearTimeout(pop.timer); pop.timer = setTimeout(popClose, Math.max(1000, pop.endAt - Date.now())); } }
+      popSend();
+    }
+    // back to what was open when the break began
+    else if (c === "back" && pop && pop.back) { const at = pop.back.at; popClose(); showMain(); app.goTo(at); }
+    else if (c === "settings") { popClose(); showMain(); app.openView("timer"); setTimeout(() => { const el = document.querySelector(".db-panel"); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 300); }
+    else if (c === "open") { popClose(); showMain(); app.openView("timer"); }
   });
   const load = async () => (data = shape(await app.host.fitLoad().catch(() => ({}))));
   // read, change, write: the Workout view holds its own copy and takes the new one from the "fit" message
@@ -262,8 +289,10 @@ export function mountDeskBreaks(app) {
   }
   app.bus.on("fit", (d) => { if (d !== data) { data = null; paint(); } });
 
-  const num = (b, key, unit) => h("label", { class: "db-num" },
-    h("input", { type: "number", min: "0", value: String(b[key] || 0), "aria-label": `${b.name}: ${{ reps: "reps", w: "weight", dur: "seconds" }[key]}`, onchange: (e) => change((d) => setNumbers(d, b.id, { [key]: e.target.value })) }), unit);
+  // reps, seconds or weight: before the break what to do, once ticked what you did (the Workout log takes it)
+  const STEP = { reps: 1, dur: 5, w: 2.5 };
+  const num = (b, key, unit) => dbStep({ value: b[key] || 0, unit: key === "reps" ? "reps" : unit, step: STEP[key], max: key === "dur" ? 3600 : 999,
+    label: `${b.name}: ${{ reps: "reps", w: "weight", dur: "seconds" }[key]}`, onSet: (v) => tweak(b.id, key, v) });
   // Spoken, when "Say it out loud" is on: short lines recorded once (web/voice/<the words>.ogg), one after another;
   // a line with no recording stays silent
   const voiceOn = () => S.deskVoice !== false;
@@ -318,7 +347,7 @@ export function mountDeskBreaks(app) {
     const info = b.kind === "move" ? exerciseInfo(b.name) : null;
     const timing = timer && timer.id === b.id;
     const cue = b.kind === "eyes" ? (EYES.find((e) => e.name === b.name) || {}).cue : info && info.cue;
-    return h("div", { class: "db-row" + (b.done ? " is-done" : ""), title: cue ? cue + (b.kind === "move" ? " · right-click: make it the default, add a weight" : "") : b.kind === "move" ? "Right-click: make it the default, add a weight" : "", oncontextmenu: b.kind === "move" ? (e) => moveMenu(e, b) : null },
+    return h("div", { class: "db-row" + (b.done ? " is-done" : ""), title: cue ? cue + (b.kind === "move" ? " · right-click: add a weight" : "") : b.kind === "move" ? "Right-click: add a weight. Numbers you change are kept for next time" : "", oncontextmenu: b.kind === "move" ? (e) => moveMenu(e, b) : null },
       h("input", { type: "checkbox", checked: !!b.done, "aria-label": b.name, onchange: (e) => { if (timer && timer.id === b.id) stopTimer(); if (e.target.checked) app.sound("done"); change((d) => { setDone(d, b.id, e.target.checked); reward(d, [b.id]); }); } }),
       icon(b.kind === "move" ? "dumbbell" : b.kind === "eyes" ? "eye" : b.kind === "habit" ? "flame" : "drop"),
       h("span", { class: "db-name", text: b.name }),
@@ -374,11 +403,32 @@ export function mountDeskBreaks(app) {
     const title = only ? "A minute for your eyes" : S.deskBreakAuto === true ? "Break - counted for you, untick what you skip" : "Break - tick what you do";
     // closing the card ends its clock and its voice too
     const closeCard = () => { if (timer && ids.includes(timer.id)) stopTimer(); hush(); card.close(); };
+    // its gear: the break's own settings on the card, as on the desktop card
+    const rows = list((d) => d.breaks.filter((b) => ids.includes(b.id)), { temp: true });
+    const prefs = h("div", { class: "db-prefs", hidden: true });
+    const logBtn = h("button", { class: "link-btn", text: "Today's log", onclick: () => { closeCard(); app.openView("timer"); } });
+    const gear = h("button", { class: "icon-btn db-gear", title: "Break settings", "aria-label": "Break settings", "aria-pressed": "false", onclick: () => {
+      const open = prefs.hidden;
+      prefs.hidden = !open; rows.hidden = open;
+      gear.classList.toggle("is-on", open); gear.setAttribute("aria-pressed", String(open));
+      logBtn.textContent = open ? "All break settings" : "Today's log";
+      if (open) drawPrefs();
+    } }, icon("settings"));
+    const drawPrefs = () => prefs.replaceChildren(
+      ...[["work", "Work", 180, "pomo_work_mins", "How long a focus block runs"], ["brk", "Break", 60, "pomo_break_mins", "How long a break runs"]].map(([key, label, max, stat, hint]) =>
+        h("div", { class: "db-row bp-mins", title: hint }, h("span", { class: "db-name", text: label }),
+          dbStep({ value: Number(app.stats.data[stat]) || 1, unit: "min", min: 1, max, label: label + ", minutes", onSet: (v) => setMins(key, v) }))),
+      ...[["deskVoice", "Say it out loud"], ["deskPopOut", "On the desktop when Leonote is hidden"]].map(([key, label]) => {
+        const on = S[key] !== false; // both are on until turned off
+        const flip = () => { app.setSetting(key, !on); if (key === "deskVoice" && on) hush(); drawPrefs(); };
+        return h("div", { class: "db-row", tabIndex: 0, role: "switch", "aria-checked": String(on), onclick: flip, onkeydown: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); flip(); } } },
+          h("input", { type: "checkbox", checked: on, tabIndex: -1, onclick: (e) => e.preventDefault() }), h("span", { class: "db-name", text: label }));
+      }));
+    logBtn.onclick = () => { const set = !prefs.hidden; closeCard(); app.openView("timer"); if (set) setTimeout(() => { const el = document.querySelector(".db-panel"); if (el) el.scrollIntoView({ block: "start", behavior: "smooth" }); }, 300); };
     const card = h("div", { class: "db-card" },
-      h("div", { class: "db-card-head" }, icon("dumbbell"), h("b", { text: title }),
+      h("div", { class: "db-card-head" }, icon("dumbbell"), h("b", { text: title }), gear,
         h("button", { class: "icon-btn", title: "Close", onclick: closeCard }, icon("x"))),
-      list((d) => d.breaks.filter((b) => ids.includes(b.id)), { temp: true }),
-      h("button", { class: "link-btn", text: "Today's log", onclick: () => { closeCard(); app.openView("timer"); } }));
+      rows, prefs, logBtn);
     const ms = only ? 60000 : Math.max(60000, (Number(app.stats.data.pomo_break_mins) || 5) * 60000);
     // it stays while one of its timers runs
     cornerCard(card, { ms, hold: () => !!(timer && ids.includes(timer.id)) });
@@ -396,7 +446,8 @@ export function mountDeskBreaks(app) {
       head.addEventListener("pointermove", move);
       head.addEventListener("pointerup", up);
     });
-    popOut(ids, title, ms);
+    const here = app.here ? app.here() : null;
+    popOut(ids, title, ms, here && !(here.at.kind === "view" && here.at.view === "timer") ? here : null);
     if (only && !voiceOn()) app.sound("habit");
   }
   // During a work block: every so many minutes of running work, eyes and water (never an exercise). The Timer's own
@@ -453,11 +504,12 @@ export function mountDeskBreaks(app) {
     function water() {
       const el = h("span", { class: "db-water" });
       const ml = () => Math.max(0, Number(S.deskGlassMl) || 250);
-      const size = h("input", { type: "number", min: "50", max: "2000", step: "50", value: String(ml()), title: "Your glass, in ml", onchange: (e) => { app.setSetting("deskGlassMl", Math.min(2000, Math.max(50, Number(e.target.value) || 250))); paint(); } });
+      const size = dbStep({ value: ml(), unit: "ml", step: 50, min: 50, max: 2000, label: "Your glass, in ml", onSet: (v) => { app.setSetting("deskGlassMl", v); paint(); } });
+      size.title = "Your glass, in ml";
       const count = h("span", { class: "db-water-n" });
-      const l = { el, temp: false, draw: () => { if (!data) return void load().then(paint); const n = glassesOn(data, today()); count.textContent = `${n} glass${n === 1 ? "" : "es"} of water · ${((n * ml()) / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} l`; } };
+      const l = { el, temp: false, draw: () => { if (!data) return void load().then(paint); const n = glassesOn(data, today()); count.textContent = n ? `${n} glass${n === 1 ? "" : "es"} of water · ${((n * ml()) / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} l` : "No water logged yet"; } };
       lists.add(l);
-      el.append(icon("drop"), count, h("label", { class: "db-num", title: "Your glass, in ml" }, size, "ml"),
+      el.append(icon("drop"), count, size,
         h("button", { class: "btn btn-sm", title: "Log a glass you drank", onclick: () => change((d) => { const id = uuid(); d.breaks.push({ id, t: localIso().slice(0, 19), kind: "water", name: "A glass of water", done: true }); reward(d, [id]); }) }, "+1 glass"));
       l.draw();
       return el;

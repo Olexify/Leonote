@@ -90,12 +90,13 @@ export function mountHome(app, el) {
   function firstSteps(app, today) {
     if (app.settings.firstStepsHidden || app.vault.notes.size > 20) return null;
     const notes = [...app.vault.notes.values()];
+    const phone = document.documentElement.classList.contains("is-phone"); // no keys on a phone: say where to tap
     const list = [
-      [notes.length > 0, "Write your first note", "Ctrl+N - or press Ctrl+O and type a name", () => app.newNote({})],
-      [app.tasks.all.length > 0, "Add a task", "Type it in the box above and press Enter", () => capInput.focus()],
-      [!!app.vault.get(app.dailyPath(today)), "Start today's note", "A page for the day - Alt+D", () => app.openDaily()],
+      [notes.length > 0, "Write your first note", phone ? "Tap the search button at the top and type a name" : "Ctrl+N - or press Ctrl+O and type a name", () => app.newNote({})],
+      [app.tasks.all.length > 0, "Add a task", phone ? "Type it in the box above" : "Type it in the box above and press Enter", () => capInput.focus()],
+      [!!app.vault.get(app.dailyPath(today)), "Start today's note", phone ? "A page for the day - Today, at the bottom" : "A page for the day - Alt+D", () => app.openDaily()],
       [notes.some((n) => /\[\[[^\]]+\]\]/.test(n.content || "")), "Link two notes", "Type [[ in a note and pick another one", () => app.palette("switcher")],
-      [!!app.settings.firstStepsPalette, "Find any command", "Ctrl+P lists everything Leonote can do", () => app.run("commands")],
+      [!!app.settings.firstStepsPalette, "Find any command", phone ? "Every command Leonote has, by its name" : "Ctrl+P lists everything Leonote can do", () => app.run("commands")],
     ];
     if (list.every((x) => x[0])) { setTimeout(() => app.setSetting("firstStepsHidden", true), 0); return null; }
     return list;
@@ -127,9 +128,9 @@ export function mountHome(app, el) {
     let words = 0;
     for (const n of app.vault.notes.values()) words += n.words;
     stats.replaceChildren(
-      stat(app.vault.notes.size, app.vault.notes.size === 1 ? "note" : "notes"),
-      stat(words >= 10000 ? Math.round(words / 1000) + "k" : words, "words"),
-      stat(doneWeek, "done this week"));
+      stat(app.vault.notes.size, app.vault.notes.size === 1 ? `${app.vault.notes.size} note` : `${app.vault.notes.size} notes`),
+      stat(...((w) => [w, `${w} words`])(words >= 10000 ? Math.round(words / 1000) + "k" : words)),
+      stat(doneWeek, `${doneWeek} done this week`));
 
     // Ticked off, but not gone: a task you complete stays on the card for a
     // day, faded, so an accidental tick is one click away from undone.
@@ -185,11 +186,23 @@ export function mountHome(app, el) {
         : h("div", { class: "card-empty" }, "No habits yet. ", h("button", { class: "link-btn", onclick: () => app.openView("habits") }, "Add one")));
 
     // today's note
-    const dp = app.dailyPath(today);
-    const dn = app.vault.get(dp);
-    const dailyCard = card("Today's note", "today", h("kbd", { text: "Alt D" }),
+    // a yearly note shows only today's part of it (not every day's heading in a row)
+    const dt = app.dailyText ? app.dailyText(today) : (app.vault.get(app.dailyPath(today)) || {}).content;
+    const S = app.settings;
+    const dailyMenu = (e) => app.menu(0, 0, [
+      { header: "Daily notes", plain: true },
+      { label: "A note per day", icon: "fileText", checked: S.dailyMode !== "yearly", run: () => app.setSetting("dailyMode", "daily") },
+      { label: "One note a year", icon: "calendar", checked: S.dailyMode === "yearly", run: () => app.setSetting("dailyMode", "yearly") },
+      S.dailyMode === "yearly" ? "sep" : null,
+      S.dailyMode === "yearly" ? { label: "New days at the top", icon: "arrowUp", checked: S.dailyInsert === "top", run: () => app.setSetting("dailyInsert", "top") } : null,
+      S.dailyMode === "yearly" ? { label: "New days at the bottom", icon: "arrowDown", checked: S.dailyInsert !== "top", run: () => app.setSetting("dailyInsert", "bottom") } : null,
+      "sep",
+      { label: "Folder, file and day heading…", icon: "settings", run: () => app.openSettings("Daily notes") },
+    ], { anchor: e.currentTarget });
+    const dailyCard = card("Today's note", "today", h("span", { class: "daily-acts" }, h("kbd", { text: "Alt D" }),
+        h("button", { class: "icon-btn daily-set", title: "Daily note settings", "aria-label": "Daily note settings", onclick: dailyMenu }, icon("settings"))),
       h("button", { class: "daily-open", onclick: () => app.openDaily() },
-        dn ? h("span", { class: "daily-ex", text: excerpt(dn.content, 220) || "Empty so far" }) : h("span", { class: "daily-ex is-new", text: "Start today's note" }),
+        dt != null ? h("span", { class: "daily-ex", text: excerpt(dt, 220) || "Empty so far" }) : h("span", { class: "daily-ex is-new", text: "Start today's note" }),
         icon("forward")));
 
     // recent
@@ -361,7 +374,7 @@ export function mountHome(app, el) {
     return listEl;
   }
 
-  const stat = (v, label) => h("div", { class: "stat" }, h("b", { text: String(v) }), h("span", { text: label }));
+  const stat = (v, label) => h("div", { class: "stat" }, h("b", { text: String(v) }), h("span", { text: statLabel(v, label) }));
 
   const soon = debounce(render, 120);
   app.tasks.bus.on("changed", soon);
@@ -369,10 +382,19 @@ export function mountHome(app, el) {
   app.bus.on("areas", soon);
   app.bus.on("activity", soon);
   app.vault.bus.on("structure", soon);
-  app.bus.on("settings", (k) => { if (k === "pinned") soon(); });
+  app.bus.on("settings", (k) => { if (k === "pinned" || /^(dailyMode|dailyInsert|dailyHeading|yearlyPath|dailyFolder)$/.test(k)) soon(); });
 
   return {
     show() { if (stale) render(); else soon(); },
     focusCapture() { capInput.focus(); },
   };
+}
+
+/** A count's label taken from its whole phrase ("6 notes", translated "Нотаток: 6" or "6 Notizen") with the number
+ *  left out: the translation's own form, which reads right under any number. "Нотаток: 6" -> "нотаток". */
+export function statLabel(v, phrase) {
+  const t = String(phrase), at = t.indexOf(String(v));
+  if (at < 0) return t;
+  const label = (t.slice(0, at) + t.slice(at + String(v).length)).replace(/^[\s:·-]+|[\s:·-]+$/g, "");
+  return at > 0 ? label.charAt(0).toLowerCase() + label.slice(1) : label;
 }

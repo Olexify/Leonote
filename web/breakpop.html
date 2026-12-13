@@ -16,7 +16,12 @@
   #list { display: grid; gap: 2px; overflow: auto; min-height: 0; }
   .db-row { cursor: pointer; }
   .db-row .db-sub { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
-  .bp-foot { justify-self: start; }
+  .bp-foot { justify-self: start; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+  #back { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #back[hidden] { display: none; }
+  .bp-mins { cursor: default; }
+  .bp-mins .db-name { flex: 1; min-width: 0; }
+
   #prefs { display: grid; gap: 2px; }
   #prefs[hidden] { display: none; }
   #settings.is-on { color: var(--accent); }
@@ -38,7 +43,7 @@
     </div>
     <div id="list"></div>
     <div id="prefs" hidden></div>
-    <button class="link-btn bp-foot" id="open">Open Leonote</button>
+    <div class="bp-foot"><button class="btn btn-sm btn-primary" id="back" hidden></button><button class="link-btn" id="open">Open Leonote</button></div>
     <div class="cc-bar" id="clock" hidden><div class="cc-bar-fill" id="clockFill"></div></div>
     <div class="grip" id="grip"></div>
   </div>

@@ -715,6 +715,64 @@ fn restore_data(
     Ok(before)
 }
 
+/// The folder the last restore set this device's data aside in (`before-restore-<stamp>`), newest first.
+pub fn last_before(dir: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(dir).ok()?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_name().to_string_lossy().starts_with("before-restore-") && e.path().is_dir())
+        .max_by_key(|e| e.metadata().and_then(|m| m.modified()).ok())
+        .map(|e| e.path())
+}
+
+/// Puts back what the last restore set aside: tasks (with what was still in their log), habits, focus areas, stats,
+/// settings. It is a restore itself, so what is here now is set aside first and the undo can be undone the same way.
+/// Notes a restore replaced are not touched here: they are in the vault's .trash.
+pub fn undo_restore<T>(it: &Items, settings: &Path, io_lock: &Mutex<()>, tasks: &Mutex<T>, stamp: &str) -> Result<PathBuf, String> {
+    let from = last_before(&it.dir).ok_or("there is no restore to undo")?;
+    let mut data: Vec<(String, Vec<u8>)> = Vec::new();
+    for name in DATA_FILES {
+        let f = from.join(name);
+        if name == "tasks.json" {
+            let fold = crate::store::fold_in(&from, &f);
+            if let Some(why) = fold.conflicted.or(fold.snapshot_bad) {
+                return Err(format!("the tasks set aside could not be read ({why}) - nothing was changed; they are in {}", from.display()));
+            }
+            data.push((name.to_string(), serde_json::to_vec_pretty(&fold.tasks).map_err(|e| e.to_string())?));
+        } else if f.is_file() {
+            data.push((name.to_string(), std::fs::read(&f).map_err(|e| format!("read {}: {}", f.display(), e))?));
+        }
+    }
+    let app_json = crate::read_json(&from.join("app.json")).filter(|v| v.is_object());
+    let _io = lock(io_lock);
+    let _tasks = lock(tasks);
+    let before = restore_data(it, settings, &data, app_json.as_ref(), stamp)?;
+    for (_, file) in vault_settings_files(&it.vault) {
+        let Some(n) = file.file_name().map(|n| n.to_string_lossy().to_string()) else { continue };
+        let kept = from.join(format!("vault-{n}"));
+        if kept.is_file() {
+            let _ = std::fs::copy(&file, before.join(format!("vault-{n}")));
+            let bytes = std::fs::read(&kept).map_err(|e| e.to_string())?;
+            vault::write_atomic(&file, &bytes).map_err(|e| format!("write {}: {} (the previous data is in {})", file.display(), e, before.display()))?;
+        }
+    }
+    Ok(before)
+}
+
+/// When the last restore was, if there is one to undo ("2026-12-13 031500").
+#[tauri::command]
+pub async fn restore_undo_info(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    Ok(last_before(&items_of(&state.paths).dir).map(|p| p.file_name().unwrap_or_default().to_string_lossy().trim_start_matches("before-restore-").to_string()))
+}
+
+/// Undo the last restore. The frontend restarts afterwards, as after a restore.
+#[tauri::command]
+pub async fn restore_undo(state: State<'_, AppState>) -> Result<(), String> {
+    let p = &state.paths;
+    undo_restore(&items_of(p), &p.settings, &state.io, &state.tasks, &crate::trash_stamp())?;
+    RESTORED.store(true, std::sync::atomic::Ordering::SeqCst);
+    Ok(())
+}
+
 /// Fill `buf` as far as the reader allows; short only at EOF.
 fn fill(r: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
     let mut n = 0;

@@ -74,7 +74,7 @@ Pictures in your page must be `data:` or `blob:` addresses. Colours: `var(--text
 
 ## Trying it
 
-Settings › Plugins › Install from a folder. Leonote copies the folder to `~/.leonote/plugins/<id>`; a change means
+The plugin store (the puzzle button in the left rail) › Install from a folder. Leonote copies the folder to `~/.leonote/plugins/<id>`; a change means
 installing it again. A plugin may not be placed there by hand: it will not run.
 
 ## Publishing it

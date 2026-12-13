@@ -153,7 +153,7 @@ export function mountSpace(app, el) {
       { header: p },
       { label: dir ? "Look inside" : "Open", icon: dir ? "folder" : "play", run: () => openIt(p, dir) },
       { label: "Show in Explorer", icon: "reveal", run: () => app.host.externalReveal(p).catch(fail) },
-      { label: "Copy the path", icon: "link", run: () => navigator.clipboard.writeText(p).then(() => app.toast("Copied", { ms: 1400 })) },
+      { label: "Copy path", icon: "link", run: () => app.copyOut(p, "Path copied") },
       "sep",
       { label: relOf(p) == null ? "Move to Recycle Bin…" : "Move to trash…", icon: "trash", danger: true, run: () => trashIt(p, dir) },
     ]);

@@ -140,7 +140,7 @@ function ic(name, cls) {
 // the toolbar, in groups; `sep` draws a divider
 const TOOLS = [
   { id: "hand", name: "Hand", keys: "H", hint: "or hold Space, or drag with the right mouse button", icon: "hand" },
-  { id: "select", name: "Select", keys: "V", num: "1", hint: "Alt-drag on empty canvas draws a lasso", icon: "select" },
+  { id: "select", name: "Select", keys: "V", num: "1", hint: "Alt+drag on empty canvas draws a lasso", icon: "select" },
   "sep",
   { id: "freedraw", name: "Pen and brushes", keys: "B", num: "2-7", hint: "2 pencil, 3 pen, 4 marker, 5 brush, 6 highlighter, 7 chalk - each comes back with the one you used last. Click again or press B for all of them", icon: "pen" },
   { id: "eraser", name: "Eraser", keys: "E", num: "8", hint: "hold E to erase for a moment", icon: "eraser" },
@@ -3360,7 +3360,7 @@ export async function mountSketch(el, text, opts = {}) {
     }
     const key = ev.altKey ? "backgroundColor" : "strokeColor";
     applyStyle(key, col);
-    toast(`${key === "strokeColor" ? "Stroke" : "Fill"} colour ${col}${ev.altKey ? "" : " (Alt-click picks a fill)"}`, { ms: 1500 });
+    toast(`${key === "strokeColor" ? "Stroke" : "Fill"} colour ${col}${ev.altKey ? "" : " (Alt+click picks a fill)"}`, { ms: 1500 });
     if (!peek) setTool(pickerReturn || "select");
   }
 
@@ -4155,7 +4155,7 @@ export async function mountSketch(el, text, opts = {}) {
     }
     if (helpEl) return;
     const groups = [
-      ["Tools", [["Select (Alt-drag: lasso)", "V  1"], ["Lasso", "W"], ["Hand", "H"], ["Pen and brushes", "P  7"], ["Brush presets", "B"], ["Eraser (hold to borrow)", "E  0"], ["Rectangle", "R  2"], ["Diamond", "D  3"], ["Ellipse", "O  4"], ["Arrow", "A  5"], ["Line", "L  6"], ["Text", "T  8"], ["Sticky note", "S"], ["Link a note", "N"], ["Image", "9"], ["Frame (a titled section)", "F"], ["Laser pointer", "K"], ["Eyedropper (Alt-click: fill)", "I"], ["Keep tool active", "Q"]]],
+      ["Tools", [["Select (Alt+drag: lasso)", "V  1"], ["Lasso", "W"], ["Hand", "H"], ["Pen and brushes", "P  7"], ["Brush presets", "B"], ["Eraser (hold to borrow)", "E  0"], ["Rectangle", "R  2"], ["Diamond", "D  3"], ["Ellipse", "O  4"], ["Arrow", "A  5"], ["Line", "L  6"], ["Text", "T  8"], ["Sticky note", "S"], ["Link a note", "N"], ["Image", "9"], ["Frame (a titled section)", "F"], ["Laser pointer", "K"], ["Eyedropper (Alt+click: fill)", "I"], ["Keep tool active", "Q"]]],
       ["Mouse", [["Zoom at the pointer", "Wheel"], ["Pan sideways", "Shift wheel"], ["Pan up and down", "Alt wheel"], ["Pan", "Right drag  Middle drag  Space drag"], ["Tools and canvas menu", "Right-click"], ["Open a linked note", "Double-click"], ["Open it to the side", "Shift double-click"]]],
       ["Drawing", [["Square, circle, 15 degree steps", "Shift"], ["Draw from the centre", "Alt"], ["Move without snapping", "Ctrl  Alt"], ["Skip arrow binding", "Ctrl"], ["Eraser: cut or whole, once", "Alt"], ["Finish a line", "Enter  Esc"], ["Edit points / text", "Enter"], ["Write inside a shape", "Double-click"], ["Leave a copy while dragging", "Alt drag"]]],
       ["Editing", [["Undo / redo", "Ctrl Z  Ctrl Shift Z"], ["Copy, cut, paste", "Ctrl C  X  V"], ["Duplicate", "Ctrl D  Ctrl J"], ["Pen thinner / thicker", "[  ]"], ["Delete", "Del"], ["Group / ungroup", "Ctrl G  Ctrl Shift G"], ["Lock", "Ctrl Shift L"], ["Link", "Ctrl K"], ["Forward / to front", "Ctrl ]  Ctrl Shift ]"], ["Backward / to back", "Ctrl [  Ctrl Shift ["], ["Flip", "Shift H  Shift V"], ["Align", "Ctrl Shift Arrows"], ["Copy / paste style", "Ctrl Alt C  Ctrl Alt V"], ["Nudge", "Arrows  Shift Arrows"]]],
@@ -5048,7 +5048,7 @@ export async function mountSketch(el, text, opts = {}) {
   function toolLabel(id) {
     const t = TOOLS.find((x) => x && x.id === id);
     if (t) return `${t.name} (${t.keys}${t.num && t.num !== t.keys ? " or " + t.num : ""})`;
-    return { lasso: "Lasso (W, or Alt-drag)", laser: "Laser pointer (K)", picker: "Eyedropper (I)" }[id] || id;
+    return { lasso: "Lasso (W, or Alt+drag)", laser: "Laser pointer (K)", picker: "Eyedropper (I)" }[id] || id;
   }
   const TOOL_ICON = { freedraw: "pen", laser: "laser", picker: "picker", lasso: "lasso" };
 

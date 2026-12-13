@@ -78,16 +78,17 @@ export function closePalette() {
 }
 export const paletteOpen = () => !!current;
 
+// { key, label }: the key is drawn as a key cap; the label is the words shown (and translated)
 const HINTS = {
-  switcher: [["Tab", "search in text"], ["↑↓", "navigate"], ["Enter", "open"], ["Ctrl Enter", "new tab"], ["Shift Enter", "create"], ["ext:pdf", "file type"], [">", "commands"]],
-  commands: [["Tab", "back to files"], ["↑↓", "navigate"], ["Enter", "run"], ["Esc", "close"]],
-  search: [["Tab", "commands"], ["Enter", "open"], ["Shift Enter", "open as a page"], ["#tag", ""], ["path:", ""], ['"phrase"', ""], ["-word", ""]],
-  pc: [["Enter", "open"], ["Shift Enter", "open as a page"], ["Tab", "back to files"], ["", "names, not contents"]],
-  move: [["Enter", "move here"], ["Esc", "cancel"]],
-  prompt: [["Enter", "confirm"], ["Esc", "cancel"]],
-  pick: [["↑↓", "navigate"], ["Enter", "choose"], ["Esc", "cancel"]],
-  tags: [["Enter", "show notes"]],
-  capture: [["Enter", "save"], ["Tab", "task ⇄ daily note"], ["!h @tomorrow ^fri", ""]],
+  switcher: [{ key: "Tab", label: "search in text" }, { key: "↑↓", label: "navigate" }, { key: "Enter", label: "open" }, { key: "Ctrl Enter", label: "new tab" }, { key: "Shift Enter", label: "create" }, { key: "ext:pdf", label: "file type" }, { key: ">", label: "commands" }],
+  commands: [{ key: "Tab", label: "back to files" }, { key: "↑↓", label: "navigate" }, { key: "Enter", label: "run" }, { key: "Esc", label: "close" }],
+  search: [{ key: "Tab", label: "commands" }, { key: "Enter", label: "open" }, { key: "Shift Enter", label: "open as a page" }, { key: "#tag", label: "" }, { key: "path:", label: "" }, { key: '"phrase"', label: "" }, { key: "-word", label: "" }],
+  pc: [{ key: "Enter", label: "open" }, { key: "Shift Enter", label: "open as a page" }, { key: "Tab", label: "back to files" }, { key: "", label: "names, not contents" }],
+  move: [{ key: "Enter", label: "move here" }, { key: "Esc", label: "cancel" }],
+  prompt: [{ key: "Enter", label: "confirm" }, { key: "Esc", label: "cancel" }],
+  pick: [{ key: "↑↓", label: "navigate" }, { key: "Enter", label: "choose" }, { key: "Esc", label: "cancel" }],
+  tags: [{ key: "Enter", label: "show notes" }],
+  capture: [{ key: "Enter", label: "save" }, { key: "Tab", label: "task ⇄ daily note" }, { key: "!h @tomorrow ^fri", label: "" }],
 };
 
 // The three ways of looking: names, words inside notes, commands. They share
@@ -102,7 +103,7 @@ const MODES = [
 
 const PLACEHOLDER = {
   switcher: "Jump to a note, type a new name, or > for commands…",
-  commands: "Run a command…",
+  ["commands"]: "Run a command…", // computed: the catalogue skips a property named command…, which usually holds a shell command
   search: "Search every note…",
   pc: "Find a file on this computer by name…",
   move: "Move to folder…",
@@ -139,7 +140,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
   const tabs = h("div", { class: "pal-modes", role: "tablist" }, MODES.map(([id, label, ic, keys]) =>
     h("button", { class: "pal-mode", dataset: { m: id }, role: "tab", title: `${label}${keys ? " · " + keys : ""} · Tab switches`, onmousedown: (e) => e.preventDefault(), onclick: () => switchTo(id) }, icon(ic), h("span", { text: label }))));
   const head = h("div", { class: "pal-head" }, icon(m === "capture" ? "bolt" : m === "commands" ? "command" : "search"), input, chip);
-  const panel = h("div", { class: "pal" }, head, tabs, list, foot);
+  const panel = h("div", { class: "pal", role: "dialog", "aria-modal": "true" }, head, tabs, list, foot);
   const filters = h("div", { class: "pal-filters" }, KINDS.map(([k, label, ic]) =>
     h("button", { class: "pal-filter", dataset: { k }, title: `Show ${label.toLowerCase()} only (click several to combine)`, onmousedown: (e) => e.preventDefault(), onclick: () => {
       kindFilter.has(k) ? kindFilter.delete(k) : kindFilter.add(k);
@@ -659,6 +660,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
     if (m === "pc" && !pcIdx) pcStart();
     if (m !== "search" && m !== "pc") chip.textContent = m === "capture" ? (captureKind === "task" ? "Task" : "Daily note") : "";
     input.placeholder = opts.placeholder || PLACEHOLDER[m];
+    panel.setAttribute("aria-label", input.placeholder); // the dialog is named after what it asks for, not a row inside it
     panel.className = "pal pal-" + m;
     filters.hidden = m !== "switcher";
     looks.hidden = !(m === "pick" && opts.places);
@@ -676,7 +678,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
     } else {
       list.replaceChildren(...items.slice(0, 80).flatMap(renderItem));
     }
-    foot.replaceChildren(...(m === "pick" && opts.places ? [...HINTS.pick, ["Tab", "a place in the note"]] : HINTS[m]).map(([k, v]) => h("span", { class: "pal-hint" }, k ? kbd(k) : null, v ? (k ? " " : "") + v : "")));
+    foot.replaceChildren(...(m === "pick" && opts.places ? [...HINTS.pick, { key: "Tab", label: "a place in the note" }] : HINTS[m]).map(({ key: k, label: v }) => h("span", { class: "pal-hint" }, k ? kbd(k) : null, v ? (k ? " " : "") + v : "")));
   }
 
   function setSel(i) {

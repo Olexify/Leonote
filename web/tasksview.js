@@ -226,7 +226,7 @@ export function mountTasks(app, el) {
       icon("trash"),
       h("div", { class: "trash-note-main" },
         h("b", { text: "Trash empties itself." }),
-        h("span", { text: " Each task here is deleted for good 24 hours after it was trashed (its clock says when), and its words are erased from Leonote's old copies too. Ctrl+Z brings back what you just trashed." })),
+        h("span", { text: document.documentElement.classList.contains("is-phone") ? " Each task here is deleted for good 24 hours after it was trashed (its clock says when), and its words are erased from Leonote's old copies too. Undo on the message brings back what you just trashed." : " Each task here is deleted for good 24 hours after it was trashed (its clock says when), and its words are erased from Leonote's old copies too. Ctrl+Z brings back what you just trashed." })),
       n ? h("button", { class: "btn btn-sm is-danger", onclick: async () => {
         if (!(await confirmDialog("Empty the trash?", `${n} task${n === 1 ? "" : "s"} will be deleted for good. This cannot be undone.`, { ok: "Delete them", safe: true }))) return;
         const gone = store.sweepTrash(true);
@@ -656,9 +656,9 @@ export function mountTasks(app, el) {
     const text = {
       inbox: ["All clear", "Nothing waiting. Add a task above - !h for priority, @tomorrow for a due day, ^fri to start later - or let an agent add one."],
       today: ["Nothing due today", "Tasks with a due date of today or earlier appear here."],
-      upcoming: ["No scheduled tasks", "Add ^tomorrow or ^fri to start a task later."],
+      upcoming: ["No scheduled tasks", "A task added here starts tomorrow - or write ^fri in it for another day."],
       done: ["Nothing completed today", "Completed tasks stay here for 24 hours."],
-      archive: ["Archive is empty", "Tasks completed more than a day ago."],
+      archive: ["Archive is empty", "Tasks you completed more than a day ago move here, so Inbox stays short."],
       trash: ["Trash is empty", "Anything you trash waits here for 24 hours, then it is deleted for good."],
       ai: ["Nothing for AI yet", "Add a task here, or give it one of yours with the button on its row. Agents and the chat see only this list."],
     }[seg];
@@ -830,7 +830,7 @@ export function mountTasks(app, el) {
       { label: "Priority…", icon: "flag", keys: "1 2 3", run: () => priorityMenu(id, anchor) },
       { label: "Dates…", icon: "calendar", keys: "T", run: () => dateMenu(id, anchor) },
       app.areas && app.areas.all.length ? { label: "Focus area…", icon: "focus", run: () => areaMenu(id, anchor) } : null,
-      { label: "Copy text", icon: "file", run: () => { navigator.clipboard.writeText(t.text || ""); app.toast("Copied", { ms: 1400 }); } },
+      { label: "Copy text", icon: "file", run: () => { app.copyOut(t.text || "", "Copied"); } },
       t.deleted ? null : { label: "Duplicate", icon: "layers", run: () => duplicate(t) },
       { label: "Turn into a note", icon: "fileText", run: () => toNote(t) },
       "sep",

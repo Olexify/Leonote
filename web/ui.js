@@ -9,6 +9,15 @@ let toastReturn = null;
 let menuKeyAt = -1e9; // when the Menu key or Shift+F10 was last pressed
 const backFromToast = () => { const t = toastReturn; toastReturn = null; if (t && t.isConnected && t.focus) t.focus(); };
 
+/** A phone has no keys: a trailing "· Ctrl+Z brings it back" or "(Alt+click …)" is left off; a sentence built around a key stays. */
+export function withoutKeys(s) {
+  const key = /\b(?:Ctrl|Alt|Shift)\+/;
+  const parts = String(s).replace(/\s*\([^()]*\b(?:Ctrl|Alt|Shift)\+[^()]*\)/g, "").split(" · ");
+  let out = [parts[0], ...parts.slice(1).filter((p) => !key.test(p))].join(" · ");
+  out = out.replace(/\s+[-–—]\s+[^-–—]*\b(?:Ctrl|Alt|Shift)\+[^-–—]*$/, "");
+  return out.trim() ? out : String(s);
+}
+
 export function toast(text, { action, actions, ms, kind } = {}) {
   ms ??= kind === "error" ? 10000 : 4200; // why something failed takes longer to read
   // "(os error 32)" said as a person would - also where a caller shows a failure without marking it an error
@@ -34,6 +43,8 @@ export function toast(text, { action, actions, ms, kind } = {}) {
   // an error from the system often starts in lower case ("a commit needs a message"): it begins with a capital,
   // after translation, unless its first word is a file name (notes.md, C:\x)
   const tt = kind === "error" && el.querySelector(".toast-text");
+  const ph = document.documentElement.classList.contains("is-phone") && el.querySelector(".toast-text");
+  if (ph) ph.textContent = withoutKeys(ph.textContent);
   if (tt && /^\p{Ll}/u.test(tt.textContent) && !/^[^\s]*[./\\:]/.test(tt.textContent)) tt.textContent = tt.textContent[0].toUpperCase() + tt.textContent.slice(1);
   root.append(el);
   // four at most: the oldest goes, but never the one being used from the keyboard (F6)
@@ -93,8 +104,13 @@ export function closeMenu() {
 }
 
 /** items: { label, icon, run, keys, danger, checked, sub: [items] } | { el } | "sep" | null */
+/** A phone has no Explorer and no files copied in one: those rows of a menu are left out there (one place for every menu). */
+const COMPUTER_ROWS = new Set(["Show in Explorer", "Paste files here"]);
+export const forPhone = (list) => list.filter((it) => !(it && COMPUTER_ROWS.has(it.label))).map((it) => (it && Array.isArray(it.sub) ? { ...it, sub: forPhone(it.sub) } : it));
+
 export function menu(x, y, items, { anchor } = {}) {
   closeMenu();
+  if (document.documentElement.classList.contains("is-phone")) items = forPhone(items);
   // menus opened from a row of this one (it.sub), deepest last
   const subs = [];
   const dropSubs = (depth) => { while (subs.length > depth) subs.pop().el.remove(); };
@@ -578,11 +594,21 @@ function dialogTab(e) {
   e.preventDefault();
   (e.shiftKey ? items[items.length - 1] : items[0]).focus();
 }
+// any pop-up that says it is a dialog but not which one (palette, Paint sheets, tab and group pop-ups...): name it after its heading
+const DLG_HEAD = ".dlg-title, h1, h2, h3, [class$='-title'], [class$='-head']";
+export function nameDialogs(root) {
+  const boxes = [...(root.matches?.("[role=dialog], [role=alertdialog]") ? [root] : []), ...root.querySelectorAll("[role=dialog], [role=alertdialog]")];
+  for (const box of boxes) {
+    if (box.hasAttribute("aria-label") || box.hasAttribute("aria-labelledby")) continue;
+    const t = [...box.querySelectorAll(DLG_HEAD)].map((e) => e.textContent.trim()).find(Boolean) || box.querySelector("input[placeholder]")?.placeholder;
+    if (t) box.setAttribute("aria-label", t.slice(0, 80));
+  }
+}
 if (typeof MutationObserver === "function") {
   const isDlg = (n) => n.classList && n.classList.contains("dlg-back") && !n.classList.contains("pt-dlg-back");
   const seen = new MutationObserver((list) => {
     for (const r of list) {
-      for (const n of r.addedNodes) if (isDlg(n)) dialogOpened(n);
+      for (const n of r.addedNodes) { if (isDlg(n)) dialogOpened(n); if (n.querySelectorAll) nameDialogs(n); }
       for (const n of r.removedNodes) if (isDlg(n)) dialogClosed(n);
     }
   });

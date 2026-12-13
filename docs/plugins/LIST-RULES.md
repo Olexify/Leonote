@@ -1,8 +1,8 @@
 # Rules for the plugin list
 
 The list is one public file, `plugins.json`, in the `leonote-plugins` repository. The Leonote app reads it only when
-someone opens Settings › Plugins › Search plugins. To add or update a plugin, open a pull request there that changes
-its row. `plugins.template.json` shows a row.
+someone opens the plugin store (the puzzle button in the left rail, or Ctrl+P › Plugins). To add or update a plugin or a
+theme, open a pull request there that changes its row. `plugins.template.json` shows a row.
 
 A plugin on the list must:
 
@@ -20,12 +20,32 @@ The row:
 
 - `zip` is a file of that repository's own GitHub release, with `plugin.json` at its top or in one folder.
 - `sha256` is that file's SHA-256. `id`, `version` and `permissions` match its `plugin.json`.
-- `stars` is the repository's GitHub stars on the day the list's maintainer last counted them. The list's top-level
-  `"updated": "YYYY-MM-DD"` names that day, and Leonote shows the stars "as of" it.
+- `stars` is the repository's GitHub stars, counted once a day by this repository's own GitHub Action. The list's
+  top-level `"updated": "YYYY-MM-DD"` names the day of the last change, and Leonote shows the stars "as of" it.
+- `pictures` (optional) is up to three links to pictures in the repository itself, such as a screenshot:
+  `https://raw.githubusercontent.com/<repo>/...`. Leonote fetches them only when someone clicks "Show pictures" on the
+  card; a link anywhere else is left out.
 - `verified` is `null`, or `{ "version": ..., "sha256": ... }`.
   Verified: the list's maintainer read the code of this exact version and file for network use it does not declare, and nothing else. Not a security audit, and no guarantee.
-  A new version or file is "Not verified" until read again. Verification is never paid for, in money or
+  A new version or file is "Not verified" until read again; while an earlier version of the same plugin was verified,
+  Leonote shows it as "Verified before" (that version was read, this one not yet). Verification is never paid for, in money or
   anything else. A plugin by the list's maintainer says so in its description.
+
+## Themes
+
+A theme is a row in the list's top-level `"themes"` array: `id` (lower-case letters, numbers and `-`), `name`, `author`,
+`description`, `version`, and `dark`, `light` or both, each a set of Leonote's colour names with plain colours
+(`#rgb`, `#rrggbb`, `#rrggbbaa` or `rgb()`/`rgba()`):
+
+```json
+{ "id": "forest", "name": "Forest", "author": "Your name", "version": "1.0.0", "description": "Deep greens.",
+  "dark": { "bg": "#0f1511", "surface": "#141c17", "text": "#e3ece5", "accent": "#6fcf8f" } }
+```
+
+The names: `bg`, `bg-2`, `surface`, `surface-2`, `hover`, `active`, `line`, `line-strong`, `text`, `text-2`, `text-3`,
+`text-4`, `accent`, `accent-fg`, `danger`, `ok`, `toast-bg`, `agent`, `outside`, `p-high`, `p-medium`, `p-low`. Leonote
+drops anything else, so a theme holds colours and nothing that runs or connects. Rules 3, 5 and 7 above apply to themes
+too. A mode a theme leaves out keeps Leonote's own colours. A list someone adds in their store may carry themes as well.
 
 Anyone can report a plugin on the list's issue page, which each row's Report button opens. A plugin that breaks these
 rules may be taken off the list. Removing it from the list does not remove it from anyone's computer. If a plugin on the

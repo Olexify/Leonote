@@ -5,6 +5,7 @@
 import { h } from "./util.js";
 import { icon } from "./icons.js";
 import { fmtSize } from "./fileview.js";
+import { confirmDialog } from "./ui.js";
 
 const MIN_PASSWORD = 8;
 
@@ -70,7 +71,7 @@ export async function createBackup(app) {
     await host.saveDone(path);
     if (typeof t === "function") t();
     const skipped = (r.skipped || []).length;
-    app.toast(`Backup saved · ${fmtSize(r.bytes)} · ${(r.data_files || []).length} data files${includeVault ? `, ${r.vault_files ?? 0} notes and files` : ""}${skipped ? ` · ${skipped} could not be read and were left out` : ""}`, { ms: 8000, action: { label: "Show", run: () => host.externalReveal(path).catch(() => {}) } });
+    app.toast(`Backup saved · ${fmtSize(r.bytes)} · ${(r.data_files || []).length} data files${includeVault ? `, ${r.vault_files ?? 0} notes and files` : ""}${skipped ? ` · ${skipped} could not be read and were left out` : ""}`, { ms: 8000, action: document.documentElement.classList.contains("is-phone") ? undefined : { label: "Show", run: () => host.externalReveal(path).catch(() => {}) } });
   } catch (e) {
     if (typeof t === "function") t();
     app.toast("Could not make the backup: " + e, { kind: "error" });
@@ -122,11 +123,39 @@ export async function restoreBackup(app) {
     await app.flushAll();
     const r = await host.backupImport(String(path), password, !!ok.vault && !!m.includes_vault);
     const files = r && r.vault_files ? ` · ${r.vault_files} notes and files written` : "";
-    app.toast(`Restored${files}. Leonote restarts…`, { ms: 3000 });
-    setTimeout(() => host.restart(), 900);
+    const phone = document.documentElement.classList.contains("is-phone"); // a phone cannot restart itself: it closes
+    app.toast(`Restored${files}. ${phone ? "Leonote closes now: open it again to see the backup." : "Leonote restarts…"}`, { ms: phone ? 6000 : 3000 });
+    setTimeout(() => host.restart(), phone ? 4000 : 900);
   } catch (e) {
     // the notes come first and the data files last: stopped in the notes, tasks and settings are as they were (the
     // notes written are back in place of the old ones, which are in .trash)
     app.toast("Could not restore all of it: " + e, { kind: "error", ms: 12000 });
   }
+}
+
+/** "Undo the last restore": shown only when a restore set data aside here. Itself a restore, so it can be undone too. */
+export function undoRestoreButton(app) {
+  const host = app.host;
+  const btn = h("button", { class: "btn", hidden: true, onclick: async () => {
+    const ok = await confirmDialog("Undo the last restore?", `Tasks, habits, focus areas, stats and settings go back to how they were before the restore of ${when}. What is here now is kept aside first, so this can be undone the same way. Notes the restore replaced are in the trash.`, { ok: "Undo and restart", danger: false });
+    if (!ok) return;
+    try {
+      await app.flushAll();
+      await host.restoreUndo();
+      const phone = document.documentElement.classList.contains("is-phone");
+      app.toast(`Put back as it was before the restore. ${phone ? "Leonote closes now: open it again." : "Leonote restarts…"}`, { ms: phone ? 6000 : 3000 });
+      setTimeout(() => host.restart(), phone ? 4000 : 900);
+    } catch (e) {
+      app.toast("Could not undo the restore: " + e, { kind: "error", ms: 12000 });
+    }
+  } }, icon("undo"), "Undo the last restore");
+  let when = "";
+  host.restoreUndoInfo().then((at) => {
+    if (!at) return;
+    const m = /^(\d{4}-\d\d-\d\d) (\d\d)(\d\d)/.exec(at);
+    when = m ? `${m[1]} ${m[2]}:${m[3]}` : at;
+    btn.title = `Back to before the restore of ${when}`;
+    btn.hidden = false;
+  }).catch(() => {});
+  return btn;
 }

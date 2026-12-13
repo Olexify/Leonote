@@ -2,7 +2,7 @@
 // {habits:[{id,name,created}], log:{"YYYY-MM-DD":[ids]}} and any other key
 // in the file is preserved untouched.
 
-import { h, dayKey, addDays, parseDay, uuid, debounce } from "./util.js";
+import { h, dayKey, addDays, parseDay, uuid, debounce, fmtDay } from "./util.js";
 import { icon } from "./icons.js";
 import { inlineEdit, menu } from "./ui.js";
 import { mountQuits } from "./quits.js";
@@ -109,7 +109,7 @@ export function mountHabits(app, el) {
           days.map((x) => {
             const k = dayKey(x);
             const on = (d.log[k] || []).includes(hb.id);
-            return h("button", { class: "hg-cell" + (on ? " is-on" : "") + (k === today ? " is-today" : ""), title: k, onclick: () => app.toggleHabit(hb.id, k) }, icon("check"));
+            return h("button", { class: "hg-cell" + (on ? " is-on" : "") + (k === today ? " is-today" : ""), title: fmtDay(x), "aria-pressed": String(on), onclick: () => app.toggleHabit(hb.id, k) }, icon("check"));
           })),
         h("button", { class: "icon-btn hg-more", title: "More (or right-click the row)", onclick: (e) => menu(0, 0, items(), { anchor: e.currentTarget }) }, icon("more")));
     });

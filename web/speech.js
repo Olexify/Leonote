@@ -13,7 +13,20 @@ export const SPEECH = [
   { id: "mistral", name: "Mistral · Voxtral", base: "https://api.mistral.ai/v1", keyId: "speech-mistral", keyHint: "console.mistral.ai › API keys",
     models: { fast: ["voxtral-mini-latest", "Voxtral Mini - $0.12/h"], best: ["voxtral-mini-latest", "Voxtral Mini - the one model, strong on European languages"] } },
 ];
-export const speechOf = (id) => SPEECH.find((s) => s.id === id) || SPEECH[0];
+const onPhone = () => typeof document !== "undefined" && document.documentElement.classList.contains("is-phone");
+/** The ears for a provider id. A phone has neither Windows' recogniser nor the Whisper module (a Windows
+ *  download): there the first cloud model stands in, and Settings offers only the cloud ones. */
+export const speechOf = (id, phone = onPhone()) => {
+  const x = SPEECH.find((s) => s.id === id) || SPEECH[0];
+  return phone && !x.keyId ? SPEECH.find((s) => s.keyId) : x;
+};
+/** What is missing before a clip can be heard: "" when the provider needs no key or one is saved. */
+export async function missingKey(app, sp) {
+  if (!sp.keyId) return "";
+  const ids = [sp.keyId, ...(app.settings.aiProviders || []).filter((p) => p.preset === sp.id).map((p) => p.id)];
+  const have = await app.host.aiKeysHave().catch(() => []);
+  return ids.some((id) => have.includes(id)) ? "" : `No ${sp.name} key yet - paste one under Settings › Speech recognition (${sp.keyHint}).`;
+}
 /** The model for a provider and tier. */
 export const modelFor = (sp, tier) => (sp.models[tier === "best" ? "best" : "fast"] || sp.models.fast || ["", ""])[0];
 
@@ -45,8 +58,8 @@ export async function transcribe(app, blob, mime) {
   const lang = (S.lang || "").trim() || null;
   if (sp.id === "local") { const r = await app.host.speechTranscribe({ base: "local", model: "", keyIds: [], audio: await b64(blob), mime, lang, prompt: null }); return r && r.text ? r.text : ""; }
   const ids = [sp.keyId, ...(app.settings.aiProviders || []).filter((p) => p.preset === sp.id).map((p) => p.id)];
-  const have = await app.host.aiKeysHave().catch(() => []);
-  if (!ids.some((id) => have.includes(id))) { app.openSettings && app.openSettings("Speech recognition"); throw new Error(`No ${sp.name} key yet - paste one under Settings › Speech recognition (${sp.keyHint}).`); }
+  const miss = await missingKey(app, sp);
+  if (miss) { app.openSettings && app.openSettings("Speech recognition"); throw new Error(miss); }
   const r = await app.host.speechTranscribe({ base: sp.base, model, keyIds: ids, audio: await b64(blob), mime, lang: (S.lang || "").trim() || null, prompt: (S.prompt || "").trim() || null });
   return r && r.text ? r.text : "";
 }

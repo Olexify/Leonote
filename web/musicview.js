@@ -450,7 +450,7 @@ export function mountMusic(app, el) {
   function paintTabs() {
     const c = counts();
     tabsEl.replaceChildren(...[["music", "Music", icon("music")], ["videos", "Videos", icon("film")], ["youtube", "Online", icon("globe")], ["playlists", "Playlists", gi("playlist")]].map(([id, label, ic]) =>
-      h("button", { class: "seg" + (tab === id ? " is-active" : ""), role: "tab", onclick: () => setTab(id) }, ic, label, c[id] ? h("span", { class: "seg-count", text: String(c[id]) }) : null)));
+      h("button", { class: "seg" + (tab === id ? " is-active" : ""), role: "tab", title: label, onclick: () => setTab(id) }, ic, label, c[id] ? h("span", { class: "seg-count", text: String(c[id]) }) : null)));
     sortBtn.replaceChildren(icon("list"), (SORTS.find(([id]) => id === curSort()) || SORTS[0])[1] + (tab === "youtube" && onlineShow !== "all" ? ` · ${SHOWS.find(([id]) => id === onlineShow)[1]}` : "") + (tab === "youtube" && onlyPl().length ? ` · ${onlyPl().length} playlist${onlyPl().length > 1 ? "s" : ""}` : ""));
     sortBtn.title = `Sort: ${(SORTS.find(([id]) => id === curSort()) || SORTS[0])[1]}`;
     dirBtn.hidden = curSort() === "random" || curSort() === "custom" || sortBtn.hidden;
@@ -1591,7 +1591,7 @@ Click to play · Bring back puts it in Online media again`, onclick: () => M.pla
       goneOne ? { label: "Find it again on YouTube", icon: "search", run: () => searchFor((M.online.entry(key) || {}).title || "") } : null,
       goneOne ? { label: "Search for it on…", icon: "globe", sub: SEARCH_SITES.map((site) => ({ label: site[0], run: () => searchFor((M.online.entry(key) || {}).title || "", site) })) } : null,
       goneOne ? { label: "Replace with another video…", icon: "swap", run: () => replaceGone(key) } : null,
-      goneOne ? { label: "Copy the name", icon: "clipboard", run: () => navigator.clipboard.writeText((M.online.entry(key) || {}).title || "").then(() => app.toast("Copied", { ms: 1200 })) } : null,
+      goneOne ? { label: "Copy name", icon: "clipboard", run: () => app.copyOut((M.online.entry(key) || {}).title || "", "Name copied") } : null,
       goneOne ? "sep" : null,
       { label: many ? `Play ${keys.length}` : "Play", icon: "play", run: () => (many ? playL(keys, 0) : queueAt >= 0 ? M.playAt(queueAt) : playFrom(all, key)) },
       queueAt >= 0 ? { label: "Remove from the queue", icon: "minus", run: () => M.removeAt(queueAt) } : null,
@@ -1609,7 +1609,7 @@ Click to play · Bring back puts it in Online media again`, onclick: () => M.pla
         const r = await ytTitle(ytIdOf(key));
         if (r && r.authorUrl) openHere(r.authorUrl); else app.toast(r && r.gone ? "The video is gone - so is the way to its channel" : "YouTube did not say whose it is", { ms: 2400 });
       } } : null,
-      !many && online ? { label: "Copy link", icon: "link", run: () => { navigator.clipboard.writeText(link); app.toast("Link copied", { ms: 1400 }); } } : null,
+      !many && online ? { label: "Copy link", icon: "link", run: () => { app.copyOut(link, "Link copied"); } } : null,
       // only direct links to files: never for video sites
       !many && isUrl(key) ? { label: "Save to vault…", icon: "save", run: () => saveToVault(key, anchor, { clientX: x, clientY: y }) } : null,
       pl ? { label: "Remove from playlist", icon: "minus", danger: true, run: () => {
@@ -2327,9 +2327,9 @@ Click to play · Bring back puts it in Online media again`, onclick: () => M.pla
     const abs = lib ? (M.libraries.entry(key) || {}).abs || libPath(key) : key;
     if (!many && !isOnline(key)) out.push(
       lib ? null : { label: "Open file", icon: "file", run: () => app.openFile(key, { newTab: true }) },
-      { label: "Open in default app", icon: "reveal", run: () => (lib ? app.host.externalOpenInApp(abs) : app.host.openPath(key)).catch((e) => app.toast(String(e), { kind: "error" })) },
+      { label: "Open in the default app", icon: "reveal", run: () => (lib ? app.host.externalOpenInApp(abs) : app.host.openPath(key)).catch((e) => app.toast(String(e), { kind: "error" })) },
       { label: "Show in Explorer", icon: "folder", run: () => (lib ? app.host.externalReveal(abs).catch((e) => app.toast(String(e), { kind: "error" })) : app.reveal(key)) },
-      { label: "Copy path", icon: "link", run: () => { navigator.clipboard.writeText(abs); app.toast("Path copied", { ms: 1400 }); } });
+      { label: "Copy path", icon: "link", run: () => { app.copyOut(abs, "Path copied"); } });
     const mine = vaultKeys(keys);
     if (!many && !lib) out.push({ label: "Rename", icon: "edit", keys: "F2", run: () => renameItem(key) });
     if (mine.length && mine.length === keys.length) out.push(

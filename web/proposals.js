@@ -248,7 +248,7 @@ export function mountProposals(app) {
           h("p", { class: "pr-meta", text: "Accept, then play it in the video editor - Ctrl+Z there puts it back as it was." }),
           h("details", {}, h("summary", { text: "The project's text" }), diff)) : diff].filter(Boolean));
     }
-    back.append(h("div", { class: "dlg pr-dlg" },
+    back.append(h("div", { class: "dlg pr-dlg", role: "dialog", "aria-modal": "true" },
       h("div", { class: "pr-top" }, h("h3", { class: "dlg-title" }, icon("sparkles"), " Proposed edits"),
         h("span", { class: "pr-meta", text: "Agents asked to change these notes. Nothing changes until you accept." }),
         h("span", { class: "fit-fill" }),

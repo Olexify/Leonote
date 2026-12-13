@@ -21,7 +21,7 @@ const free = (c) => { if (c) { c.width = 1; c.height = 1; } };
 const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 
 function sheetShell(title, { wide = false } = {}) {
-  const sheet = h("div", { class: "pt-sheet" + (wide ? " is-wide" : "") });
+  const sheet = h("div", { class: "pt-sheet" + (wide ? " is-wide" : ""), role: "dialog", "aria-modal": "true" });
   let onClose = null;
   let closed = false;
   const close = (v) => {
@@ -39,7 +39,7 @@ function sheetShell(title, { wide = false } = {}) {
     if (!/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) e.stopPropagation();
   };
   document.addEventListener("keydown", onEsc, true);
-  const head = h("header", { class: "pt-sheet-head" }, h("h2", { text: title }), h("button", { class: "pt-icon", title: "Close", onclick: () => close(null) }, icon("x")));
+  const head = h("header", { class: "pt-sheet-head" }, h("h2", { text: title }), h("button", { class: "pt-icon", title: "Close (Esc)", onclick: () => close(null) }, icon("x")));
   sheet.append(head);
   document.body.append(back);
   requestAnimationFrame(() => back.classList.add("is-in"));

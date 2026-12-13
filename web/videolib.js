@@ -225,7 +225,7 @@ export function mountLibrary(app, { kindOf, mediaRe, poolDir, onAdd, importInto,
           "sep",
           { label: "Show in the file tree", icon: "folder", run: () => app.revealInTree(f.path) },
           { label: "Show in Explorer", icon: "reveal", run: () => app.reveal(f.path) },
-          { label: "Copy its path", icon: "clipboard", run: () => navigator.clipboard.writeText(f.path) },
+          { label: "Copy path", icon: "link", run: () => app.copyOut(f.path, "Path copied") },
         ]); } }, thumb, h("span", { class: "ve-lib-name", text: name }));
       it.addEventListener("dragstart", (e) => { e.dataTransfer.setData("application/x-leonote-paths", JSON.stringify([f.path])); e.dataTransfer.effectAllowed = "copy"; });
       return it;

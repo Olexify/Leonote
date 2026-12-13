@@ -5,7 +5,7 @@
 import { h } from "./util.js";
 import { icon } from "./icons.js";
 import { LANGS, currentLang, setLang, rememberLang } from "./i18n.js";
-import { ACCENTS } from "./settingsdata.js";
+import { ACCENTS, ACCENT_NAMES } from "./settingsdata.js";
 
 const STEP_KEY = "leonote.onboarding-step"; // the step to go on at, across the reload a language change makes
 const LAST = 4;
@@ -63,6 +63,7 @@ export function openOnboarding(app, { again = false } = {}) {
   const foot = (next, nextLabel = "Continue") => h("div", { class: "ob-foot" }, dots(), h("span", { class: "ob-gap" }),
     h("button", { class: "btn btn-primary ob-next", onclick: next, autofocus: true }, nextLabel, icon("forward")));
 
+  const phone = () => document.documentElement.classList.contains("is-phone");
   function paint() {
     const S = app.settings;
     let body;
@@ -70,7 +71,7 @@ export function openOnboarding(app, { again = false } = {}) {
       // the language: each in its own words, the one in use already picked; another one redraws the window in it
       const now = currentLang();
       body = [
-        head("Welcome to Leonote", "Your notes, tasks and the rest of your day - in plain files on this computer. First, your language:"),
+        head("Welcome to Leonote", phone() ? "Your notes, tasks and the rest of your day - in plain files on this phone. First, your language:" : "Your notes, tasks and the rest of your day - in plain files on this computer. First, your language:"),
         h("div", { class: "ob-langs" }, LANGS.map(([code, name]) => h("button", { class: "ob-lang" + (code === now ? " is-on" : ""), lang: code,
           onclick: () => { if (code === now) { rememberLang(code); return go(1); } try { localStorage.setItem(STEP_KEY, "1"); } catch {} setLang(code, app); } },
           h("span", { class: "ob-lang-name", text: name }), code === now ? icon("check") : null))),
@@ -82,7 +83,7 @@ export function openOnboarding(app, { again = false } = {}) {
         head("How it looks", "Light or dark, and a colour of your own. Both change any time in Settings."),
         h("div", { class: "ob-row" }, theme("dark", "Dark", "moon"), theme("light", "Light", "sun"), theme("system", "System", "monitor")),
         h("div", { class: "ob-accents" }, ["amber", "violet", "blue", "teal", "rose", "graphite"].map((k) =>
-          h("button", { class: "ob-accent" + (S.accent === k || (!S.accent && k === "amber") ? " is-on" : ""), style: { "--c": ACCENTS[k] }, "aria-label": k, onclick: () => { app.setSetting("accent", k); paint(); } }))),
+          h("button", { class: "ob-accent" + (S.accent === k || (!S.accent && k === "amber") ? " is-on" : ""), style: { "--c": ACCENTS[k] }, "aria-label": ACCENT_NAMES[k], title: ACCENT_NAMES[k], onclick: () => { app.setSetting("accent", k); paint(); } }))),
         foot(() => go(2)),
       ];
     } else if (step === 2) {
@@ -90,7 +91,7 @@ export function openOnboarding(app, { again = false } = {}) {
       const picked = new Set(USES.filter((u) => u[3].some((id) => !hidden.has(id))).map((u) => u[0]));
       const flip = (k) => { picked.has(k) ? picked.delete(k) : picked.add(k); app.setSetting("navHidden", hiddenFor(picked, S.navHidden || [])); paint(); };
       body = [
-        head("What will you use it for?", "Notes are always there. Pick the rest; the others hide from the sidebar and come back with a right-click on it."),
+        head("What will you use it for?", phone() ? "Notes are always there. Pick the rest; the others hide from the side menu, and More at the bottom still has every one." : "Notes are always there. Pick the rest; the others hide from the sidebar and come back with a right-click on it."),
         h("div", { class: "ob-uses" }, USES.map(([k, label, ic]) => h("button", { class: "ob-choice ob-use" + (picked.has(k) ? " is-on" : ""), "aria-pressed": String(picked.has(k)), onclick: () => flip(k) },
           icon(ic), h("span", { text: label })))),
         foot(() => go(3)),
@@ -98,14 +99,18 @@ export function openOnboarding(app, { again = false } = {}) {
     } else if (step === 3) {
       const root = String(app.vault.root || "");
       const vaults = h("div", { class: "ob-vaults" });
-      body = [
+      // a phone keeps the notes in Leonote's own storage: no folder to show, no Obsidian to switch to
+      body = phone() ? [
+        head("Where your notes live", "On this phone, as plain Markdown files. Settings › Backup carries every note to a computer and back - they stay yours."),
+        foot(() => go(4)),
+      ] : [
         head("Where your notes live", "Plain Markdown files in this folder. Back it up, sync it, or open it in another app - they stay yours."),
         h("div", { class: "ob-path", title: root }, icon("folder"), h("span", { text: root || "LeoNote" })),
         vaults,
         foot(() => go(4)),
       ];
       // an Obsidian vault already on this computer can be used as it is
-      Promise.resolve(app.host.vaultCandidates ? app.host.vaultCandidates() : []).catch(() => []).then((list) => {
+      if (!phone()) Promise.resolve(app.host.vaultCandidates ? app.host.vaultCandidates() : []).catch(() => []).then((list) => {
         const norm = (p) => String(p).replace(/[\\/]+$/, "").toLowerCase();
         const other = (list || []).filter((v) => v.exists && norm(v.path) !== norm(root));
         if (!other.length || step !== 3) return;
@@ -114,12 +119,20 @@ export function openOnboarding(app, { again = false } = {}) {
       });
     } else {
       const tip = (keys, what) => h("div", { class: "ob-tip" }, h("kbd", { text: keys }), h("span", { text: what }));
+      const tap = (ic, what) => h("div", { class: "ob-tip" }, h("kbd", {}, icon(ic)), h("span", { text: what }));
       body = [
-        head("Three keys are enough to start", "Everything else is found from these - this tour too, under Ctrl P."),
-        h("div", { class: "ob-tips" },
-          tip("Ctrl O", "Jump to any note, or make a new one by typing its name"),
-          tip("Ctrl P", "Every command, by its name"),
-          tip("Ctrl F", "Find, wherever you are")),
+        ...(phone() ? [
+          head("Three taps are enough to start", "Everything else is under More, at the bottom right."),
+          h("div", { class: "ob-tips" },
+            tap("search", "Jump to any note, or make a new one by typing its name"),
+            tap("calendar", "Today: today's note"),
+            tap("folder", "Notes: every note and folder"))]
+        : [
+          head("Three keys are enough to start", "Everything else is found from these - this tour too, under Ctrl P."),
+          h("div", { class: "ob-tips" },
+            tip("Ctrl O", "Jump to any note, or make a new one by typing its name"),
+            tip("Ctrl P", "Every command, by its name"),
+            tip("Ctrl F", "Find, wherever you are"))]),
         // an empty vault: straight into a first note; otherwise back to where things were
         app.vault.notes.size ? foot(finish, "Done") : foot(() => { finish(); app.newNote({}); }, "Start writing"),
       ];

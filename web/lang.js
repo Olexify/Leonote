@@ -22,9 +22,22 @@
   }
   document.documentElement.lang = code;
   window.__leoLang = code;
-  window.__tr = function (s) { return (dict && dict[s]) || s; };
+  // a phone has no right-click (util.js says "long-press" in English): a translation of the long-press wording wins
+  // there, and until one exists the right-click one is kept
+  var touch = /Android|iPhone|iPad/i.test(navigator.userAgent || "") || typeof location !== "undefined" && /[?&]phone(=|&|$)/.test(location.search || "");
+  var phoneKey = function (s) { return s.replace(/(?<!Ctrl[+ ])(R|r)ight-click/g, function (m, r) { return (r === "R" ? "L" : "l") + "ong-press"; }); };
+  var look = function (s) { return dict && (touch && s.indexOf("ight-click") >= 0 && dict[phoneKey(s)] || dict[s]); };
+  window.__tr = function (s) { return look(s) || s; };
   window.__trf = function (pattern, parts) {
-    var p = (dict && dict[pattern]) || pattern;
+    var p = look(pattern) || pattern;
+    // a translation can choose a word by the number: "{0} {0|one:Tag|other:Tage}" (forms named as Intl.PluralRules names them)
+    p = p.replace(/\{(\d+)\|([^{}]*)\}/g, function (m, i, body) {
+      var forms = {}, n = Number(parts[i]);
+      body.split("|").forEach(function (f) { var j = f.indexOf(":"); if (j > 0) forms[f.slice(0, j)] = f.slice(j + 1); });
+      var cat = "other";
+      try { if (isFinite(n)) cat = new Intl.PluralRules(code === "pt" ? "pt-BR" : code).select(n); } catch (e) {}
+      return forms[cat] !== undefined ? forms[cat] : forms.other !== undefined ? forms.other : m;
+    });
     return p.replace(/\{(\d+)\}/g, function (m, i) { return parts[i] === undefined ? m : String(parts[i]); });
   };
   if (!dict) return;

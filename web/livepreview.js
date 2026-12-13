@@ -4,7 +4,7 @@
 
 import { syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap } from "@codemirror/view";
-import { StateEffect, StateField, Prec, Transaction } from "@codemirror/state";
+import { StateEffect, StateField, Prec, Transaction, EditorState, EditorSelection } from "@codemirror/state";
 import { undo, redo } from "@codemirror/commands";
 import { WIKI_RE, TAG_RE, isTagName, findHighlights, tableCellHtml, isWebPicture } from "./mdparse.js";
 import { embedAt, setEmbedWidth, embedSide, setEmbedSide } from "./images.js";
@@ -536,6 +536,12 @@ class FloatBreak extends WidgetType {
   ignoreEvent() { return false; }
 }
 const floatBreak = new FloatBreak();
+class FloatTail extends WidgetType {
+  eq() { return true; }
+  toDOM() { const s = document.createElement("span"); s.className = "cm-float-tail"; return s; }
+  ignoreEvent() { return false; }
+}
+const floatTailMark = new FloatTail();
 
 class MediaWidget extends WidgetType {
   constructor(hit, width, opts, side) { super(); this.hit = hit; this.width = width; this.opts = opts; this.side = side || ""; }
@@ -637,9 +643,12 @@ class MediaWidget extends WidgetType {
       if (e.target.closest(".nv-row, .nv-seek")) return;
       e.preventDefault();
       if (e.detail > 1) return;
+      // its left edge: the caret goes before it, like a picture's (nothing plays)
+      if (!(e.ctrlKey || e.metaKey || e.shiftKey) && onLeftEdge(e.clientX, player.box.getBoundingClientRect())) { const r = range(); if (r) { view.dispatch({ selection: { anchor: r.from }, userEvent: "select.pointer" }); view.focus(); } return; }
       pick(e);
       if (!audio && !(e.ctrlKey || e.metaKey || e.shiftKey)) player.toggle();
     });
+    player.box.addEventListener("mousemove", (e) => { player.box.style.cursor = !e.target.closest(".nv-row, .nv-seek") && onLeftEdge(e.clientX, player.box.getBoundingClientRect()) ? "text" : ""; });
     if (!audio) player.box.addEventListener("dblclick", (e) => { if (e.target.closest(".nv-row, .nv-seek")) return; e.preventDefault(); player.fullscreen(); });
     wrap.addEventListener("contextmenu", (e) => {
       e.preventDefault();
@@ -900,6 +909,9 @@ function pictureHeights(opts) {
 
 export const shownPics = new Set(); // web pictures loaded with a click: they stay loaded while Leonote runs
 
+/** A click this near a picture's left edge (8% of its width, 4-12 px) means "before it", not "pick it". */
+export const onLeftEdge = (x, rect) => x - rect.left < Math.min(12, Math.max(4, rect.width * 0.08));
+
 class ImageWidget extends WidgetType {
   constructor(src, width, alt, opts, side = "", link = "") { super(); this.src = src; this.width = width; this.alt = alt; this.opts = opts; this.side = side; this.link = link; }
   eq(o) { return o.src === this.src && o.width === this.width && o.side === this.side && o.link === this.link; }
@@ -1026,12 +1038,16 @@ class ImageWidget extends WidgetType {
     const write = (r, text) => view.dispatch({ changes: { from: r.from, to: r.to, insert: text }, annotations: KeepPick.of(true), userEvent: "input" });
 
     img.title = "Click to pick · double-click to open";
+    img.addEventListener("mousemove", (e) => { img.style.cursor = onLeftEdge(e.clientX, img.getBoundingClientRect()) ? "text" : ""; });
     img.addEventListener("click", (e) => {
       e.preventDefault();
       if (e.detail > 1) return; // the second half of a double click
       const r = range();
       if (!r) return;
       const mod = e.ctrlKey || e.metaKey || e.shiftKey;
+      // a plain click on its left edge puts the caret before the picture (a picture that starts the line
+      // leaves no text there to click)
+      if (!mod && onLeftEdge(e.clientX, img.getBoundingClientRect())) { view.dispatch({ selection: { anchor: r.from }, userEvent: "select.pointer" }); view.focus(); return; }
       const had = pickedOf(view.state);
       // a click that only puts a menu away (the picture's own right-click menu,
       // most of all) opens nothing
@@ -1336,6 +1352,9 @@ function build(view, opts) {
     if (doc.sliceString(ln.from, from).replace(/^\s*(?:[-*+]|\d{1,3}[.)])\s+/, "").trim()) deco.push(Decoration.widget({ widget: floatBreak, side: -1 }).range(from));
     columnEnd(ln);
   };
+  // a floated embed that ends its line: a zero-width mark after it, so the caret at the line's end is drawn
+  // where typing goes (beside the picture), not as a tall bar on the picture's edge
+  const floatTail = (to, side) => { if (side && !doc.sliceString(to, doc.lineAt(to).to).trim()) deco.push(Decoration.widget({ widget: floatTailMark, side: 1 }).range(doc.lineAt(to).to)); };
   // The column beside a floated embed ends at the first blank line under it:
   // that line reaches down past the picture, so the paragraph after it starts
   // below - not beside a picture it has nothing to do with. The clearing is
@@ -1574,7 +1593,7 @@ function build(view, opts) {
             const parts = alt ? alt[1].split("|") : [""];
             const aw = parts.slice(1).map((p) => p.trim()).find((p) => /^\d+$/.test(p));
             const as = stacked(ref.from) ? "" : (parts.slice(1).map((p) => p.trim().toLowerCase()).find((p) => p === "left" || p === "right") || autoSide(ref.from, ref.to));
-            if (url) { frontBreak(ref.from, as); deco.push(Decoration.replace({ widget: new ImageWidget(url, aw ? +aw : 0, parts[0], opts, as) }).range(ref.from, ref.to)); }
+            if (url) { frontBreak(ref.from, as); floatTail(ref.to, as); deco.push(Decoration.replace({ widget: new ImageWidget(url, aw ? +aw : 0, parts[0], opts, as) }).range(ref.from, ref.to)); }
             return false;
           }
           case "URL": {
@@ -1664,7 +1683,7 @@ function build(view, opts) {
               // number stays where it was and the text runs down the other side
               const lead = line.text.slice(0, m.index - 1);
               if (side === "left" && /^\s*(?:[-*+]|\d{1,3}[.)])\s+$/.test(lead) && !touches(line.from, a - 1)) deco.push(Decoration.mark({ class: "cm-float-lead" }).range(line.from + (lead.length - lead.trimStart().length), a - 1));
-              frontBreak(a - 1, side);
+              frontBreak(a - 1, side); floatTail(b, side);
               deco.push(Decoration.replace({ widget: new ImageWidget(url, ws ? +ws : 0, target, opts, side, link) }).range(a - 1, b));
               continue;
             }
@@ -1678,7 +1697,7 @@ function build(view, opts) {
           if (moment != null) {
             const al = m[3] && m[3].trim() ? m[3] : null;
             deco.push(hide.range(a, al ? b - 2 - al.length : a + 2));
-            deco.push(Decoration.mark({ class: cls + " cm-stamp", attributes: { "data-link": target, "data-t": String(moment), title: "Jump to this moment · Ctrl-click opens the file" } }).range(al ? b - 2 - al.length : a + 2, b - 2));
+            deco.push(Decoration.mark({ class: cls + " cm-stamp", attributes: { "data-link": target, "data-t": String(moment), title: "Jump to this moment · Ctrl+click opens the file" } }).range(al ? b - 2 - al.length : a + 2, b - 2));
             deco.push(hide.range(b - 2, b));
             continue;
           }
@@ -1745,6 +1764,17 @@ function holdReveal(view) {
   };
   document.addEventListener("mouseup", done, true);
 }
+
+// a caret at the end of a line that ends with a picture leans forward (assoc 1): drawn at the floated picture's
+// marker after it (floatTail), where typing goes, not as a tall bar on the picture's own edge
+export const endsWithEmbed = (text) => /(?:!\[\[[^\[\]\n]*\]\]|!\[[^\]\n]*\]\([^)\n]*\))$/.test(text);
+const caretAfterEmbed = EditorState.transactionFilter.of((tr) => {
+  const sel = tr.selection;
+  if (!sel || sel.ranges.length !== 1 || !sel.main.empty || sel.main.assoc >= 0) return tr;
+  const h = sel.main.head, line = tr.newDoc.lineAt(h);
+  if (h !== line.to || !endsWithEmbed(line.text)) return tr;
+  return [tr, { selection: EditorSelection.create([EditorSelection.cursor(h, 1)]), sequential: true }];
+});
 
 export function livePreview(opts) {
   const plugin = ViewPlugin.fromClass(
@@ -1958,7 +1988,7 @@ export function livePreview(opts) {
       if (n) opts.toast(`${n > 1 ? `${n} picture links` : "The picture link"} left the note - the file${n > 1 ? "s stay" : " stays"}`, { ms: 7000, actions: [{ label: "Undo", run: () => { cmUndo(u.view); u.view.focus(); } }, opts.trashFiles ? deleteAction(paths, (p) => opts.trashFiles(p, u.view)) : null] });
     }
   });
-  return [inlineCopy, playerKeys, embedEditing, besideDeclined, besideTyping, imagePicking(opts), plugin, tableField, tableCopy, pictureHeights(opts), pictureGone, EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atoms || Decoration.none), besideHint, besideKeys];
+  return [caretAfterEmbed, inlineCopy, playerKeys, embedEditing, besideDeclined, rowTyping, besideTyping, imagePicking(opts), plugin, tableField, tableCopy, pictureHeights(opts), pictureGone, EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atoms || Decoration.none), besideHint, besideKeys];
 }
 
 /* ── writing beside a picture ──────────────────────────────────────────────
@@ -2017,7 +2047,12 @@ const besideTyping = EditorView.inputHandler.of((view, from, to, text) => {
   // not in the middle of an input method's composition (Japanese, Chinese...): a space put in then breaks it
   if (view.composing || !text || /^[\r\n]+$/.test(text) || from !== to) return false;
   const r = lonePicture(view.state);
-  if (!r || from !== r.line.to || declined(view.state, r.from)) return false;
+  if (!r || from !== r.line.to) return false;
+  // told no (Tab): the text starts the line below - written on the picture's own line it sat beside it anyway
+  if (declined(view.state, r.from)) {
+    view.dispatch({ changes: { from, insert: "\n" + text }, selection: { anchor: from + 1 + text.length }, userEvent: "input.type", scrollIntoView: true });
+    return true;
+  }
   const lead = from > r.to || /^\s/.test(text) ? "" : " ";
   view.dispatch({
     changes: [{ from, insert: lead + text }],
@@ -2025,6 +2060,17 @@ const besideTyping = EditorView.inputHandler.of((view, from, to, text) => {
     userEvent: "input.type",
     scrollIntoView: true,
   });
+  return true;
+});
+
+// a row of pictures has no room beside it: typed at the row's end, text starts the line below
+// (written into the row's line, it broke the row up, one picture under another)
+export const isPictureRow = (text) => PICTURE_LINE.test(text) && (text.match(/!\[/g) || []).length > 1;
+const rowTyping = EditorView.inputHandler.of((view, from, to, text) => {
+  if (view.composing || !text || /^[\r\n]+$/.test(text) || from !== to) return false;
+  const line = view.state.doc.lineAt(from);
+  if (from !== line.to || !isPictureRow(line.text)) return false;
+  view.dispatch({ changes: { from, insert: "\n" + text }, selection: { anchor: from + 1 + text.length }, userEvent: "input.type", scrollIntoView: true });
   return true;
 });
 
@@ -2057,8 +2103,12 @@ const besideKeys = Prec.high(keymap.of([{ key: "Tab", run: (view) => {
   }
   const f = floatedPicture(view.state);
   if (!f) return false;
-  // beside it only because text follows it: Tab says below, Tab again says beside
-  if (!f.side) { view.dispatch({ effects: declineBeside.of({ at: f.from, on: !declined(view.state, f.from) }) }); return true; }
+  // beside it only because text follows it: Tab moves that text to the line below
+  if (!f.side) {
+    const at = f.to + (/^ /.test(view.state.doc.sliceString(f.to, f.to + 1)) ? 1 : 0);
+    view.dispatch({ changes: { from: f.to, to: at, insert: "\n" }, effects: declineBeside.of({ at: f.from, on: false }), userEvent: "input" });
+    return true;
+  }
   // beside the picture already: Tab drops the text back under it - and Tab
   // once more, on a picture that was told no, puts it beside again
   const next = setEmbedSide(f.text, f.side ? "" : "left");

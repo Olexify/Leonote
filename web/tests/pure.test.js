@@ -489,3 +489,27 @@ test("a skill's if= is split before its values are filled in: a value cannot tur
   assert.equal(holdsIn("{{x}} == yes", { x: "YES" }), true);
   assert.equal(holdsIn("{{x}} != yes", { x: "no" }), true);
 });
+
+test("a click on a picture's left edge goes before it", async () => {
+  const { onLeftEdge } = await import("../livepreview.js");
+  const r = { left: 100, width: 400 };
+  assert.equal(onLeftEdge(105, r), true);
+  assert.equal(onLeftEdge(115, r), false); // capped at 12 px
+  assert.equal(onLeftEdge(103, { left: 100, width: 30 }), true); // at least 4 px on a small one
+  assert.equal(onLeftEdge(105, { left: 100, width: 30 }), false);
+});
+
+test("a line ending with a picture is known, so its end caret leans forward", async () => {
+  const { endsWithEmbed } = await import("../livepreview.js");
+  assert.equal(endsWithEmbed("![[pic.png|left]]"), true);
+  assert.equal(endsWithEmbed("text ![](data:image/png;base64,AA)"), true);
+  assert.equal(endsWithEmbed("![[pic.png]] after"), false);
+  assert.equal(endsWithEmbed("![[pic.png]] "), false);
+});
+
+test("a row of pictures is told apart from one picture", async () => {
+  const { isPictureRow } = await import("../livepreview.js");
+  assert.equal(isPictureRow("![[a.png]] ![[b.png]]"), true);
+  assert.equal(isPictureRow("![[a.png]]"), false);
+  assert.equal(isPictureRow("![[a.png]] ![[b.png]] text"), false);
+});

@@ -107,6 +107,18 @@ fn sanitize(w: &str) -> String {
     if s.is_empty() { "unknown".into() } else { s }
 }
 
+/// Waits (at most `max`) while the app compacts the task logs. Compaction trims each log by a count of bytes; a line
+/// another process appends in the moment between its read and its trim would be cut. Leonote's own outside writer
+/// (the MCP tools) waits here first; a stale lock (a crashed run, over 60 s old) is not waited on.
+pub fn wait_compaction(root: &Path, max: std::time::Duration) {
+    let lock = root.join("compact.lock");
+    let start = std::time::Instant::now();
+    let fresh = || std::fs::metadata(&lock).ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).map(|d| d.as_secs() <= 60).unwrap_or(false);
+    while fresh() && start.elapsed() < max {
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+}
+
 /// Append lines to one writer's log.
 ///
 /// `read(true)` is load-bearing on Windows: `append(true)` alone grants
@@ -260,16 +272,96 @@ fn logs_in(dir: &Path) -> Vec<LogSource> {
         .collect()
 }
 
+// ── lines already compacted ─────────────────────────────────────────────────
+//
+// Compaction folds the logs into the snapshot and empties them. A sync tool can later bring an older copy of a log
+// back (a conflict copy, the other computer's copy from before the trim): its lines would then be applied again on
+// top of the snapshot and an older value would win over a newer one - a task ticked done coming back undone.
+// So compaction also writes `log/.folded-<computer>`: the snapshot it wrote (by its sha-256), then one short hash and
+// the `t` of every line it folded. The fold skips a line whose bytes match - a replay is byte-identical; a new line
+// never is. The list counts only beside the very snapshot it was written with: a sync tool that delivers it before
+// the new snapshot, or a restored older snapshot, makes it count for nothing, and the fold is as before.
+
+/// How long a folded line is remembered. A copy older than this is someone restoring it on purpose.
+const FOLDED_DAYS: i64 = 30;
+
+fn sha_hex(b: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn line_hash(line: &[u8]) -> String {
+    sha_hex(line)[..16].to_string()
+}
+
+fn folded_name() -> String {
+    let pc = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+    format!(".folded-{}", sanitize(&pc.trim().to_lowercase()))
+}
+
+/// The lines (hash -> t) that every `.folded-*` written with this exact snapshot says are in it already.
+fn folded_for(root: &Path, snapshot_bytes: &[u8]) -> std::collections::HashMap<String, String> {
+    let mut out = std::collections::HashMap::new();
+    let Ok(rd) = std::fs::read_dir(log_dir_in(root)) else { return out };
+    let mut snap_sha: Option<String> = None;
+    for e in rd.filter_map(|e| e.ok()) {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.starts_with(".folded-") || name.ends_with(".tmp") { continue; }
+        let Ok(body) = std::fs::read_to_string(e.path()) else { continue };
+        let mut lines = body.lines();
+        let Some(head) = lines.next().and_then(|l| l.strip_prefix("snapshot ")) else { continue };
+        let sha = snap_sha.get_or_insert_with(|| sha_hex(snapshot_bytes));
+        if head.trim() != sha.as_str() { continue; }
+        for l in lines {
+            let mut p = l.splitn(2, ' ');
+            if let (Some(h), Some(t)) = (p.next(), p.next()) {
+                if h.len() == 16 { out.insert(h.to_string(), t.to_string()); }
+            }
+        }
+    }
+    out
+}
+
+/// After a compaction: what was already listed for the old snapshot plus every line folded now, minus what is older
+/// than FOLDED_DAYS, written beside the new snapshot. A failure here only means a replay is not caught - never a loss.
+fn write_folded(root: &Path, old: std::collections::HashMap<String, String>, sources: &[LogSource], new_snapshot: &[u8]) {
+    let mut keep = old;
+    for s in sources {
+        for l in s.bytes[..s.consumed as usize].split(|b| *b == b'\n') {
+            let l = l.strip_suffix(b"\r").unwrap_or(l);
+            if l.iter().all(|b| b.is_ascii_whitespace()) { continue; }
+            let t = serde_json::from_slice::<Value>(l).ok().and_then(|v| v["t"].as_str().map(String::from)).unwrap_or_default();
+            keep.insert(line_hash(l), t);
+        }
+    }
+    let cut = (chrono::Local::now().naive_local() - chrono::Duration::days(FOLDED_DAYS)).format(T).to_string();
+    let mut body = format!("snapshot {}\n", sha_hex(new_snapshot));
+    for (h, t) in &keep {
+        // a stamp in another shape sorts by its text; one older than the window is dropped, anything else stays
+        if !t.is_empty() && t.as_str() < cut.as_str() && t.as_bytes().first().map(|b| b.is_ascii_digit()).unwrap_or(false) { continue; }
+        body.push_str(&format!("{} {}\n", h, t));
+    }
+    let path = log_dir_in(root).join(folded_name());
+    let tmp = path.with_extension("tmp");
+    if std::fs::write(&tmp, body).and_then(|_| std::fs::rename(&tmp, &path)).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        eprintln!("compact: could not write {}", path.display());
+    }
+}
+
 /// The fold proper, over preloaded log bytes.
 pub fn fold_sources(root: &Path, snapshot: &Path, sources: &[LogSource]) -> Folded {
     let mut out = Folded::default();
     let mut state: IndexMap<String, Map<String, Value>> = IndexMap::new();
     let mut seeded: IndexMap<String, f64> = IndexMap::new();
+    let mut already: std::collections::HashMap<String, String> = Default::default();
 
     // 1. seed from the snapshot, verbatim, in array order. A file that is
     // missing is a first run; a file that is there but unreadable is damage,
     // and is said so - never mistaken for "no tasks".
-    match std::fs::read_to_string(snapshot) {
+    let read = std::fs::read_to_string(snapshot);
+    if let Ok(raw) = &read { if !sources.iter().all(|s| s.consumed == 0) { already = folded_for(root, raw.as_bytes()); } }
+    match read {
         Ok(raw) => match serde_json::from_str::<Value>(&raw) {
             Ok(Value::Array(arr)) => {
                 for (i, v) in arr.into_iter().enumerate() {
@@ -322,6 +414,10 @@ pub fn fold_sources(root: &Path, snapshot: &Path, sources: &[LogSource]) -> Fold
                 }
             };
             if line.trim().is_empty() {
+                continue;
+            }
+            // already in the snapshot: a sync tool brought an old copy of this log back
+            if !already.is_empty() && already.contains_key(&line_hash(raw_line)) {
                 continue;
             }
             let obj = match serde_json::from_str::<Value>(line) {
@@ -583,6 +679,7 @@ pub(crate) fn compact_with_hook(
         return Err("refusing to compact: the task file is gone and a history copy holds tasks - what the logs alone hold would replace them".into());
     }
     let sources = read_logs(root);
+    let old_snapshot = std::fs::read(snapshot).unwrap_or_default();
     after_read();
     // an erase still in the logs (its own compaction was refused, or never came): folded now, so its words leave the old copies now too
     let erased: std::collections::HashSet<String> = sources.iter()
@@ -689,6 +786,8 @@ pub(crate) fn compact_with_hook(
         return Err(format!("rename: {}", e));
     }
     let _ = std::fs::copy(snapshot, root.join("base.snapshot.json"));
+    // before the trim: should the app stop between the two, the lines still in the logs are already known as folded
+    write_folded(root, folded_for(root, &old_snapshot), &sources, body.as_bytes());
 
     // Truncate, never delete: an agent may be holding a handle. A log that
     // grew since the read keeps its unfolded suffix - dropping it loses an
@@ -1119,5 +1218,25 @@ mod damage_tests {
         compact(&d, &snap, "t2").unwrap();
         let t = fold_in(&d, &snap).tasks;
         assert_eq!((t[0]["text"].as_str(), t[0]["done"].as_bool()), (Some("one"), Some(true)));
+    }
+    #[test]
+    fn an_outside_writer_waits_out_a_compaction_within_a_cap() {
+        use std::time::{Duration, Instant};
+        let d = tmp();
+        let t = Instant::now();
+        wait_compaction(&d, Duration::from_secs(3));
+        assert!(t.elapsed() < Duration::from_millis(200), "no lock: no wait");
+        std::fs::write(d.join("compact.lock"), "").unwrap();
+        let dd = d.clone();
+        let gone = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(150)); std::fs::remove_file(dd.join("compact.lock")).unwrap(); });
+        let t = Instant::now();
+        wait_compaction(&d, Duration::from_secs(3));
+        let waited = t.elapsed();
+        gone.join().unwrap();
+        assert!(waited >= Duration::from_millis(100) && waited < Duration::from_secs(2), "waited for the compaction to end: {waited:?}");
+        std::fs::write(d.join("compact.lock"), "").unwrap();
+        let t = Instant::now();
+        wait_compaction(&d, Duration::from_millis(100));
+        assert!(t.elapsed() < Duration::from_secs(1), "never longer than the cap");
     }
 }

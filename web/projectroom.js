@@ -742,7 +742,7 @@ export function mountRoom(app, el) {
     input.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") go(); if (e.key === "Escape") back.remove(); });
     picker.addEventListener("change", () => { const fs = [...picker.files]; back.remove(); for (const f of fs) capture(p, { file: f }); });
     const r = anchor.getBoundingClientRect();
-    back.append(h("div", { class: "room-add", style: `top:${r.bottom + 6}px;left:${Math.max(12, Math.min(r.left, innerWidth - 440))}px` },
+    back.append(h("div", { class: "room-add", role: "dialog", "aria-modal": "true", style: `top:${r.bottom + 6}px;left:${Math.max(12, Math.min(r.left, innerWidth - 440))}px` },
       h("b", { text: `A source for ${p.name}` }),
       h("p", { class: "room-hint", text: `Kept in ${p.folder}/Sources with a note beside it. ${activeProvider(app) ? `${whoOf(activeProvider(app))} reads it and writes the summary - what it says, quotes, what it means here with links to your notes, and its open questions.` : "Set up a model in Settings › Assistant to have it summarized."}` }),
       input,

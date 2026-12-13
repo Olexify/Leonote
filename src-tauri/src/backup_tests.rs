@@ -521,3 +521,33 @@ fn the_vault_settings_travel_without_the_notes_too() {
     let got: serde_json::Value = serde_json::from_str(&read(&crate::settings::vault_file(&b.vault))).unwrap();
     assert_eq!(got["theme"], "dark", "a tasks-and-settings backup brings the settings");
 }
+
+#[test]
+fn a_restore_can_be_undone_and_the_undo_undone() {
+    let r = root("undo_restore");
+    let a = device(&r, "a", datadir::USER);
+    let b = device(&r, "b", datadir::USER);
+    seed(&a, "A");
+    seed(&b, "B");
+    put(&b.it.snapshot, br#"[{"id":"t1","text":"mine"}]"#);
+    put(&b.it.dir.join("log/ui.jsonl"), b"{\"id\":\"t2\",\"text\":\"still in the log\",\"t\":\"2026-12-01T10:00:00.000\",\"by\":\"ui\"}\n");
+    put(&b.settings, br#"{"theme":"light","vault":"D:/B"}"#);
+    assert!(last_before(&b.it.dir).is_none(), "nothing to undo yet");
+
+    let out = r.join("out/a.leonotebackup");
+    export_from(&a, &out, false);
+    import_into(&b, &out, PW, false).expect("restore");
+    assert_eq!(read(&b.it.habits), "A-habits");
+
+    undo_restore(&b.it, &b.settings, &Mutex::new(()), &Mutex::new(()), "2026-12-13 040000").expect("undo");
+    assert_eq!(read(&b.it.habits), "B-habits", "habits back");
+    assert_eq!(read(&b.it.fit), "B-fit");
+    let tasks: Vec<serde_json::Value> = serde_json::from_str(&read(&b.it.snapshot)).unwrap();
+    let texts: Vec<&str> = tasks.iter().filter_map(|t| t["text"].as_str()).collect();
+    assert!(texts.contains(&"mine") && texts.contains(&"still in the log"), "tasks back, with what was still in the log: {texts:?}");
+    assert!(read(&b.settings).contains("light"), "settings back");
+
+    // the undo set the restored state aside in turn: undoing again brings the backup back
+    undo_restore(&b.it, &b.settings, &Mutex::new(()), &Mutex::new(()), "2026-12-13 040100").expect("redo");
+    assert_eq!(read(&b.it.habits), "A-habits");
+}

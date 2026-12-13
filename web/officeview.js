@@ -1974,7 +1974,7 @@ export async function mountXlsx(el, bytes, { onEdit, readOnly = false, csv = nul
     cmdSep(), cmdBtn("fillDown", "arrowDown", "Fill down", "The first row of the selection copied into the rest (Ctrl+D) - formulas follow, as in Excel"),
     cmdBtn("fillRight", "arrowRight", "Fill right", "The first column of the selection copied into the rest (Ctrl+R)"), cmdSep(),
   ] : [cmdBtn("copy", "clipboard", "Copy", "Copy (Ctrl+C)")]), findIn, sumEl);
-  /** Shift-drag: the block goes `dr` rows (or `dc` columns) along and the cells it passes slide over into its
+  /** Shift+drag: the block goes `dr` rows (or `dc` columns) along and the cells it passes slide over into its
       old place - nothing is written over. Within the block's own columns (rows), values only, one undo step. */
   function slideRange(f, dr, dc) {
     const rows = dr !== 0, n = rows ? dr : dc;

@@ -3,6 +3,7 @@
 // like Leonote does right now; a click ticks one off there. The window takes the height of what it shows until it is
 // resized by hand (the corner grip); a line along the bottom runs down to when it goes.
 import { icon } from "./icons.js";
+import { dbStep } from "./dbstep.js";
 
 const T = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
@@ -10,7 +11,7 @@ const send = (p) => T.event.emitTo("main", "breakpop:cmd", p);
 const win = T.window.getCurrentWindow();
 let sized = false; // resized by hand: the height is the user's from then on
 let run = 0;
-let prefs = {}, showPrefs = false; // the card's own settings, and whether its gear has them open
+let prefs = {}, showPrefs = false, back = ""; // the card's own settings, and whether its gear has them open
 
 let headIco = icon("dumbbell");
 $("ico").replaceWith(headIco);
@@ -55,19 +56,24 @@ function paint(st) {
     box.setAttribute("aria-label", it.name || "");
     box.onclick = (e) => e.preventDefault(); // the row decides; the tick comes back from the app
     const name = Object.assign(document.createElement("span"), { className: "db-name", textContent: it.name || "" });
-    const sub = Object.assign(document.createElement("span"), { className: "db-sub", textContent: it.sub || "" });
+    // an exercise: its numbers can be changed here (what to do, or once ticked what you did); anything else just says them
+    const STEP = { reps: 1, dur: 5, w: 2.5 };
+    const nums = it.kind === "move" ? ["reps", "dur", "w"].filter((k) => it[k] > 0).map((k) => dbStep({ value: it[k], unit: k === "reps" ? "reps" : k === "dur" ? "s" : it.unit, step: STEP[k], max: k === "dur" ? 3600 : 999,
+      label: `${it.name}: ${{ reps: "reps", dur: "seconds", w: "weight" }[k]}`, onSet: (v) => send({ cmd: "num", id: it.id, key: k, value: v }) })) : [];
+    const sub = nums.length ? nums : [Object.assign(document.createElement("span"), { className: "db-sub", textContent: it.sub || "" })];
     const row = document.createElement("div");
     row.className = "db-row" + (it.done ? " is-done" : "");
     row.tabIndex = 0;
     row.setAttribute("role", "checkbox");
     row.setAttribute("aria-checked", String(!!it.done));
-    row.append(box, icon(it.kind === "eyes" ? "eye" : it.kind === "water" ? "drop" : it.kind === "habit" ? "flame" : "dumbbell"), name, sub);
+    row.append(box, icon(it.kind === "eyes" ? "eye" : it.kind === "water" ? "drop" : it.kind === "habit" ? "flame" : "dumbbell"), name, ...sub);
     const tick = () => send({ cmd: "tick", id: it.id, done: !it.done });
     row.onclick = tick;
     row.onkeydown = (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); tick(); } };
     return row;
   }));
   if (st.prefs) prefs = st.prefs;
+  if (st.back !== undefined) back = st.back || "";
   drawPrefs();
   if (st.endAt !== undefined) clock(st.endAt);
   requestAnimationFrame(fit);
@@ -78,8 +84,19 @@ function drawPrefs() {
   $("prefs").hidden = !showPrefs;
   $("settings").classList.toggle("is-on", showPrefs);
   $("open").textContent = showPrefs ? "All break settings in Leonote" : "Open Leonote";
+  // back to what was open when the break began, else nothing to go back to
+  $("back").hidden = showPrefs || !back;
+  $("back").textContent = back ? "Back to " + back : "";
+  $("back").title = back ? "Leonote opens where you were: " + back : "";
   if (!showPrefs) return;
-  $("prefs").replaceChildren(...[["voice", "Say it out loud"], ["stay", "Keep it until closed"], ["pop", "On the desktop when Leonote is hidden"]].map(([key, label]) => {
+  $("prefs").replaceChildren(...[["work", "Work", 180, "How long a focus block runs"], ["brk", "Break", 60, "How long a break runs - and this card with it"]].map(([key, label, max, hint]) => {
+    const row = document.createElement("div");
+    row.className = "db-row bp-mins";
+    row.title = hint;
+    row.append(Object.assign(document.createElement("span"), { className: "db-name", textContent: label }),
+      dbStep({ value: Number(prefs[key]) || 1, unit: "min", min: 1, max, label: label + ", minutes", onSet: (v) => { prefs[key] = v; send({ cmd: "mins", key, value: v }); } }));
+    return row;
+  }), ...[["voice", "Say it out loud"], ["stay", "Keep it until closed"], ["pop", "On the desktop when Leonote is hidden"]].map(([key, label]) => {
     const on = !!prefs[key];
     const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: on });
     box.onclick = (e) => e.preventDefault();
@@ -100,5 +117,6 @@ $("close").onclick = () => { send({ cmd: "closed" }); win.close(); };
 addEventListener("keydown", (e) => { if (e.key === "Escape") $("close").onclick(); });
 $("settings").onclick = () => { showPrefs = !showPrefs; drawPrefs(); requestAnimationFrame(fit); };
 $("open").onclick = () => send({ cmd: showPrefs ? "settings" : "open" });
+$("back").onclick = () => send({ cmd: "back" });
 $("head").addEventListener("mousedown", (e) => { if (e.button === 0 && !e.target.closest("button")) win.startDragging(); });
 $("grip").addEventListener("mousedown", (e) => { if (e.button === 0) { e.preventDefault(); sized = true; win.startResizeDragging("SouthEast"); } });

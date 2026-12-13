@@ -234,7 +234,10 @@ export function mountSearch(app, el) {
   /* scope + filters */
   const folderBtn = h("button", { class: "chip-btn sv-folder", hidden: true, onclick: pickFolder }, icon("folder"), h("span", { class: "sv-folder-name", text: "Pick a folder…" }));
   const scopeEls = new Map();
-  const scopeBar = h("div", { class: "segmented is-small" }, SCOPES.map(([id, label, ic]) => {
+  // a phone has no tabs, and no folder paths for This PC to walk
+  const phone = document.documentElement.classList.contains("is-phone");
+  const scopes = phone ? SCOPES.filter(([id]) => id !== "tabs" && id !== "pc") : SCOPES;
+  const scopeBar = h("div", { class: "segmented is-small" }, scopes.map(([id, label, ic]) => {
     const b = h("button", { class: "seg", dataset: { s: id }, onclick: () => setScope(id) }, icon(ic), h("span", { text: label }), h("span", { class: "seg-count" }));
     scopeEls.set(id, b);
     return b;
@@ -285,7 +288,7 @@ export function mountSearch(app, el) {
   el.replaceChildren(h("div", { class: "view-inner search-view" },
     h("div", { class: "vh" },
       h("div", {}, h("h1", { class: "vh-title", text: "Search" }), subEl),
-      h("button", { class: "chip-btn", title: "Search in the overlay instead (Ctrl+Shift+F)", onclick: () => openPalette(app, "search", { query: state.query, force: true }) }, icon("command"), "Overlay")),
+      h("button", { class: "chip-btn", title: "Search in the overlay instead (Ctrl+Shift+F)", onclick: () => openPalette(app, "search", { query: state.query, force: true }) }, icon("search"), "Overlay")),
     box, err, bar, pcBar, taskBar, replRowWrap, status, list));
 
   /* ── scope helpers ───────────────────────────────────────────────────── */
@@ -561,7 +564,7 @@ export function mountSearch(app, el) {
     if (!results.length) {
       list.replaceChildren(state.query.trim()
         ? h("div", { class: "empty-state" }, icon("search"), h("h3", { text: "Nothing found" }), h("p", { text: "Try fewer words, or widen the scope." }))
-        : h("div", { class: "empty-state" }, icon("search"), h("h3", { text: "Search the whole vault" }), h("p", {}, "Words match anywhere. ", kbd("Shift Enter"), " in the overlay opens this page.")));
+        : h("div", { class: "empty-state" }, icon("search"), h("h3", { text: "Search the whole vault" }), (phone ? h("p", { text: "Words match anywhere." }) : h("p", {}, "Words match anywhere. ", kbd("Shift Enter"), " in the overlay opens this page."))));
       paintDo();
       return;
     }
@@ -725,7 +728,7 @@ export function mountSearch(app, el) {
       act.inApp ? { label: "Open in Leonote", icon: "outside", run: () => app.openExternal(hit.path, { newTab: true }) } : null,
       hit.isDir ? null : { label: "Open in the default app", icon: "play", run: () => app.host.externalOpenInApp(hit.path).catch((e) => app.toast(String(e), { kind: "error" })) },
       { label: "Show in Explorer", icon: "reveal", run: () => app.host.externalReveal(hit.path).catch((e) => app.toast(String(e), { kind: "error" })) },
-      { label: "Copy path", icon: "clipboard", run: () => { navigator.clipboard.writeText(hit.path); app.toast("Path copied"); } },
+      { label: "Copy path", icon: "clipboard", run: () => { app.copyOut(hit.path, "Path copied"); } },
       act.canImport ? { label: "Copy into vault…", icon: "filePlus", run: () => app.importExternal(hit.path, { anchor }) } : null,
     ], { anchor });
   }

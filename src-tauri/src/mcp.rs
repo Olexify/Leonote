@@ -475,6 +475,7 @@ pub fn call(ctx: &Ctx, name: &str, a: &Value) -> Result<String, String> {
 
 fn append_ops(ctx: &Ctx, ops: &[Value]) -> Result<(), String> {
     let lines = crate::store::ops_to_lines(ops, WRITER, &crate::store::not_before_newest(now()))?;
+    crate::store::wait_compaction(&ctx.dir, std::time::Duration::from_secs(3));
     crate::store::append(&crate::store::log_path_in(&ctx.dir, &log_name(&ctx.dir)), &lines).map_err(|e| e.to_string())
 }
 

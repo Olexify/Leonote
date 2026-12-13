@@ -36,6 +36,36 @@ pub enum Act {
     Same(String),
     /// gone from both sides: forgotten
     Forget(String),
+    /// renamed on another device by letter case only (a.md -> A.md): on a disk that ignores case that is one file,
+    /// so it is renamed here (and given Drive's text if that changed too) - never downloaded over and then binned
+    CaseRename { from: String, to: String },
+}
+
+/// For a disk that ignores letter case (Windows, macOS): a download of "A.md" and a bin of "a.md" in the same plan
+/// are the same file, renamed by case elsewhere. Run as they are, the download lands on the old file and the bin
+/// then throws it away. They become one rename.
+pub fn case_renames(acts: Vec<Act>) -> Vec<Act> {
+    let downs: Vec<String> = acts.iter().filter_map(|a| if let Act::Download(p) = a { Some(p.clone()) } else { None }).collect();
+    let mut pairs: Vec<(String, String)> = Vec::new(); // (from, to)
+    for a in &acts {
+        if let Act::BinLocal(y) = a {
+            if let Some(x) = downs.iter().find(|x| *x != y && x.to_lowercase() == y.to_lowercase() && !pairs.iter().any(|(_, t)| t == *x)) {
+                pairs.push((y.clone(), x.clone()));
+            }
+        }
+    }
+    let mut out = Vec::with_capacity(acts.len());
+    for a in acts {
+        match &a {
+            Act::BinLocal(y) if pairs.iter().any(|(f, _)| f == y) => {}
+            Act::Download(x) => match pairs.iter().find(|(_, t)| t == x) {
+                Some((f, t)) => out.push(Act::CaseRename { from: f.clone(), to: t.clone() }),
+                None => out.push(a),
+            },
+            _ => out.push(a),
+        }
+    }
+    out
 }
 
 /// The plan for every path either side has, or had at the last sync. `when` names conflict copies ("2026-11-18 1405").
@@ -82,18 +112,25 @@ fn conflict_name(path: &str, when: &str, taken: &mut BTreeSet<String>) -> String
     }
 }
 
-/// Stops a plan that would bin many notes at once: more than 10 and more than a fifth of what was synced.
-/// A vault on a drive that is not plugged in, or a folder that could not be read, looks like every note deleted.
+/// Stops a plan that would bin many notes at once: more than 10 and more than a fifth of what was synced, or - in a
+/// small vault - 3 or more and more than half of it. A vault on a drive that is not plugged in, or a folder that
+/// could not be read, looks like every note deleted. It also stops a plan that would keep many notes twice (more
+/// than 10 and a fifth): a lost sync record or the wrong folder looks like "everything changed on both sides".
 pub fn brake(acts: &[Act], synced: usize) -> Result<(), String> {
-    let (here, there) = acts.iter().fold((0, 0), |(h, t), a| match a {
-        Act::BinLocal(_) => (h + 1, t),
-        Act::BinRemote(_) => (h, t + 1),
-        _ => (h, t),
+    let (here, there, both) = acts.iter().fold((0, 0, 0), |(h, t, b), a| match a {
+        Act::BinLocal(_) => (h + 1, t, b),
+        Act::BinRemote(_) => (h, t + 1, b),
+        Act::KeepBoth { .. } => (h, t, b + 1),
+        _ => (h, t, b),
     });
+    let many = |n: usize| (n > 10 && n * 5 > synced) || (n >= 3 && n * 2 > synced);
     for (n, side) in [(here, "on this device"), (there, "on Drive")] {
-        if n > 10 && n * 5 > synced {
+        if many(n) {
             return Err(format!("This sync would move {n} notes {side} to the trash. Nothing was changed - check that the vault folder and Drive look right, then confirm."));
         }
+    }
+    if both > 10 && both * 5 > synced.max(1) {
+        return Err(format!("This sync would keep {both} notes twice, as if each had changed here and on Drive. Nothing was changed - check that this is the right Drive account and folder, then confirm."));
     }
     Ok(())
 }
@@ -137,10 +174,14 @@ pub fn local(vault: &Path, seen: &mut BTreeMap<String, (u64, i64, String)>) -> R
 
 /// A file written whole: to a hidden name beside it, then renamed over, so the app (and a crash) never sees half.
 /// A path from Drive that would leave the vault, or land in a hidden folder, is refused.
+/// A path from Drive that may be used inside the vault: plain names only - no "..", hidden names, backslashes or
+/// drive letters (a name like "\\server\x" would otherwise reach out to another machine before any check).
+fn safe_rel(rel: &str) -> bool {
+    !rel.split('/').any(|c| c.is_empty() || c == "." || c == ".." || c.starts_with('.') || c.contains('\\') || c.contains(':'))
+}
+
 fn write_whole(vault: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
-    if rel.split('/').any(|c| c.is_empty() || c == "." || c == ".." || c.starts_with('.') || c.contains('\\') || c.contains(':')) {
-        return Err(format!("refused a path from Drive: {rel}"));
-    }
+    if !safe_rel(rel) { return Err(format!("refused a path from Drive: {rel}")); }
     let to = vault.join(rel);
     if let Some(d) = to.parent() { std::fs::create_dir_all(d).map_err(|e| e.to_string())?; }
     let tmp = to.with_file_name(format!(".{}.drive-sync", to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
@@ -163,6 +204,13 @@ impl State {
             seen: map("seen").into_iter().filter_map(|(k, t)| Some((k, (t[0].as_u64()?, t[1].as_i64()?, t[2].as_str()?.to_string())))).collect(),
         }
     }
+    /// Leonote's folder on Drive. A different folder than last time (another Google account, or the old one binned
+    /// to start over) shares no history with this vault: what was synced before is forgotten, so the next sync is a
+    /// first sync - everything kept on both sides - rather than "every note is gone from Drive, bin them here".
+    pub fn set_root(&mut self, root: String) {
+        if root != self.root { self.last.clear(); }
+        self.root = root;
+    }
     pub fn save(&self, p: &Path) -> Result<(), String> {
         let seen: serde_json::Map<String, Value> = self.seen.iter().map(|(k, (a, b, c))| (k.clone(), json!([a, b, c]))).collect();
         let v = json!({ "root": self.root, "last": self.last, "seen": seen });
@@ -172,12 +220,17 @@ impl State {
     }
 }
 
+/// Whether the file at `p` is still what the sync's first look saw (absent then and now counts as the same).
+fn as_planned(vault: &Path, p: &str, here: &BTreeMap<String, Hash>) -> bool {
+    safe_rel(p) && std::fs::read(vault.join(p)).ok().map(|b| md5_hex(&b)).as_ref() == here.get(p)
+}
+
 /// What a sync did, for the user.
 #[derive(Default, Debug)]
 pub struct Done { pub up: usize, pub down: usize, pub both: usize, pub binned: usize, pub failed: Vec<String> }
 
 fn act_path(a: &Act) -> &str {
-    match a { Act::Upload(p) | Act::Download(p) | Act::BinRemote(p) | Act::BinLocal(p) | Act::Same(p) | Act::Forget(p) => p, Act::KeepBoth { path, .. } => path }
+    match a { Act::Upload(p) | Act::Download(p) | Act::BinRemote(p) | Act::BinLocal(p) | Act::Same(p) | Act::Forget(p) => p, Act::KeepBoth { path, .. } => path, Act::CaseRename { to, .. } => to }
 }
 
 /// One sync of the vault with Leonote's folder on Drive. `sure`: the user confirmed a plan the brake stopped.
@@ -188,18 +241,25 @@ pub fn sync(vault: &Path, state_file: &Path, refresh: &str, when: &str, stamp: &
     let files = crate::drive::list(&token)?;
     if st.root.is_empty() || !files.iter().any(|f| f.id == st.root && f.folder) {
         // Leonote's folder: the one it made before (drive.file sees only those), or a new one
-        st.root = match files.iter().find(|f| f.folder && f.name == "Leonote" && !files.iter().any(|g| g.id == f.parent)) {
+        let root = match files.iter().find(|f| f.folder && f.name == "Leonote" && !files.iter().any(|g| g.id == f.parent)) {
             Some(f) => f.id.clone(),
             None => crate::drive::make_folder(&token, "Leonote", None)?,
         };
+        st.set_root(root);
         st.save(state_file)?;
     }
-    let (docs, mut dirs) = crate::drive::tree(&files, &st.root);
+    let (mut docs, mut dirs) = crate::drive::tree(&files, &st.root);
+    // a name from Drive that could step outside the vault is never looked at on this disk
+    let refused: Vec<String> = docs.keys().filter(|p| !safe_rel(p)).cloned().collect();
+    for p in &refused { docs.remove(p); }
+    dirs.retain(|p, _| safe_rel(p));
     let remote: BTreeMap<String, Hash> = docs.iter().map(|(p, f)| (p.clone(), f.md5.clone())).collect();
     let here = local(vault, &mut st.seen)?;
     let acts = plan(&here, &remote, &st.last, when);
+    let acts = if cfg!(any(windows, target_os = "macos")) { case_renames(acts) } else { acts };
     if !sure { brake(&acts, st.last.len())?; }
     let mut done = Done::default();
+    done.failed.extend(refused.iter().map(|p| format!("{p}: refused a path from Drive")));
     let root = st.root.clone();
     // the folder a path goes in, made on Drive when missing
     let mut folder = |rel: &str| -> Result<String, String> {
@@ -215,6 +275,11 @@ pub fn sync(vault: &Path, state_file: &Path, refresh: &str, when: &str, stamp: &
         Ok(at)
     };
     let name = |rel: &str| rel.rsplit('/').next().unwrap_or(rel).to_string();
+    // a note saved here while the sync runs is never written over or binned on the strength of the first look: it
+    // is left for the next sync, which sees both versions and keeps both
+    let moved = |p: &str| -> Result<(), String> {
+        if as_planned(vault, p, &here) { Ok(()) } else { Err("changed here while syncing - left for the next sync".into()) }
+    };
     for act in acts {
         let r: Result<(), String> = match &act {
             Act::Upload(p) => (|| {
@@ -230,6 +295,7 @@ pub fn sync(vault: &Path, state_file: &Path, refresh: &str, when: &str, stamp: &
                 let f = &docs[p];
                 let bytes = crate::drive::download(&token, &f.id)?;
                 if md5_hex(&bytes) != f.md5 { return Err("the download did not match Drive's copy".into()); }
+                moved(p)?;
                 write_whole(vault, p, &bytes)?;
                 st.last.insert(p.clone(), f.md5.clone());
                 done.down += 1;
@@ -249,8 +315,22 @@ pub fn sync(vault: &Path, state_file: &Path, refresh: &str, when: &str, stamp: &
                 done.both += 1;
                 Ok(())
             })(),
+            Act::CaseRename { from, to } => (|| {
+                moved(from)?;
+                std::fs::rename(vault.join(from), vault.join(to)).map_err(|e| e.to_string())?;
+                let f = &docs[to];
+                if std::fs::read(vault.join(to)).ok().map(|b| md5_hex(&b)).as_deref() != Some(f.md5.as_str()) {
+                    let bytes = crate::drive::download(&token, &f.id)?;
+                    if md5_hex(&bytes) != f.md5 { return Err("the download did not match Drive's copy".into()); }
+                    write_whole(vault, to, &bytes)?;
+                }
+                st.last.remove(from);
+                st.last.insert(to.clone(), f.md5.clone());
+                done.down += 1;
+                Ok(())
+            })(),
             Act::BinRemote(p) => crate::drive::bin(&token, &docs[p].id).map(|_| { st.last.remove(p); done.binned += 1; }),
-            Act::BinLocal(p) => crate::vault::trash_file(vault, p, stamp).map(|_| { st.last.remove(p); done.binned += 1; }),
+            Act::BinLocal(p) => moved(p).and_then(|_| crate::vault::trash_file(vault, p, stamp)).map(|_| { st.last.remove(p); done.binned += 1; }),
             Act::Same(p) => { st.last.insert(p.clone(), here[p].clone()); Ok(()) }
             Act::Forget(p) => { st.last.remove(p); Ok(()) }
         };
@@ -266,6 +346,16 @@ mod tests {
     fn m(v: &[(&str, &str)]) -> BTreeMap<String, Hash> { v.iter().map(|(p, h)| (p.to_string(), h.to_string())).collect() }
     fn one(l: &[(&str, &str)], r: &[(&str, &str)], s: &[(&str, &str)]) -> Act { plan(&m(l), &m(r), &m(s), "2026-11-18 1405").remove(0) }
     const P: &str = "Notes/a.md";
+
+    #[test]
+    fn a_new_drive_folder_never_bins_the_notes_here() {
+        let mut st = State { root: "old".into(), last: m(&[(P, "x")]), ..Default::default() };
+        st.set_root("old".into());
+        assert_eq!(st.last.len(), 1, "the same folder keeps its history");
+        st.set_root("new".into());
+        assert!(st.last.is_empty(), "another folder starts from nothing");
+        assert_eq!(plan(&m(&[(P, "x")]), &m(&[]), &st.last, "2026-11-18 1405"), vec![Act::Upload(P.into())], "the note goes up, it is not binned");
+    }
 
     #[test]
     fn new_notes_go_across() {
@@ -300,6 +390,36 @@ mod tests {
     fn a_change_beats_a_deletion() {
         assert_eq!(one(&[(P, "edited")], &[], &[(P, "x")]), Act::Upload(P.into()), "deleted on Drive, edited here: comes back");
         assert_eq!(one(&[], &[(P, "edited")], &[(P, "x")]), Act::Download(P.into()), "deleted here, edited on Drive: comes back");
+    }
+    #[test]
+    fn a_rename_by_letter_case_is_one_rename_not_a_download_and_a_bin() {
+        // another PC renamed a.md to A.md; this one still has a.md, unchanged
+        let acts = plan(&m(&[("a.md", "x")]), &m(&[("A.md", "x")]), &m(&[("a.md", "x")]), "2026-11-18 1405");
+        assert!(acts.contains(&Act::Download("A.md".into())) && acts.contains(&Act::BinLocal("a.md".into())), "the plan as it comes");
+        let acts = case_renames(acts);
+        assert_eq!(acts, vec![Act::CaseRename { from: "a.md".into(), to: "A.md".into() }]);
+        assert!(brake(&acts, 1).is_ok());
+        // different names are left as they were
+        let other = vec![Act::Download("b.md".into()), Act::BinLocal("a.md".into())];
+        assert_eq!(case_renames(other.clone()), other);
+    }
+    #[test]
+    fn a_note_saved_during_the_sync_is_left_alone() {
+        let d = std::env::temp_dir().join(format!("leonote-dsync-planned-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("a.md"), "first").unwrap();
+        let here: BTreeMap<String, Hash> = [("a.md".to_string(), md5_hex(b"first"))].into();
+        assert!(as_planned(&d, "a.md", &here));
+        assert!(as_planned(&d, "new.md", &here), "absent then and now");
+        std::fs::write(d.join("a.md"), "typed during the sync").unwrap();
+        assert!(!as_planned(&d, "a.md", &here), "changed since the first look");
+        std::fs::write(d.join("new.md"), "made during the sync").unwrap();
+        assert!(!as_planned(&d, "new.md", &here), "appeared since the first look");
+        for bad in ["../x.md", "a/../../x.md", "\\\\server\\x.md", "C:/x.md", ".leonote/x.md", "a//b.md"] {
+            assert!(!safe_rel(bad) && !as_planned(&d, bad, &BTreeMap::new()), "{bad} is refused before any disk access");
+        }
+        let _ = std::fs::remove_dir_all(&d);
     }
     #[test]
     fn the_local_side_hashes_files_and_skips_hidden_ones() {
@@ -338,5 +458,18 @@ mod tests {
         let mut most = synced.clone();
         for i in 0..5 { most.remove(&format!("n{i}.md")); }
         assert!(brake(&plan(&most, &synced, &synced, "w"), synced.len()).is_ok());
+    }
+    #[test]
+    fn the_brake_guards_a_small_vault_and_a_mass_of_conflicts() {
+        let small: BTreeMap<String, Hash> = (0..6).map(|i| (format!("n{i}.md"), "h".to_string())).collect();
+        let none = BTreeMap::new();
+        assert!(brake(&plan(&none, &small, &small, "w"), small.len()).unwrap_err().contains("6 notes on Drive"), "a small vault read as empty");
+        let mut one_gone = small.clone();
+        one_gone.remove("n0.md");
+        assert!(brake(&plan(&one_gone, &small, &small, "w"), small.len()).is_ok(), "one note deleted on purpose");
+        // the sync record lost: every note that differs would be kept twice
+        let mine: BTreeMap<String, Hash> = (0..30).map(|i| (format!("n{i}.md"), "mine".to_string())).collect();
+        let theirs: BTreeMap<String, Hash> = (0..30).map(|i| (format!("n{i}.md"), "theirs".to_string())).collect();
+        assert!(brake(&plan(&mine, &theirs, &none, "w"), 0).unwrap_err().contains("30 notes twice"));
     }
 }

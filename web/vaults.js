@@ -124,7 +124,7 @@ export function vaultPanel(app, anchor) {
           { header: r.name },
           r.current ? null : { label: "Open this vault", icon: "folder", run: () => open(r) },
           abs ? { label: "Show in Explorer", icon: "reveal", run: () => app.host.externalReveal(abs).catch((err) => app.toast(String(err), { kind: "error" })) } : null,
-          abs ? { label: "Copy path", icon: "link", run: () => { navigator.clipboard.writeText(abs); app.toast("Path copied", { ms: 1600 }); } } : null,
+          abs ? { label: "Copy path", icon: "link", run: () => { app.copyOut(abs, "Path copied"); } } : null,
           "sep",
           r.current ? null : { label: r.hidden ? "Show it in this list" : "Hide it from this list", icon: "eye", run: () => { r.hidden = !r.hidden; save(); draw(); } },
           r.added ? { label: "Forget this folder", icon: "x", danger: true, run: () => forget(r) } : null,

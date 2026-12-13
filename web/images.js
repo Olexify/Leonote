@@ -212,6 +212,7 @@ export function setEmbedSide(text, side) {
 export const withoutHeldPictures = (list, from, always, shown) => (always ? list : list.filter((x) => x.video || x.from === from || !isWebPicture(x.url) || shown.has(x.url)));
 
 export function openViewer(items, index = 0, actions = {}) {
+  if (document.documentElement.classList.contains("is-phone")) actions = { ...actions, explorer: null }; // no Explorer on a phone
   if (!items.length) return;
   document.querySelector(".img-viewer")?.remove();
   let i = Math.max(0, Math.min(items.length - 1, index));
@@ -272,7 +273,7 @@ export function openViewer(items, index = 0, actions = {}) {
   const next = h("button", { class: "iv-nav is-next", title: "Next (Right)", onclick: (e) => { e.stopPropagation(); go(1); } }, icon("forward"));
   const thumbs = h("div", { class: "iv-thumbs" }, items.map((it, k) =>
     h("button", { class: "iv-thumb", title: it.name || it.target || "", onclick: (e) => { e.stopPropagation(); i = items.indexOf(it); if (i < 0) i = k; show(); } },
-      it.video ? h("span", { class: "iv-thumb-vid" }, icon("film")) : h("img", { src: it.url, loading: "lazy", draggable: false, alt: "" }))));
+      it.video ? h("span", { class: "iv-thumb-vid" }, icon("film")) : h("img", { src: it.url, loading: "lazy", decoding: "async", draggable: false, alt: "" }))));
   const root = h("div", { class: "img-viewer" + (barAt === "bottom" ? " bar-bottom" : ""), tabIndex: -1 }, stage, bar, editedTag, items.length > 1 ? prev : null, items.length > 1 ? next : null, items.length > 1 ? thumbs : null);
 
   wheelSideways(thumbs);
@@ -361,13 +362,20 @@ export function openViewer(items, index = 0, actions = {}) {
   const resetView = () => { zoom = 1; tx = 0; ty = 0; };
   function turn(d) { if (isVid()) return; rot = (rot + d + 360) % 360; spin += d; resetView(); apply(); }
   function setActual(on) { actual = on; resetView(); apply(); }
+  let thumbsPlaced = false;
   function paintThumbs() {
     thumbs.hidden = !thumbsOn;
     root.classList.toggle("has-thumbs", thumbsOn && items.length > 1);
     thumbBtn.classList.toggle("is-on", thumbsOn);
     [...thumbs.children].forEach((t, k) => t.classList.toggle("is-current", k === i));
     const t = thumbs.children[i];
-    if (t) thumbs.scrollTo({ left: t.offsetLeft - (thumbs.clientWidth - t.offsetWidth) / 2, behavior: "smooth" });
+    // on opening (and on a long jump) the strip is simply there: gliding past hundreds of pictures
+    // decoded each one on the way, and the viewer lagged - the wheel scrolled the note instead of zooming
+    if (t) {
+      const left = t.offsetLeft - (thumbs.clientWidth - t.offsetWidth) / 2;
+      thumbs.scrollTo({ left, behavior: thumbsPlaced && Math.abs(left - thumbs.scrollLeft) < thumbs.clientWidth ? "smooth" : "auto" });
+      thumbsPlaced = true;
+    }
     if (thumbsOn) peek();
   }
   function show() {

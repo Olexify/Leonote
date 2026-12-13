@@ -60,6 +60,8 @@ export function displayStrings(src) {
       const d = p.type === "VariableDeclarator" ? p : up[1];
       if (d.id.type === "Identifier" && /FONT|KEYS?$|_EN$/i.test(d.id.name)) return;
     }
+    // the languages' own names ("English", "Deutsch") are shown as each language calls itself, never translated
+    if ([p, ...up].slice(0, 4).some((a) => a.type === "VariableDeclarator" && a.id.type === "Identifier" && a.id.name === "LANGS")) return;
     if (p.type === "MethodDefinition" || p.type === "PropertyDefinition") return;
     if (p.type === "ImportDeclaration" || p.type === "ExportNamedDeclaration" || p.type === "ExportAllDeclaration" || p.type === "ImportExpression") return;
     if (p.type === "BinaryExpression" && /^[!=]==?$/.test(p.operator)) return;
@@ -70,8 +72,10 @@ export function displayStrings(src) {
     if (p.type === "NewExpression" && calleeName(p.callee) === "RegExp") return;
     if (lit) {
       // a single small word ("notes") reads as words only where it is plainly shown: a text, a label, a child of h()
-      const shown = (p.type === "Property" && !p.computed && /^(text|title|label|placeholder|tip|hint|sub|ok|cancel|alt)$/.test(propName(p)))
-        || (p.type === "CallExpression" && (calleeName(p.callee) === "h" && p.arguments[0] !== n || calleeName(p.callee) === "stat"));
+      // through one choice: stat(n, n === 1 ? "note" : "notes") is shown like stat(n, "notes")
+      const [sp, sn] = p.type === "ConditionalExpression" && p.test !== n && up[1] ? [up[1], p] : [p, n];
+      const shown = (sp.type === "Property" && !sp.computed && /^(text|title|label|placeholder|tip|hint|sub|ok|cancel|alt)$/.test(propName(sp)))
+        || (sp.type === "CallExpression" && (calleeName(sp.callee) === "h" && sp.arguments[0] !== sn || calleeName(sp.callee) === "stat"));
       if (isWords(n.value) || (shown && /^[a-z][a-z' ]{2,}$/.test(n.value))) out.push({ start: n.start, end: n.end, kind: "lit", text: n.value, exprs: [] });
     } else {
       const text = n.quasis.map((q, i) => (q.value.cooked ?? q.value.raw) + (i < n.expressions.length ? `{${i}}` : "")).join("");

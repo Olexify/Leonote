@@ -171,3 +171,8 @@ test("the search's text cache stays under its cap, oldest out first", () => {
   c.set("big", { mtime: 1, text: "x".repeat(50) });
   assert.ok(c.get("big") && !c.get("c"), "the newest stays even over the cap");
 });
+
+test("the Overlay button carries the search icon, as the overlay it opens does (not the Mac-only ⌘)", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("../searchview.js", import.meta.url), "utf8");
+  assert.match(src, /icon\("search"\), "Overlay"/);
+});

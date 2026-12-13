@@ -301,8 +301,8 @@ export function mountTimer(app, el) {
     };
 
     return h("div", { class: "stepper" }, h("span", { class: "step-label", text: label }),
-      stepBtn(-1, "Less", "minus"), val,
-      stepBtn(1, "More", "plus"), h("span", { class: "step-unit", text: "min" }));
+      // the same pill as the break cards' numbers (dbstep.js), with this one's hold-to-run and "1h30"
+      h("span", { class: "db-step" }, stepBtn(-1, "Less", "minus"), val, h("span", { class: "db-unit", text: "min" }), stepBtn(1, "More", "plus")));
   };
 
   /** "90", "90m", "1h", "1h30", "1:30", "1.5h" -> minutes, or null. */
@@ -318,8 +318,8 @@ export function mountTimer(app, el) {
     return null;
   }
   const toggleRow = (key, label) => {
-    const b = h("button", { class: "switch" });
-    const paint = () => b.classList.toggle("is-on", !!S.data[key]);
+    const b = h("button", { class: "switch", role: "switch" });
+    const paint = () => { b.classList.toggle("is-on", !!S.data[key]); b.setAttribute("aria-checked", String(!!S.data[key])); };
     b.addEventListener("click", () => { S.set(key, !S.data[key]); paint(); });
     paint();
     return h("label", { class: "pomo-opt" }, b, label);
@@ -375,7 +375,7 @@ export function mountTimer(app, el) {
     const rank = rankOf(p.level);
     levelEl.replaceChildren(
       h("div", { class: "level-top" }, h("span", { class: "level-badge", text: String(p.level) }), h("div", {},
-        h("b", { class: "level-rank" }, `Level ${p.level} · `, icon(rank.icon), rank.name),
+        h("b", { class: "level-rank" }, `Level ${p.level} · `, h("span", { class: "level-rank-name" }, icon(rank.icon), rank.name)),
         h("div", { class: "vh-sub", text: `${S.xp.toLocaleString()} XP · ${p.next - S.xp} to level ${p.level + 1}${rank.next ? ` · ${rank.next.name} at level ${rank.next.level}` : ""}` }))),
       h("div", { class: "level-bar" }, h("span", { style: { width: `${Math.round((p.into / p.span) * 100)}%` } })));
 

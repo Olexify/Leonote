@@ -473,7 +473,7 @@ export function createEditor(parent, o) {
           }
         }
         o.menu(at.x, at.y, [
-          osPath ? { label: "Open in Explorer", icon: "folder", run: () => o.revealPath(osPath) } : null,
+          osPath ? { label: "Show in Explorer", icon: "folder", run: () => o.revealPath(osPath) } : null,
           osPath ? "sep" : null,
           ...linked,
           linked.length ? "sep" : null,
@@ -922,7 +922,12 @@ export function createEditor(parent, o) {
       } else cache.delete(path);
     },
 
-    focus() { view.focus(); },
+    // a phone: taking the caret pops the keyboard up and swaps the bottom bar for formatting, so opening the app or a
+    // note leaves it alone (a tap in the text takes it); only typing already going on (the title, Enter) carries on here
+    focus() {
+      if (document.documentElement.classList.contains("is-phone") && !(document.activeElement && document.activeElement.matches && document.activeElement.matches("input, textarea, [contenteditable=true]"))) return;
+      view.focus();
+    },
     hasFocus: () => view.hasFocus,
 
     select(from, to = from, center = true) {

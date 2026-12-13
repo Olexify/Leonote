@@ -444,7 +444,7 @@ export function createSkills(app) {
     const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
     const body = h("div", { class: "sk-list" });
     listInto(body, { close, focusPath });
-    back.append(h("div", { class: "dlg sk-dlg" },
+    back.append(h("div", { class: "dlg sk-dlg", role: "dialog", "aria-modal": "true" },
       h("div", { class: "sk-top" }, h("h3", { class: "dlg-title" }, icon("bolt"), " Skills"), h("span", { class: "sk-sub", text: "Notes that do things, step by step" }), h("span", { class: "fit-fill" }),
         h("button", { class: "btn", onclick: () => { close(); ask(); } }, icon("sparkles"), "Ask…"),
         h("button", { class: "btn", onclick: () => { close(); newSkill(); } }, icon("plus"), "New skill"),

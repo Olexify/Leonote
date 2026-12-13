@@ -865,6 +865,35 @@ changes show up instantly. Notes are just these files. Tasks have a small
 contract agents must follow - see Settings › AI agents.
 ";
 
+/// The Welcome note on a phone: the same start, told with taps instead of keys (a phone has no Ctrl+O).
+pub const WELCOME_PHONE: &str = "# Welcome to Leonote
+
+Every note is a plain Markdown file. Nothing is locked inside the app: a backup
+(Settings › Backup) carries every note to your computer and back.
+
+## Try it
+- [ ] Tap the search button at the top and type a name: open a note, or make a new one
+- [ ] Tap Today at the bottom: today's note
+- [ ] Tap Notes at the bottom: every note and folder
+- [ ] Type `[[` to link a note - `[[Welcome]]` links back here
+- [ ] Add a task on Home: `call the bank !h @fri` (high priority, due Friday)
+
+## Writing
+- While you type, the bar above the keyboard has bold, lists, checkboxes and headings.
+- `/` at the start of a line: headings, lists, tables, pictures and more.
+- Tag anything with #tags.
+- Checklists: `- [ ]` for open, `- [x]` for done.
+
+## More
+Habits, Calendar, Timer, Focus, Workout, the Assistant, Graph, Player and
+Settings are under More, at the bottom right.
+";
+
+/// The Welcome note for this device.
+pub fn welcome() -> &'static str {
+    if cfg!(target_os = "android") { WELCOME_PHONE } else { WELCOME }
+}
+
 /// Characters Windows forbids, plus the ones Obsidian refuses in link targets.
 pub fn sanitize_name(title: &str) -> String {
     let mapped: String = title
@@ -966,7 +995,7 @@ pub fn migrate(root: &Path, home: &Path) -> Result<bool, String> {
 
     // An existing vault (e.g. an Obsidian one) may already have a Welcome.md
     if !root.join("Welcome.md").exists() {
-        create(root, "Welcome.md", WELCOME)?;
+        create(root, "Welcome.md", welcome())?;
     }
 
     if let Some(Value::Array(docs)) = read_json(&home.join(".leonote_docs.json")) {

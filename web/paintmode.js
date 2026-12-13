@@ -435,7 +435,7 @@ export function newDrawing(app, { mode = null, dir = null, name = "", view = nul
     let custom = { w: 2048, h: 2048, dpi: 144 };
     let background = app.settings[SETTING_KEYS.background] !== "transparent";
 
-    const sheet = h("div", { class: "pt-sheet" });
+    const sheet = h("div", { class: "pt-sheet", role: "dialog", "aria-modal": "true" });
     // only a click on the dimmed backdrop itself closes it; a click on a card
     // inside the sheet bubbles up here too, and must not
     const back = h("div", { class: "pt-sheet-back", onclick: (e) => { if (e.target === back) close(null); } }, sheet);
@@ -456,7 +456,7 @@ export function newDrawing(app, { mode = null, dir = null, name = "", view = nul
       sheet.replaceChildren(
         h("header", { class: "pt-sheet-head" },
           h("h2", { text: "New drawing" }),
-          h("button", { class: "pt-icon", title: "Close", onclick: () => close(null) }, icon("x"))),
+          h("button", { class: "pt-icon", title: "Close (Esc)", onclick: () => close(null) }, icon("x"))),
         h("p", { class: "pt-sheet-lede", text: "Leopaint is a file of its own (.leopaint), for sketching ideas out. Leostudio is Studio, Filter and Animate working together on one .leostudio file - move between them any time." }),
         h("div", { class: "pt-modes" }, ...PERSONAS.map((p) =>
           h("button", { class: "pt-mode-card", onclick: () => { chosen = p.file; persona = p.id; if (p.workspace) app._paintNext = p.workspace; if (p.file === "sketch") makeSketch(); else { if (p.id === "animate") presetId = app.settings.animCanvas || "an-post"; pickCanvas(); } } },
@@ -520,7 +520,7 @@ export function newDrawing(app, { mode = null, dir = null, name = "", view = nul
         h("header", { class: "pt-sheet-head" },
           h("button", { class: "pt-icon", title: "Back", onclick: pickMode }, icon("back")),
           h("h2", { text: "New drawing" }),
-          h("button", { class: "pt-icon", title: "Close", onclick: () => close(null) }, icon("x"))),
+          h("button", { class: "pt-icon", title: "Close (Esc)", onclick: () => close(null) }, icon("x"))),
         h("div", { class: "pt-presets" }, ...all.map((g) => h("div", { class: "pt-pgroup" },
           h("div", { class: "pt-pgroup-name", text: g.name }),
           h("div", { class: "pt-pgrid" }, ...g.items.map((p) =>

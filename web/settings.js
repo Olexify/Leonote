@@ -9,7 +9,7 @@ import { openOnboarding } from "./onboarding.js";
 import { kbd, menu, confirmDialog } from "./ui.js";
 import { plansPanel, recoveryDialog, backupDir } from "./backupplans.js";
 import { aboutSection, keyChecker, openText } from "./support.js";
-import { createBackup, restoreBackup } from "./backup.js";
+import { createBackup, restoreBackup, undoRestoreButton } from "./backup.js";
 import { fmtSize } from "./fileview.js";
 import { outpostList, addOutpost, removeOutpost, pcRootsOf } from "./outposts.js";
 import { addonsPanel } from "./webaddons.js";
@@ -18,11 +18,14 @@ import { CONSOLE_PAGE, icsOf } from "./gcal.js";
 import { GOOGLE_APP_NOTE } from "./ytaccount.js";
 import { SPEECH, speechOf, modelFor } from "./speech.js";
 
-import { ACCENTS, ACCENT_UNLOCKS, HEADING_STYLES, HEADING_SIZES, resolveHeadingStyle, resolveHeadingSize, DATA_DIRS, MEDIA_DIRS, DEFAULTS, searchWords, wordsHit, migrateSettings } from "./settingsdata.js";
+import { themeInUse, accentGrid } from "./themes.js";
+import { ACCENTS, ACCENT_NAMES, ACCENT_UNLOCKS, HEADING_STYLES, HEADING_SIZES, resolveHeadingStyle, resolveHeadingSize, DATA_DIRS, MEDIA_DIRS, DEFAULTS, searchWords, wordsHit, migrateSettings } from "./settingsdata.js";
 export { ACCENTS, ACCENT_UNLOCKS, HEADING_STYLES, HEADING_SIZES, resolveHeadingStyle, resolveHeadingSize, MEDIA_DIRS, DEFAULTS, searchWords, wordsHit, migrateSettings };
 
 export function mountSettings(app, el) {
   const S = app.settings;
+  // a phone has no keys, tray, login start, Explorer or Recycle Bin: those rows are left out there
+  const phone = document.documentElement.classList.contains("is-phone");
 
   // Long groups start folded. What the user folds or opens is remembered.
   // the page in categories; what is not everyday starts folded
@@ -46,6 +49,11 @@ export function mountSettings(app, el) {
     "Backup and moving to another computer": "archive", Outposts: "outside", "Search on this PC": "search",
     "Start and close": "rotateRight", "Optional modules": "download", Keyboard: "keyboard", About: "heart",
   };
+  // group and category names are shown translated; icons and what is folded or open go by the English name,
+  // so another language finds the same icons and keeps what was open (it found none: one icon for all, all closed)
+  const trName = globalThis.__tr || ((x) => x);
+  const EN_NAME = new Map([...Object.keys(GROUP_ICON), ...Object.keys(CAT_ICON)].map((k) => [trName(k), k]));
+  const en = (t) => EN_NAME.get(t) || t;
   const shortName = (t) => t.replace(/ and moving to another computer$/, "");
   const OPEN_AT_FIRST = new Set(["Appearance", "Tabs", "Editor", "Files", "Where new things go", "Daily notes", "Browser", "Passwords", "Player", "Calendar", "Workout", "Jev", "Assistant", "Speech recognition", "Backup and moving to another computer", "Start and close"]);
   const FOLDED_AT_FIRST = CATEGORIES.flatMap(([, names]) => names).filter((n) => !OPEN_AT_FIRST.has(n));
@@ -54,20 +62,21 @@ export function mountSettings(app, el) {
   if (!S.settingsFoldedV) { const all = CATEGORIES.flatMap(([, names]) => names).filter((n) => n !== "About"); S.settingsFolded = all; app.setSetting("settingsFoldedV", 4); app.setSetting("settingsFolded", all); }
   // About opens unfolded (once for everyone; folding it again is remembered)
   if (S.settingsFoldedV === 3) { const f = (S.settingsFolded || []).filter((n) => n !== "About"); S.settingsFolded = f; app.setSetting("settingsFolded", f); app.setSetting("settingsFoldedV", 4); }
-  const foldedGroups = () => new Set(Array.isArray(S.settingsFolded) ? S.settingsFolded : FOLDED_AT_FIRST);
+  const foldedGroups = () => new Set((Array.isArray(S.settingsFolded) ? S.settingsFolded : FOLDED_AT_FIRST).map(en));
   const groups = []; // { title, sec } in page order, for the jump bar
   const aboutEl = aboutSection(app);
   // the goal is fetched when About is on screen - also when its card was left open last time, so no click opens it
   if (typeof IntersectionObserver === "function") new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) aboutEl.opened(); }).observe(aboutEl);
   const group = (title, desc, ...rows) => {
     const count = rows.flat().filter(Boolean).length;
-    const sec = h("section", { class: "set-group" + (foldedGroups().has(title) ? " is-folded" : "") });
+    if (phone && !count) return null; // every row was for a computer
+    const sec = h("section", { class: "set-group" + (foldedGroups().has(en(title)) ? " is-folded" : "") });
     const setFolded = (on) => {
       sec.classList.toggle("is-folded", on);
       // unfolding: the rows come in (the Animations setting decides how much)
       if (!on) { sec.classList.add("is-opening"); clearTimeout(sec._opening); sec._opening = setTimeout(() => sec.classList.remove("is-opening"), 600); }
       const f = foldedGroups();
-      on ? f.add(title) : f.delete(title);
+      on ? f.add(en(title)) : f.delete(en(title));
       app.setSetting("settingsFolded", [...f]);
     };
     // unfolding a group opens its category card too (a link to "Settings › Player" lands on it, open)
@@ -75,7 +84,7 @@ export function mountSettings(app, el) {
     sec.dataset.group = title;
     sec.append(
       h("button", { class: "set-group-head", title: "Fold or unfold this group", onclick: () => setFolded(!sec.classList.contains("is-folded")) },
-        h("span", { class: "set-group-ico" }, icon(GROUP_ICON[title] || "settings")), h("h2", { text: shortName(title) }), count > 1 ? h("span", { class: "set-group-count", text: `${count} options` }) : null, icon("chevronDown", "set-group-caret")),
+        h("span", { class: "set-group-ico" }, icon(GROUP_ICON[en(title)] || "settings")), h("h2", { text: shortName(title) }), count > 1 ? h("span", { class: "set-group-count", text: `${count} options` }) : null, icon("chevronDown", "set-group-caret")),
       ...(desc ? [h("p", { class: "set-desc", text: desc })] : []),
       h("div", { class: "set-rows" }, rows));
     groups.push({ title, sec });
@@ -178,14 +187,14 @@ export function mountSettings(app, el) {
       test.disabled = false;
     });
     const layaRows = [
-      row("Laya's address", "Where laya-serve listens. On this computer by default; an address elsewhere must be https, and Leonote asks before sending Laya's key and notes there.", addr),
+      row("Laya's address", phone ? "Where your Laya server listens: an https address, and Leonote asks before sending Laya's key and notes there." : "Where laya-serve listens. On this computer by default; an address elsewhere must be https, and Leonote asks before sending Laya's key and notes there.", addr),
       row("Laya's model", "English (421M) or 100+ languages (322M); its default when unsure.", ckpt),
       row("Laya's key", "Only needed if your own Laya server asks for a key. Laya started from here needs none.",
         jevKey("laya", { name: "Laya", placeholder: "The LAYA_API_KEY your server uses", where: "Sent only to Laya's address above.", none: "Leave it empty for a server without a key" })),
-      row("Laya", "Needs Python 3.10 or newer. Install it once, then start it; it listens on this computer only. The first start downloads the model (1-2 GB).",
+      row("Laya", phone ? "Laya runs on a computer or a server: put its https address above." : "Needs Python 3.10 or newer. Install it once, then start it; it listens on this computer only. The first start downloads the model (1-2 GB).",
         h("div", { class: "set-btns" },
-          h("button", { class: "btn", onclick: () => app.host.layaInstall().then(() => app.toast("Installing Laya in its own window", { ms: 3000 })).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("download"), "Install"),
-          h("button", { class: "btn", onclick: () => app.host.layaStart().then(() => app.toast("Laya is starting in its own window - give it a moment to load", { ms: 3600 })).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("play"), "Start"),
+          phone ? null : h("button", { class: "btn", onclick: () => app.host.layaInstall().then(() => app.toast("Installing Laya in its own window", { ms: 3000 })).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("download"), "Install"),
+          phone ? null : h("button", { class: "btn", onclick: () => app.host.layaStart().then(() => app.toast("Laya is starting in its own window - give it a moment to load", { ms: 3600 })).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("play"), "Start"),
           test)),
     ];
     const paint = () => {
@@ -196,14 +205,14 @@ export function mountSettings(app, el) {
       if (document.activeElement !== addr) addr.value = b.base || "";
       for (const x of ckpt.children) x.classList.toggle("is-active", x.dataset.v === (b.model || ""));
     };
-    for (const [v, label] of [["typesafe", "TypeSafe - your key"], ["laya", "Laya - on this computer"]])
+    for (const [v, label] of [["typesafe", "TypeSafe - your key"], ["laya", phone ? "Laya - your own server" : "Laya - on this computer"]])
       where.append(h("button", { class: "seg", dataset: { v }, onclick: () => J.setBackend(v).then(paint).catch((e) => app.toast(String(e), { kind: "error" })) }, label));
     for (const [v, label] of [["", "Its default"], ["laya", "English"], ["laya-multilingual", "100+ languages"]])
       ckpt.append(h("button", { class: "seg", dataset: { v }, onclick: () => J.setBackend("laya", J.backend().base, v).then(paint) }, label));
     J.refresh().then(paint);
     app.bus.on("jev-backend", paint);
     paint();
-    return [row("Where it runs", "TypeSafe's Jev in the cloud with your key, or Laya on your own computer: free and private, a little less accurate.", where), keyRow, ...layaRows];
+    return [row("Where it runs", phone ? "TypeSafe's Jev in the cloud with your key, or Laya on your own computer or server: free and private, a little less accurate." : "TypeSafe's Jev in the cloud with your key, or Laya on your own computer: free and private, a little less accurate.", where), keyRow, ...layaRows];
   }
 
   function toggle(key) {
@@ -258,39 +267,25 @@ export function mountSettings(app, el) {
     return wrap;
   }
 
-  // every colour, named, a grid that opens under its row; the ranks' colours dimmed until reached
-  function accents(repaint) {
-    const level = app.stats ? app.stats.level : 0;
-    const wrap = h("div", { class: "accent-grid" });
-    const paint = () => { for (const b of wrap.children) b.classList.toggle("is-active", b.dataset.v === S.accent); };
-    for (const [k, c] of Object.entries(ACCENTS)) {
-      const lock = ACCENT_UNLOCKS[k];
-      const shut = lock && level < lock[1];
-      wrap.append(h("button", { class: "accent-pick" + (shut ? " is-locked" : ""), dataset: { v: k }, style: { "--c": c }, disabled: !!shut,
-        title: shut ? `Unlocked at ${lock[0]} (level ${lock[1]})` : lock ? `From reaching ${lock[0]}` : "",
-        onclick: () => { app.setSetting("accent", k); paint(); if (repaint) repaint(); } },
-        h("i"), h("span", { text: k }), lock ? h("small", { text: shut ? `${lock[0]}` : lock[0] }) : null));
-    }
-    paint();
-    return wrap;
-  }
-
   // the six as they always were, in the row; "All colours" opens every one, the ranks' too, below it
   function accentRow() {
     const grid = h("div", { class: "set-row accent-more", hidden: true });
     const inline = h("div", { class: "swatches" });
     const paint = () => { for (const b of [...inline.children, ...grid.querySelectorAll("[data-v]")]) b.classList.toggle("is-active", b.dataset.v === S.accent); };
     for (const [k, c] of Object.entries(ACCENTS)) if (!ACCENT_UNLOCKS[k] || S.accent === k)
-      inline.append(h("button", { class: "swatch", title: k, dataset: { v: k }, style: { "--c": c }, onclick: () => { app.setSetting("accent", k); paint(); } }));
+      inline.append(h("button", { class: "swatch", title: ACCENT_NAMES[k] || k, "aria-label": ACCENT_NAMES[k] || k, dataset: { v: k }, style: { "--c": c }, onclick: () => { app.setSetting("accent", k); paint(); } }));
     const more = h("button", { class: "swatch-more", onclick: () => {
       grid.hidden = !grid.hidden;
-      if (!grid.hidden && !grid.children.length) grid.append(accents(paint));
+      if (!grid.hidden && !grid.children.length) grid.append(accentGrid(app, paint));
       more.textContent = grid.hidden ? "All colours" : "Fewer";
       paint();
     } }, "All colours");
     inline.append(more);
     paint();
-    return [row("Accent", null, inline), grid];
+    // a store theme with its own accent keeps it while it is on (main.js lays the theme over the accent)
+    const t = themeInUse(S), mode = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+    const hint = t && t[mode] && t[mode].accent ? `${t.name} (your theme colours) sets its own accent while it is on` : null;
+    return [row("Accent", hint, inline), grid];
   }
 
   function slider(key, min, max, unit, step = 1) {
@@ -363,7 +358,7 @@ export function mountSettings(app, el) {
     const wrap = h("div", { class: "segmented is-small" });
     // the chosen ears say what they are under the name; the Model and Key rows show only for ears that have them
     const paint = () => {
-      for (const b of wrap.children) b.classList.toggle("is-active", b.dataset.v === sp().provider);
+      for (const b of wrap.children) b.classList.toggle("is-active", b.dataset.v === speechOf(sp().provider).id);
       const x = speechOf(sp().provider), row = wrap.closest(".set-row");
       if (!row) return;
       const hint = row.querySelector(".set-hint");
@@ -373,7 +368,7 @@ export function mountSettings(app, el) {
       if (rows[at + 1]) rows[at + 1].hidden = !x.models.fast;
       if (rows[at + 2]) rows[at + 2].hidden = !x.keyId;
     };
-    for (const x of SPEECH) wrap.append(h("button", { class: "seg", dataset: { v: x.id }, title: x.blurb || x.keyHint || "", onclick: () => { setSp({ provider: x.id }); paint(); } }, x.name));
+    for (const x of SPEECH) if (!phone || x.keyId) wrap.append(h("button", { class: "seg", dataset: { v: x.id }, title: x.blurb || x.keyHint || "", onclick: () => { setSp({ provider: x.id }); paint(); } }, x.name));
     requestAnimationFrame(paint);
     return wrap;
   }
@@ -407,7 +402,7 @@ export function mountSettings(app, el) {
       paint();
     };
     const save = async (v) => {
-      try { await app.host.aiKeySet(id, v); app.jev.refresh(); app.toast(v ? `${name} key saved - sealed for this Windows user` : `${name} key removed`, { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); }
+      try { await app.host.aiKeySet(id, v); app.jev.refresh(); app.toast(v ? (document.documentElement.classList.contains("is-phone") ? `${name} key saved - kept in Leonote's own storage on this phone` : `${name} key saved - sealed for this Windows user`) : `${name} key removed`, { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); }
       await load();
     };
     const paint = () => {
@@ -426,7 +421,7 @@ export function mountSettings(app, el) {
           h("button", { class: "btn", onclick: () => save(i.value.trim()) }, icon("key"), have ? "Save" : "Save key"),
           have ? h("button", { class: "btn", onclick: () => save("") }, "Remove") : null,
           have ? h("button", { class: "btn", title: "It goes on working; Leonote never shows it again - not here, not anywhere", onclick: async () => { const { confirmDialog } = await import("./ui.js"); if (!(await confirmDialog("Hide the key for good?", `${name} keeps working with it, but Leonote will never show it again. To change it later you paste a new one.`, { ok: "Hide it", danger: false, safe: true }))) return; await app.host.aiKeyHide(id); load(); } }, icon("lock"), "Hide for good") : null),
-        h("span", { class: "set-hint", text: have ? `Saved, sealed on this computer for your Windows user. ${where}` : none }));
+        h("span", { class: "set-hint", text: have ? (document.documentElement.classList.contains("is-phone") ? `Saved, in Leonote's own storage on this phone. ${where}` : `Saved, sealed on this computer for your Windows user. ${where}`) : none }));
     };
     load();
     return box;
@@ -444,7 +439,7 @@ export function mountSettings(app, el) {
         // an empty box removes the saved key - only when asked, never by an Enter in the empty box
         const v = i.value.trim();
         if (!v && (!has || !(await confirmDialog("Remove the saved key?", "Speech recognition through " + x.name + " stops until a key is saved again. The key itself stays in your account there - paste it again to bring it back.", { ok: "Remove key", safe: true })))) return;
-        await app.host.aiKeySet(x.keyId, v); i.value = ""; have = new Set(await app.host.aiKeysHave()); paint(); app.toast(v ? "Key saved - sealed for this Windows user" : "Key removed", { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); } } }, icon("key"), "Save key");
+        await app.host.aiKeySet(x.keyId, v); i.value = ""; have = new Set(await app.host.aiKeysHave()); paint(); app.toast(v ? (document.documentElement.classList.contains("is-phone") ? "Key saved - kept in Leonote's own storage on this phone" : "Key saved - sealed for this Windows user") : "Key removed", { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); } } }, icon("key"), "Save key");
       box.replaceChildren(h("div", { class: "set-btns" }, i, save), h("span", { class: "set-hint", text: (has ? "Saved. " : "") + x.keyHint + `. Model now: ${modelFor(x, sp().tier)}.` }));
     };
     app.host.aiKeysHave().then((ids) => { have = new Set(ids); paint(); }).catch(() => paint());
@@ -780,7 +775,8 @@ export function mountSettings(app, el) {
         sel.addEventListener("change", () => setLang(sel.value, app));
         return sel;
       })()),
-      row("Theme", null, seg("theme", [["dark", "Dark"], ["light", "Light"], ["system", "System"]])),
+      row("Theme", null, h("div", { class: "set-inline" }, seg("theme", [["dark", "Dark"], ["light", "Light"], ["system", "System"]]),
+        h("button", { class: "btn btn-sm", onclick: () => app.openThemes() }, "More themes…"))),
       ...accentRow(),
       row("Editor font", null, seg("editorFont", [["inter", "Sans"], ["serif", "Serif"], ["mono", "Mono"]])),
       foldRow("Heading style", "How # ## ### look while you write and read. The note itself never changes - the numbers in Numbered are counted by the app, not written into the file, so Obsidian still sees plain headings.",
@@ -788,8 +784,8 @@ export function mountSettings(app, el) {
         (repaint) => { const p = headingPicker(); p.addEventListener("click", () => setTimeout(repaint)); return p; }),
       row("Heading size", "The whole ramp at once, from H1 down to H6", seg("headingSize", [["compact", "Compact"], ["normal", "Normal"], ["large", "Large"]])),
       row("Task priority", "The coloured line beside a task with a priority", seg("taskPrio", [["plain", "No line"], ["glow", "Glow"], ["fade", "Fade"], ["edge", "Edge"], ["corner", "Corner"], ["underline", "Underline"], ["thick", "Thick"]])),
-      row("Text size", "Ctrl + and Ctrl − also work", slider("fontSize", 13, 22, "px")),
-      row("Window zoom", "The whole app, larger or smaller. Ctrl+scroll anywhere does the same; this follows it.", (() => {
+      row("Text size", phone ? null : "Ctrl + and Ctrl − also work", slider("fontSize", 13, 22, "px")),
+      row("Window zoom", phone ? "The whole app, larger or smaller." : "The whole app, larger or smaller. Ctrl+scroll anywhere does the same; this follows it.", (() => {
         const key = () => (S.compact ? "uiScaleCompact" : "uiScale");
         const pct = () => Math.round((Number(S[key()]) || (S.compact ? 0.9 : 1)) * 100);
         const out = h("span", { class: "slider-val", text: pct() + "%" });
@@ -801,10 +797,10 @@ export function mountSettings(app, el) {
       row("Where Home, Tasks and Focus sit", "A side ribbon keeps them visible on the far left and gives the sidebar to your files", seg("navRibbon", [[false, "In the sidebar"], [true, "Side ribbon"]])),
       row("Where the Spaces button sits", "Where the Spaces button shows; pick one or several", chips("spacesAt", [["titlebar", "Title bar, left"], ["tabs", "Before the tabs"], ["right", "Title bar, right"], ["ribbon", "Side ribbon"]])),
       row("Line width", "How wide a note's column of text is", seg("lineWidth", [["narrow", "Narrow"], ["normal", "Normal"], ["wide", "Wide"], ["full", "Full"]])),
-      row("Animations", "From nothing moving to everything gliding. Until you pick, Leonote follows Windows' “reduce motion” setting.",
+      row("Animations", phone ? "From nothing moving to everything gliding." : "From nothing moving to everything gliding. Until you pick, Leonote follows Windows' “reduce motion” setting.",
         seg("motion", [["off", "Off"], ["reduced", "Calm"], ["full", "Normal"], ["lively", "Lively"], ["gorgeous", "Gorgeous"]], () => document.documentElement.dataset.motion))),
 
-    group("Tabs", "How tabs look, and where a new one opens.",
+    phone ? null : group("Tabs", "How tabs look, and where a new one opens.",
       row("Open in the current tab", "Everything opens in a new tab. Kinds picked here replace the current tab instead, when it shows the same kind", chips("tabReplaceKinds", [["note", "Notes"], ["image", "Pictures"], ["media", "Video & audio"], ["pdf", "PDFs"], ["office", "Office"], ["text", "Code & text"]])),
       row("A tab's own colour", "How a coloured tab looks by default. A tab's Customize can switch each effect on or off.", seg("tabColorStyle", [["glow", "Glow + text"], ["tint", "Tint"], ["fill", "Fill"], ["line", "Dashed line"]], () => (["glow", "tint", "fill", "line"].includes(S.tabColorStyle) ? S.tabColorStyle : "glow"))),
       row("Tab group names", "Collapsed groups show only their colour dot; the name appears when you hover. Turn this on to always show it", toggle("tabGroupNames")),
@@ -821,15 +817,15 @@ export function mountSettings(app, el) {
       row("Volume", null, h("div", { class: "set-btns" }, slider("uiSoundVolume", 5, 100, "%", 5),
         h("button", { class: "btn", onclick: () => { const names = ["done", "habit", "add", "trash", "level"]; names.forEach((n, i) => setTimeout(() => playSound(n, (Number(S.uiSoundVolume) || 0) / 100), i * 650)); } }, icon("play"), "Listen")))),
 
-    group("Notices", "The small cards at the top right - what a pasted picture weighs, a file opened from outside. Hover one to keep it.",
-      row("Level badge", "Your level and rank at the foot of the sidebar; hovering it shows the way to the next one", toggleOn("showLevel")),
+    group("Notices", phone ? "The small cards at the top right - what a pasted picture weighs, a file opened from outside." : "The small cards at the top right - what a pasted picture weighs, a file opened from outside. Hover one to keep it.",
+      row("Level badge", phone ? "Your level and rank at the foot of the sidebar" : "Your level and rank at the foot of the sidebar; hovering it shows the way to the next one", toggleOn("showLevel")),
       row("Levels, challenges and the streak", "A message and a sound for a new level, a challenge met or the day's first XP. The Timer view shows them either way.", toggle("gameNotices")),
       row("A card stays for", null, slider("cornerSecs", 2, 30, " s")),
-      row("Hovering a card starts its time over", "The line refills while the pointer is on it; off, it only pauses", toggle("cornerHoverResets"))),
+      phone ? null : row("Hovering a card starts its time over", "The line refills while the pointer is on it; off, it only pauses", toggle("cornerHoverResets"))),
 
     group("Editor", null,
-      row("Live preview", "Render Markdown in place; syntax appears only where the caret is. Ctrl+Shift+E", toggle("livePreview")),
-      row("Spellcheck", "Underlines misspelled words. Ctrl+right-click one for suggestions.", toggle("spellcheck")),
+      row("Live preview", phone ? "Render Markdown in place; syntax appears only where the caret is." : "Render Markdown in place; syntax appears only where the caret is. Ctrl+Shift+E", toggle("livePreview")),
+      row("Spellcheck", phone ? "Underlines misspelled words." : "Underlines misspelled words. Ctrl+right-click one for suggestions.", toggle("spellcheck")),
       row("Read as script in menus", "Read as script opens a note in a teleprompter window for recording: large type, scrolling by itself, kept out of screen recordings. Shows it when you right-click a note, its tab or its row in the file tree", toggle("scriptMenu")),
       row("Formatting bar over selected words", "Select a few words in a note and the styles appear above them", toggle("formatBar")),
       row("Highlighter look", "Marker paints an uneven band, like a highlighter pen on paper", seg("highlightStyle", [["marker", "Marker"], ["flat", "Flat"]])),
@@ -845,17 +841,17 @@ export function mountSettings(app, el) {
     group("Files", null,
       row("Vault", app.vault.root, h("div", { class: "set-btns" },
         h("button", { class: "btn", onclick: (e) => switchVault(e.currentTarget) }, icon("folder"), "Switch vault…"),
-        h("button", { class: "btn", onclick: () => app.reveal("") }, icon("reveal"), "Show in Explorer"))),
+        phone ? null : h("button", { class: "btn", onclick: () => app.reveal("") }, icon("reveal"), "Show in Explorer"))),
       row("CSV files open as", "A table to edit like a spreadsheet, saved back as CSV - or the raw text, as written", seg("csvAsText", [[false, "A table"], [true, "Text"]])),
       row("Show all files", "Images, PDFs, Office documents and other files appear in the file tree", toggle("showAllFiles")),
       row("Folders not indexed", "Left out of search, the graph, links, tags and AI - for big folders (logs, exports, archives) that slow Leonote down. Their notes stay where they are: search finds them when you ask it to (“Search the not-indexed folders too” under the results), and the tree lists them with the hidden files. Takes effect after a restart.", noIndexList()),
-      app.packaged ? row("Open .md, .markdown and .txt files with Leonote", "The Store version already offers itself for these files. To make it the default, pick it in Windows' default apps.", h("button", { class: "btn", onclick: () => app.openUrl("ms-settings:defaultapps") }, icon("outside"), "Default apps")) :
+      phone ? null : app.packaged ? row("Open .md, .markdown and .txt files with Leonote", "The Store version already offers itself for these files. To make it the default, pick it in Windows' default apps.", h("button", { class: "btn", onclick: () => app.openUrl("ms-settings:defaultapps") }, icon("outside"), "Default apps")) :
       row("Open .md, .markdown and .txt files with Leonote", "Adds Leonote to Explorer's “Open with” for these files. It changes only your own user's settings, and switching it off removes it again.", assocToggle(["md", "markdown", "txt"])),
-      row("Also pictures, songs and videos", "The same for pictures, songs and videos (.png, .jpg, .mp3, .mp4 and more). Each kind keeps its own icon in Explorer.", assocToggle(["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "svg", "mp3", "wav", "ogg", "m4a", "flac", "opus", "mp4", "webm", "mkv", "mov"])),
-      row("Also code and data files", "The same, for .json, .yaml, .toml, .xml, .csv, .log, .ini and the like.", assocToggle(["json", "jsonc", "yml", "yaml", "toml", "xml", "csv", "tsv", "log", "ini", "cfg", "conf"])),
+      phone ? null : row("Also pictures, songs and videos", "The same for pictures, songs and videos (.png, .jpg, .mp3, .mp4 and more). Each kind keeps its own icon in Explorer.", assocToggle(["png", "jpg", "jpeg", "gif", "webp", "bmp", "avif", "svg", "mp3", "wav", "ogg", "m4a", "flac", "opus", "mp4", "webm", "mkv", "mov"])),
+      phone ? null : row("Also code and data files", "The same, for .json, .yaml, .toml, .xml, .csv, .log, .ini and the like.", assocToggle(["json", "jsonc", "yml", "yaml", "toml", "xml", "csv", "tsv", "log", "ini", "cfg", "conf"])),
       row("Leonote data", app.dataRoot || (DATA_DIRS[app.dataDir || "user"] || {}).help, h("div", { class: "set-btns" },
         h("button", { class: "btn", onclick: (e) => dataDirMenu(e.currentTarget) }, icon("archive"), DATA_DIRS[app.dataDir || "user"] ? DATA_DIRS[app.dataDir || "user"].label : "Choose…"),
-        app.dataRoot ? h("button", { class: "btn", title: app.dataRoot, onclick: () => app.host.externalReveal(app.dataRoot).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("reveal"), "Show in Explorer") : null)),
+        app.dataRoot && !phone ? h("button", { class: "btn", title: app.dataRoot, onclick: () => app.host.externalReveal(app.dataRoot).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("reveal"), "Show in Explorer") : null)),
       row("Settings live in the vault", "Each vault keeps its own look, tabs, folders and bookmarks, as Obsidian does. Off: one set for every vault. Takes effect on the next start.", toggle("settingsInVault")),
       row("System folders in the file tree", "For developers: shows .leonote, .trash, .obsidian and other dot-folders at the top of the tree, read-only. Not the same as folders you hide yourself.", (() => {
         const b = h("button", { class: "switch", role: "switch" });
@@ -868,8 +864,8 @@ export function mountSettings(app, el) {
         return b;
       })())),
 
-    group("Where new things go", "Where Ctrl+N and the quick New buttons put what they make.",
-      row("A new note (Ctrl+N) goes in", "Current folder: beside the note you are in. Workplace: its Notes folder. One folder: always the folder you name below.", seg("newNoteDir", [["current", "Current folder"], ["root", "Vault root"], ["work", "Workplace"], ["folder", "One folder"]])),
+    group("Where new things go", phone ? "Where the quick New buttons put what they make." : "Where Ctrl+N and the quick New buttons put what they make.",
+      row(phone ? "A new note goes in" : "A new note (Ctrl+N) goes in", "Current folder: beside the note you are in. Workplace: its Notes folder. One folder: always the folder you name below.", seg("newNoteDir", [["current", "Current folder"], ["root", "Vault root"], ["work", "Workplace"], ["folder", "One folder"]])),
       row("The one folder", "Only used when “One folder” is chosen above", text("newNoteFolder", "Zettelkasten")),
       row("Docs folder", "Your ready-made texts (letters, replies, prompts) as notes; each folder inside is a category. Open them from the Docs view.", text("docsFolder", "Docs")),
       row("Workplace folder", "Quick notes, sketches, boards and drawings go here, each kind in its own subfolder - one tidy place that is easy to clean up.", text("workFolder", "Workplace")),
@@ -880,25 +876,25 @@ export function mountSettings(app, el) {
       row("…animations go in", "Leave empty for Workplace/Studio/Animations - the same kind of file as a drawing, kept apart for sorting", text("quickAnimationDir", "Workplace/Studio/Animations"))),
 
     group("Daily notes", null,
-      row("Daily notes", "Alt+D opens today. A yearly note is one file you fill day by day. A note named Daily in the template folder starts each new day.", seg("dailyMode", [["daily", "Note per day"], ["yearly", "Yearly note"]])),
+      row("Daily notes", phone ? "A yearly note is one file you fill day by day. A note named Daily in the template folder starts each new day." : "Alt+D opens today. A yearly note is one file you fill day by day. A note named Daily in the template folder starts each new day.", seg("dailyMode", [["daily", "Note per day"], ["yearly", "Yearly note"]])),
       row("Daily notes folder", "For a note per day (the yearly note has its own file below)", text("dailyFolder", "Diary")),
       row("Yearly note file", "{YYYY} becomes the year, e.g. MyData/MyThoughts/{YYYY}.md", text("yearlyPath", "Diary/{YYYY}.md", true)),
       row("Day heading", "In the yearly note. {DD} {MM} {YYYY} {ddd} {dddd} - e.g. # {DD}.{MM}.{YYYY}", text("dailyHeading", "# {DD}.{MM}.{YYYY}", true)),
       row("New days go at the", "Of the yearly note", seg("dailyInsert", [["bottom", "Bottom"], ["top", "Top"]]))),
 
-    group("Trash", "Deleted things go to .trash in your vault, and Ctrl+Z brings them back. Shift+Delete deletes for good, after asking twice.",
+    group("Trash", phone ? "Deleted things go to .trash in your vault, and can be brought back from there." : "Deleted things go to .trash in your vault, and Ctrl+Z brings them back. Shift+Delete deletes for good, after asking twice.",
       row("Keep things in trash for", "After this they are deleted for good. Checked when Leonote starts and a few times a day", seg("trashKeepDays", [[1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "1 year"], [0, "Forever"]], () => (Number.isFinite(Number(S.trashKeepDays)) ? Number(S.trashKeepDays) : 30))),
-      row("Delete moves things to", "The Recycle Bin is Windows' own: Leonote cannot clean it up, and Ctrl+Z there brings back notes only.", seg("trashMode", [["trash", "Leonote's trash"], ["bin", "Windows Recycle Bin"]], () => (S.trashMode === "bin" ? "bin" : "trash"))),
+      phone ? null : row("Delete moves things to", "The Recycle Bin is Windows' own: Leonote cannot clean it up, and Ctrl+Z there brings back notes only.", seg("trashMode", [["trash", "Leonote's trash"], ["bin", "Windows Recycle Bin"]], () => (S.trashMode === "bin" ? "bin" : "trash"))),
       row("Open the trash", null, h("div", { class: "set-btns" },
         h("button", { class: "btn", onclick: () => app.openTrash() }, icon("trash"), "View trash…"),
         h("button", { class: "btn", onclick: () => app.host.trashOpen(false).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("folder"), "Open the folder")))),
 
-    group("Search on this PC", "Which folders the This PC search looks through. It matches names only and never reads inside your files.",
+    phone ? null : group("Search on this PC", "Which folders the This PC search looks through. It matches names only and never reads inside your files.",
       foldRow("Folders searched", "The index is built once per session, in the background, and kept in memory only",
         () => { const n = (S.pcSearchRoots || []).length, o = outpostList(app).length; return `your own folders and the vault${n ? ` + ${n} added` : ""}${o ? ` + ${o} outpost${o === 1 ? "" : "s"}` : ""}`; },
         () => pcRootsPanel())),
 
-    group("Jev", "A fast helper for small decisions, such as a new task's priority. It acts only when it is sure, and you can undo it. It uses your own TypeSafe key, or Laya on this computer.",
+    group("Jev", phone ? "A fast helper for small decisions, such as a new task's priority. It acts only when it is sure, and you can undo it. It uses your own TypeSafe key, or your own Laya server." : "A fast helper for small decisions, such as a new task's priority. It acts only when it is sure, and you can undo it. It uses your own TypeSafe key, or Laya on this computer.",
       row("Use Jev", "Off: nothing is sent to it. On, with a key: only what you allow below, and the notes you ask it about", toggleOn("jevOn")),
       ...jevWhere(),
       row("New tasks it files", "A new task without a priority or focus area is sent to Jev (its text, due date and your areas' names) to get them. Your own tasks never go while you keep them apart from AI.", seg("jevTasks", [["off", "None"], ["ai", "Given to AI"], ["all", "All"]], () => (S.jevTasks === "ai" || S.jevTasks === "all" ? S.jevTasks : "off"))),
@@ -908,8 +904,8 @@ export function mountSettings(app, el) {
           h("button", { class: "btn", onclick: () => app.jev.suggestNote(app.lastNotePath && app.lastNotePath()) }, icon("sparkles"), "This note"),
           h("button", { class: "btn", onclick: () => app.jev.playground() }, "Playground")))),
 
-    group("Assistant", "Ask an AI about your notes (Alt+0), with your own key or a model running on this computer. Nothing is sent until you press Send.",
-      row("Providers and keys", "Keys are locked by Windows for you on this computer, kept out of the vault and backups, and never shown again.",
+    group("Assistant", phone ? "Ask an AI about your notes, with your own key or a model of your choice. Nothing is sent until you press Send." : "Ask an AI about your notes (Alt+0), with your own key or a model running on this computer. Nothing is sent until you press Send.",
+      row("Providers and keys", phone ? "Keys are kept in Leonote's own storage on this phone, out of the vault and backups, and never shown again." : "Keys are locked by Windows for you on this computer, kept out of the vault and backups, and never shown again.",
         h("button", { class: "btn", onclick: () => { app.openView("assistant"); } }, icon("sparkles"), "Open the Assistant")),
       row("Your standing instructions", "Added to every question: who you are, the language to answer in, the tone you like",
         (() => { const t = h("textarea", { class: "input", rows: 3, spellcheck: true, placeholder: "e.g. I am a biology PhD student. Answer in Ukrainian. Be direct." }); t.value = S.aiSystem || ""; t.addEventListener("change", () => app.setSetting("aiSystem", t.value.trim())); return t; })(), "is-stack"),
@@ -920,21 +916,21 @@ export function mountSettings(app, el) {
       row("Most text sent with a question", "In thousands of characters. Over this the Assistant refuses to send rather than cutting your notes short",
         (() => { const n = h("input", { class: "input", type: "number", min: 20, max: 3000, step: 10, style: { width: "96px" } }); n.value = String(Math.round((Number(S.aiContextChars) || 400000) / 1000)); n.addEventListener("change", () => app.setSetting("aiContextChars", Math.max(20, Math.min(3000, Number(n.value) || 400)) * 1000)); return n; })())),
 
-    group("Speech recognition", "What hears you when you press a mic button. Whisper on this computer is free and private, a cloud model needs your key, and Windows' own needs nothing installed.",
+    group("Speech recognition", phone ? "What hears you when you tap a mic button: a cloud model, with your own key." : "What hears you when you press a mic button. Whisper on this computer is free and private, a cloud model needs your key, and Windows' own needs nothing installed.",
       row("Listening with", "What turns speech into text for the mic buttons", speechProvider()),
       row("Model", "Fast and cheap for a quick line; most accurate for names, accents or noise. Priced per hour of speech.", speechTier()),
       row("Key", null, speechKey()),
       row("Language", "A two-letter code (uk, en, de…) makes it surer and faster; empty means it works it out.", (() => { const i = h("input", { class: "text-input", placeholder: "auto", value: (S.speech || {}).lang || "", spellcheck: false, style: { width: "90px" } }); i.addEventListener("keydown", (e) => e.stopPropagation()); i.addEventListener("change", () => app.setSetting("speech", { ...(S.speech || {}), lang: i.value.trim().toLowerCase() })); return i; })()),
       row("Words it should know", "Names and terms it tends to mishear, comma-separated - given to the model as a hint.", (() => { const i = h("input", { class: "text-input is-wide", placeholder: "Leonote, Olexify, deadlift", value: (S.speech || {}).prompt || "", spellcheck: false }); i.addEventListener("keydown", (e) => e.stopPropagation()); i.addEventListener("change", () => app.setSetting("speech", { ...(S.speech || {}), prompt: i.value.trim() })); return i; })())),
 
-    group("Outposts", "Folders outside your vault, such as a music drive, shown in the sidebar. They stay where they are, and backups leave them out.",
+    phone ? null : group("Outposts", "Folders outside your vault, such as a music drive, shown in the sidebar. They stay where they are, and backups leave them out.",
       foldRow("Hooked-up folders", "Also searched by the This PC tab and by the sidebar's file filter",
         () => { const l = outpostList(app); return l.length ? [h("span", { class: "set-fold-chip", text: String(l.length) }), l.slice(0, 2).map((o) => o.name || o.path).join(", ") + (l.length > 2 ? "…" : "")] : "none yet"; },
         (repaint) => outpostsPanel(repaint))),
 
     group("Plugins", "Small programs by other people that add to Leonote. Each runs fenced off, with only what you allowed. Leonote does not check them: install what you trust.",
       row("Your plugins", "Off and Remove take effect at once.", pluginsPanel(app), "is-stack")),
-    group("Browser add-ons", "Extensions for the pages in your tabs; they stay installed across restarts. Leonote ships none - the ready ones listed here come from their makers' own releases.",
+    phone ? null : group("Browser add-ons", "Extensions for the pages in your tabs; they stay installed across restarts. Leonote ships none - the ready ones listed here come from their makers' own releases.",
       row("Add-ons", "On or off, and removed, per add-on. A page open in a tab may need a reload to notice.", app.host.real ? addonsPanel(app) : h("div", { class: "set-note", text: "Add-ons need the Leonote app." }), "is-stack")),
     group("Browser", "The browser in your tabs: its history, how much memory pages may use, and downloads.",
       row("Remember pages I visit", null, toggle("webHistoryOn")),
@@ -947,9 +943,10 @@ export function mountSettings(app, el) {
       row("The old Web pages view", `${(S.webShortcuts || []).length} saved there; they are bookmarks on the start page now.`, h("div", { class: "set-btns" },
         h("button", { class: "btn", onclick: () => app.openView("web") }, icon("globe"), "Open it")))),
 
-    group("Passwords", "The browser's own saved sign-ins, and your password vault.",
-      row("Offer to save passwords", "The browser offers to remember passwords and form entries and fills them in next time. Windows encrypts them for your user; Leonote never sees them.", toggle("webPasswords")),
-      row("Saved passwords", "No program can list them, not even Leonote; a site fills them in when you sign in. You can forget them all here.",
+    group("Passwords", phone ? "Your password vault." : "The browser's own saved sign-ins, and your password vault.",
+      // the browser's own password memory is WebView2's, on Windows; a phone's web view has none to switch or clear
+      phone ? null : row("Offer to save passwords", "The browser offers to remember passwords and form entries and fills them in next time. Windows encrypts them for your user; Leonote never sees them.", toggle("webPasswords")),
+      phone ? null : row("Saved passwords", "No program can list them, not even Leonote; a site fills them in when you sign in. You can forget them all here.",
         h("button", { class: "btn", onclick: async () => {
           if (!(await confirmDialog("Forget every saved password?", "The browser forgets the passwords, addresses and form entries it saved. Signing in again offers to save them anew.", { ok: "Forget them", safe: true }))) return;
           try { await app.host.webPasswordsForget(); app.toast("Saved passwords and form entries forgotten", { ms: 2600 }); } catch (e) { app.toast(String(e), { kind: "error" }); }
@@ -968,7 +965,7 @@ export function mountSettings(app, el) {
       row("YouTube account", `Reads playlists and finds songs through YouTube's official service, and lets a playlist send its changes to the same playlist on your YouTube channel. Uses your Google app (Calendar › Google app) with the YouTube Data API turned on.`, ytAccount()),
       row("YouTube key", "Instead of signing in: your own YouTube Data API key, for public playlists and finding songs. YouTube allows about 100 finds a day on one key.", text("ytApiKey", "Your key", true))),
 
-    group("Calendar", "The month at a glance (Alt+C): tasks on their dates, daily notes and, once you sign in, your Google calendars.",
+    group("Calendar", phone ? "The month at a glance: tasks on their dates, daily notes and, once you sign in, your Google calendars." : "The month at a glance (Alt+C): tasks on their dates, daily notes and, once you sign in, your Google calendars.",
       row("Week starts on", null, seg("calWeekStart", [[1, "Monday"], [0, "Sunday"]])),
       row("Your Google app", "Make an OAuth client (type “Desktop app”) in the Google Cloud console, turn on the Google Calendar API, and paste its ID here - and its secret, if it has one.", googleApp()),
       row("Google Calendar", "You sign in in your browser. Nothing is read until you do, and nothing is written unless you pick a calendar below.", googleAccount()),
@@ -976,7 +973,7 @@ export function mountSettings(app, el) {
       row("Tasks and recurring tasks go on", "Tasks with a due date become events on this calendar, recurring ones repeat, and they follow every change.", googlePush()),
       row("For other calendar apps", "A .ics file of your dated and recurring tasks, for Outlook, Apple Calendar, Thunderbird and others.", h("div", { class: "set-btns" }, h("button", { class: "btn", onclick: exportIcs }, icon("download"), "Save as .ics…")))),
 
-    group("Workout", "Log sets, meals and fasts in the Workout view (Alt+W), typed or said like “10 pushups”.",
+    group("Workout", phone ? "Log sets, meals and fasts in the Workout view, typed or said like “10 pushups”." : "Log sets, meals and fasts in the Workout view (Alt+W), typed or said like “10 pushups”.",
       row("Weights in", "What a bare number means when you type no unit.", seg("fitUnit", [["kg", "kg"], ["lb", "lb"]])),
       row("Calories a day", "The Food tab's bar fills towards this. 0 hides the bar.", slider("foodKcalGoal", 0, 4000, " kcal", 50)),
       row("Rest after a set", "The rest timer starts by itself this long after each set. 0: only when you press 30, 60 or 90.", seg("fitAutoRest", [[0, "Off"], [30, "30 s"], [45, "45 s"], [60, "60 s"], [90, "90 s"], [120, "2 min"], [180, "3 min"]])),
@@ -988,8 +985,8 @@ export function mountSettings(app, el) {
         h("button", { class: "btn btn-primary", onclick: runZettelSetup }, icon("folderPlus"), "Set up the folders and templates"))),
       row("Idea notes", "Atomic notes, one idea each, all in one flat folder", text("zettelFolder", "Zettelkasten")),
       row("Reference notes", "One note per book, video, paper or course", text("referenceFolder", "Reference Notes")),
-      row("Template folder", "Ctrl+Alt+T inserts one of these where the caret is", text("templateFolder", "Templates")),
-      row("Day to day", "The same three are in Ctrl+P, and the details panel suggests connections while you write", h("div", { class: "set-btns" },
+      row("Template folder", phone ? null : "Ctrl+Alt+T inserts one of these where the caret is", text("templateFolder", "Templates")),
+      row("Day to day", phone ? "The details panel suggests connections while you write" : "The same three are in Ctrl+P, and the details panel suggests connections while you write", h("div", { class: "set-btns" },
         h("button", { class: "btn", onclick: () => app.zettel.newIdea() }, icon("lightbulb"), "Idea"),
         h("button", { class: "btn", onclick: () => app.zettel.newReference() }, icon("book"), "Reference"),
         h("button", { class: "btn", onclick: () => app.zettel.newMoc({}) }, icon("compass"), "Map of Content")))),
@@ -999,9 +996,9 @@ export function mountSettings(app, el) {
       row("Quality", "Lower means smaller files. 80% keeps photos and screenshots looking right; go lower only if size matters more", slider("imageQuality", 10, 100, "%", 5)),
       row("Largest size", "Bigger pictures are scaled down to this. 0 keeps their size", slider("imageMaxSide", 0, 4000, "px", 100)),
       row("Pasted picture's width", "How wide a picture is in the note when it lands. 0 is the whole width. Resize any picture later by its corner.", slider("imagePasteWidth", 0, 900, "px", 20)),
-      row("Delete on a picture", "What Delete does with the file: remove only the link, or move the file to the trash too. Shift+Delete always deletes for good, after asking twice.", seg("pictureDelete", [["link", "Remove the link"], ["trash", "Move to trash"]])),
+      row("Delete on a picture", phone ? "What deleting a picture does with its file: remove only the link, or move the file to the trash too." : "What Delete does with the file: remove only the link, or move the file to the trash too. Shift+Delete always deletes for good, after asking twice.", seg("pictureDelete", [["link", "Remove the link"], ["trash", "Move to trash"]])),
       row("Ask each time", "Delete shows the question, with the usual answer ready for Enter.", toggleOn("pictureDeleteAsk")),
-      row("Undo after a paste takes the file too", "Ctrl+Z right after pasting a picture also sends its file to the trash, so unused pictures don't pile up. Ctrl+Shift+Z brings both back.", toggle("pasteUndoTrash")),
+      row("Undo after a paste takes the file too", phone ? "Undo right after pasting a picture also sends its file to the trash, so unused pictures don't pile up. Redo brings both back." : "Ctrl+Z right after pasting a picture also sends its file to the trash, so unused pictures don't pile up. Ctrl+Shift+Z brings both back.", toggle("pasteUndoTrash")),
       row("Unused pictures and files", "Find pictures and files no note uses, and embeds that point at nothing, and clear them out.", h("button", { class: "btn", onclick: () => app.tidyFiles() }, icon("search"), "Find unused files…")),
       row("Where a pasted picture sits", "Beside the text on one side, or in the text's flow", seg("imagePasteSide", [["left", "Left"], ["", "In the flow"], ["right", "Right"]])),
       row("Picture layout", "Wide lets pictures use the whole pane; Collage lays them out as a gallery. A note can choose its own with cssclasses.", seg("imageLayout", [["column", "In the text"], ["wide", "Wide"], ["collage", "Collage"]])),
@@ -1051,13 +1048,13 @@ export function mountSettings(app, el) {
         btn.closest(".set-row").querySelector(".set-hint").textContent = folderLooksHint();
       } }, icon("undo"), "Reset all"))),
 
-    group("Backup and moving to another computer", "One encrypted file with everything, locked by a password only you know. Copy it anywhere and restore it on another computer.",
+    group("Backup and moving to another computer", phone ? "One encrypted file with everything, locked by a password only you know. Copy it anywhere and restore it on another device." : "One encrypted file with everything, locked by a password only you know. Copy it anywhere and restore it on another computer.",
       row("Make a backup", null, h("div", { class: "set-btns" },
         toggleLabeled("backupIncludeVault", "Include notes and files"),
         h("button", { class: "btn btn-primary", onclick: () => createBackup(app) }, icon("archive"), "Create encrypted backup…"))),
       row("Compression", "Smallest packs notes and data hardest. Pictures and media are already compressed and stay as they are.", seg("backupCompression", [["fast", "Fast"], ["balanced", "Balanced"], ["smallest", "Smallest"]])),
       row("Restore a backup", "Replaces tasks, habits, focus areas, stats and settings; your current ones are kept aside first", h("div", { class: "set-btns" },
-        h("button", { class: "btn", onclick: () => restoreBackup(app) }, icon("undo"), "Restore from file…"))),
+        h("button", { class: "btn", onclick: () => restoreBackup(app) }, icon("undo"), "Restore from file…"), undoRestoreButton(app))),
       row("Backup plans", "What to back up, how often, and whether Leonote asks first. Plain zips, readable anywhere.", plansPanel(app), "is-stack"),
       row("Backups folder", "Where plans put their zips unless a plan names its own. Empty: a “Leonote Backups” folder beside the vault.", (() => {
         const dirIn = text("backupDir", backupDir(app, null), true);
@@ -1076,9 +1073,9 @@ export function mountSettings(app, el) {
       row("Task history copies", "A copy of your task list is kept at each start and exit. The oldest go past this number.", slider("historyCopies", 5, 200, "")),
       row("Data recovery", "Bring back an earlier copy of your task list in a click. Deleted notes are in the trash; earlier versions are in a note's menu.", h("button", { class: "btn", onclick: () => recoveryDialog(app) }, icon("undo"), "Open recovery…")),
       driveRow(app, row),
-      row("Leonote Cloud", "Coming later: keep your encrypted backup on our servers. Your password still never leaves your computer.", h("span", { class: "set-soon", text: "Soon" }))),
+      row("Leonote Cloud", phone ? "Coming later: keep your encrypted backup on our servers. Your password still never leaves your phone." : "Coming later: keep your encrypted backup on our servers. Your password still never leaves your computer.", h("span", { class: "set-soon", text: "Soon" }))),
 
-    group("Claude Code", "Your Claude Code sessions as notes: the conversation only (your messages and Claude's replies - not the tools' output or its thinking), keys and passwords blanked, private to AI. Claude Code's own files are only read. New and grown sessions come in on a click; a note you edit here is not overwritten.",
+    phone ? null : group("Claude Code", "Your Claude Code sessions as notes: the conversation only (your messages and Claude's replies - not the tools' output or its thinking), keys and passwords blanked, private to AI. Claude Code's own files are only read. New and grown sessions come in on a click; a note you edit here is not overwritten.",
       row("Folder", "Where the sessions go - a folder per project", (() => { const n = h("input", { class: "input", type: "text", placeholder: "Claude sessions", style: { width: "220px" } }); n.value = S.claudeImportDir || ""; n.addEventListener("change", () => app.setSetting("claudeImportDir", n.value.trim())); return n; })()),
       row("Keep them out of indexing", "Long chats would slow every start. Off: they are searched, linked and in the graph like any note. Either way, search finds them with “search the not-indexed folders too”.", toggleOn("claudeImportKeepOut")),
       row("Import now", "Reads ~/.claude/projects on this computer", h("button", { class: "btn", onclick: () => app.importClaude() }, icon("download"), "Import Claude Code sessions"))),
@@ -1139,23 +1136,23 @@ export function mountSettings(app, el) {
         paint();
         return b;
       })()),
-      row("Keep running when closed", "Alt+F4 or closing from the taskbar hides Leonote to the tray, so it reopens instantly. The X button, the tray menu and Ctrl+Q quit.", toggle("closeToTray")),
-      row("Settings file", app.settingsPath || "app.json in your user folder",
+      phone ? null : row("Keep running when closed", "Alt+F4 or closing from the taskbar hides Leonote to the tray, so it reopens instantly. The X button, the tray menu and Ctrl+Q quit.", toggle("closeToTray")),
+      phone ? null : row("Settings file", app.settingsPath || "app.json in your user folder",
         h("button", { class: "btn", onclick: () => app.host.revealSettings().catch((e) => app.toast(String(e), { kind: "error" })) }, icon("reveal"), "Show in Explorer")),
-      app.packaged
+      phone ? null : app.packaged
         ? row("Launch at login", "Windows starts the Microsoft Store Leonote itself: switch it on under Startup apps.", h("button", { class: "btn", onclick: () => app.openUrl("ms-settings:startupapps") }, icon("outside"), "Startup apps"))
         : row("Launch at login", "Starts hidden in the tray, ready the moment you need it", toggle("launchAtLogin")),
-      app.packaged ? null : row("Wait after login", "Lets the rest of Windows start first, then Leonote. Opening Leonote yourself meanwhile opens it at once.", seg("launchDelay", [[0, "No wait"], [30, "30 s"], [60, "1 min"], [120, "2 min"]]))),
+      phone || app.packaged ? null : row("Wait after login", "Lets the rest of Windows start first, then Leonote. Opening Leonote yourself meanwhile opens it at once.", seg("launchDelay", [[0, "No wait"], [30, "30 s"], [60, "1 min"], [120, "2 min"]]))),
 
-    group("Optional modules", "Free extra programs Leonote can use. Each downloads only when you click Install, and deleting its folder removes it.",
+    phone ? null : group("Optional modules", "Free extra programs Leonote can use. Each downloads only when you click Install, and deleting its folder removes it.",
       modulesList()),
     group("Keyboard", "Everything is reachable from Ctrl+P.",
-      row("Check a shortcut", "Shows what Leonote receives and what it runs - handy when another app has taken a key", keyChecker(app)),
-      foldRow("All shortcuts", null, () => `${app.commands.filter((c) => c.keys).length} shortcuts`, () => shortcuts)),
+      phone ? null : row("Check a shortcut", "Shows what Leonote receives and what it runs - handy when another app has taken a key", keyChecker(app)),
+      phone ? null : foldRow("All shortcuts", null, () => `${app.commands.filter((c) => c.keys).length} shortcuts`, () => shortcuts)),
 
     group("About", null, aboutEl)));
   // the groups in their categories: each category a card - its icon, its name and what is in it - folded until opened
-  const catsOpen = () => new Set(Array.isArray(S.settingsCatsOpen) ? S.settingsCatsOpen : []);
+  const catsOpen = () => new Set((Array.isArray(S.settingsCatsOpen) ? S.settingsCatsOpen : []).map(en));
   {
     const host = groups[0].sec.parentElement;
     const byTitle = new Map(groups.map((g) => [g.title, g.sec]));
@@ -1164,19 +1161,19 @@ export function mountSettings(app, el) {
       const secs = names.map((n) => byTitle.get(n)).filter(Boolean);
       if (!secs.length) continue;
       names.forEach((n) => placed.add(n));
-      const card = h("section", { class: "set-cat-card" + (catsOpen().has(cat) ? " is-open" : ""), dataset: { cat } });
+      const card = h("section", { class: "set-cat-card" + (catsOpen().has(en(cat)) ? " is-open" : ""), dataset: { cat } });
       const setOpen = (on) => {
         card.classList.toggle("is-open", on);
         if (on) { card.classList.add("is-opening"); clearTimeout(card._opening); card._opening = setTimeout(() => card.classList.remove("is-opening"), 600); }
         if (on && secs.includes(byTitle.get("About"))) aboutEl.opened(); // the donation goal is fetched only now (privacy policy)
         const o = catsOpen();
-        on ? o.add(cat) : o.delete(cat);
+        on ? o.add(en(cat)) : o.delete(en(cat));
         app.setSetting("settingsCatsOpen", [...o]);
       };
       card.open = () => { if (!card.classList.contains("is-open")) setOpen(true); };
       card.append(
         h("button", { class: "set-cat-head", title: "Open or close " + cat, onclick: () => setOpen(!card.classList.contains("is-open")) },
-          h("span", { class: "set-cat-ico" }, icon(CAT_ICON[cat] || "settings")),
+          h("span", { class: "set-cat-ico" }, icon(CAT_ICON[en(cat)] || "settings")),
           h("span", { class: "set-cat-what" }, h("span", { class: "set-cat-name", text: cat }), h("span", { class: "set-cat-sub", text: names.filter((n) => byTitle.has(n)).map(shortName).join(" · ") })),
           icon("chevronDown", "set-cat-caret")),
         h("div", { class: "set-cat-body" }, ...secs));
@@ -1276,7 +1273,7 @@ export function mountSettings(app, el) {
       ...CATEGORIES.map(([cat, names]) => {
         const gs = groups.filter((g) => names.includes(g.title));
         return gs.length ? h("div", { class: "set-quick-row" }, h("span", { class: "set-quick-lab", text: cat }),
-          h("div", { class: "set-quick-chips" }, ...gs.map((g) => h("button", { class: "set-quick-chip", onclick: () => { g.sec.unfold(); go(g.sec, g.sec); } }, icon(GROUP_ICON[g.title] || "settings"), shortName(g.title))))) : null;
+          h("div", { class: "set-quick-chips" }, ...gs.map((g) => h("button", { class: "set-quick-chip", onclick: () => { g.sec.unfold(); go(g.sec, g.sec); } }, icon(GROUP_ICON[en(g.title)] || "settings"), shortName(g.title))))) : null;
       }).filter(Boolean));
     const more = h("button", { class: "set-quick-more" + (S.settingsQuickOpen ? " is-open" : ""), title: "Every group, by category", onclick: () => {
       const open = all.hidden;
@@ -1291,6 +1288,8 @@ export function mountSettings(app, el) {
         more),
       all);
     noMatch.after(quick);
+    // "All groups" sits at the end of the search bar: folded, it took a whole row for one button
+    el.querySelector(".set-search-wrap").append(more);
   }
   // no field here is filled from the browser's own form memory
   for (const i of el.querySelectorAll("input:not([autocomplete])")) i.setAttribute("autocomplete", "off");

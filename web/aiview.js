@@ -812,7 +812,7 @@ export function mountAssistant(app, el, { onChange = null, onProvider = null, on
       const local = isLocalBase(p.base);
       const pre = PRESETS.find((x) => x.preset === p.preset) || {};
       const key = h("input", { class: "input ai-key", type: "password", autocomplete: "off", spellcheck: false, placeholder: haveKeys.has(p.id) ? "A key is saved - type a new one to replace it" : local ? "No key needed" : "Paste your API key" });
-      const saveKey = async () => { try { await app.host.aiKeySet(p.id, key.value, p.base); key.value = ""; await refreshKeys(); paintSetup(); app.toast("Key saved - sealed for this Windows user, on this computer", { ms: 3200 }); } catch (e) { app.toast(String(e), { kind: "error" }); } };
+      const saveKey = async () => { try { await app.host.aiKeySet(p.id, key.value, p.base); key.value = ""; await refreshKeys(); paintSetup(); app.toast(document.documentElement.classList.contains("is-phone") ? "Key saved - kept in Leonote's own storage on this phone" : "Key saved - sealed for this Windows user, on this computer", { ms: 3200 }); } catch (e) { app.toast(String(e), { kind: "error" }); } };
       key.addEventListener("keydown", (e) => { if (e.key === "Enter" && key.value.trim()) saveKey(); });
       const upd = (patch) => { saveProviders(providers().map((x) => (x.id === p.id ? { ...x, ...patch } : x))); paintHead(); };
       const model = h("input", { class: "input ai-model-in", value: p.model || "", placeholder: "model id", spellcheck: false, onchange: (e) => upd({ model: e.target.value.trim() }) });

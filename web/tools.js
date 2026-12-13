@@ -18,6 +18,8 @@ export async function ensureTool(app, tool, why) {
   const have = t[tool];
   if (have) return have;
   if (!host.toolInstall) return null;
+  // a phone cannot run these programs: said plainly, instead of an install that ends in "sudo apt install"
+  if (document.documentElement.classList.contains("is-phone")) { app.toast(`${why} needs ${tool}, a computer program - it works in Leonote on a computer.`, { ms: 5000 }); return null; }
   const w = WHAT[tool] || { size: "", from: "" };
   const ok = await new Promise((resolve) => {
     const done = (v) => { back.remove(); document.removeEventListener("keydown", key, true); resolve(v); };
@@ -47,6 +49,7 @@ export async function speechReady(app) {
  * tools hear with. Resolves true when both are here.
  */
 export async function setupSpeech(app) {
+  if (document.documentElement.classList.contains("is-phone")) { app.toast("Hearing what is said in a video needs Whisper, a computer program - it works in Leonote on a computer.", { ms: 5000 }); return false; }
   const t = app.host.onlineTools ? await app.host.onlineTools().catch(() => ({})) : {};
   const need = [!t.whisper && "whisper", !t.ffmpeg && "ffmpeg"].filter(Boolean);
   if (!need.length) return true;

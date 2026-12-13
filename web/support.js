@@ -59,7 +59,7 @@ export function aboutSection(app) {
     h("div", { class: "about-head" },
       h("b", { text: "Leonote" }), version),
     h("div", { class: "about-sub", text: `Booted in ${app.bootMs.toFixed(0)} ms · ${app.vault.notes.size} notes · ${app.tasks.all.length} tasks` }),
-    h("div", { class: "about-sub", text: "Leonote is free. Nothing you write leaves this computer unless you use a feature that goes online - the privacy policy lists each one." }),
+    h("div", { class: "about-sub", text: document.documentElement.classList.contains("is-phone") ? "Leonote is free. Nothing you write leaves this phone unless you use a feature that goes online - the privacy policy lists each one." : "Leonote is free. Nothing you write leaves this computer unless you use a feature that goes online - the privacy policy lists each one." }),
     h("div", { class: "about-sub about-btns" },
       h("button", { class: "btn", title: "What Leonote sends where, and when", onclick: () => openText("Privacy policy", "privacy.txt", "Read it at leonote.app/privacy.") }, icon("eye"), "Privacy policy"),
       h("button", { class: "btn", title: "The terms you use Leonote under", onclick: () => openText("Licence", "licence.txt", "Read it at leonote.app/terms.") }, icon("fileText"), "Licence"),
@@ -69,7 +69,7 @@ export function aboutSection(app) {
         h("input", { type: "checkbox", checked: app.settings.updateAuto !== false, onchange: (e) => app.setSetting("updateAuto", e.target.checked) }), "Update automatically"),
       h("button", { class: "btn", title: "Version, Windows, sizes and the last errors - for a bug report. Nothing is sent anywhere; it goes to the clipboard.", onclick: () => diagnostics(app).then((t) => navigator.clipboard.writeText(t)).then(() => app.toast("Copied - paste it into your report", { ms: 2500 })) }, icon("clipboard"), "Copy diagnostics")),
     h("div", { class: "about-links" }, linksFor(app).filter((l) => l.id !== "patreon").map((l) =>
-      h("button", { class: "about-link", title: l.url, onclick: () => app.openUrl(l.url) },
+      h("button", { class: "about-link", title: l.url, dataset: { url: l.url }, onclick: () => app.openUrl(l.url) },
         icon(l.icon), h("span", { class: "about-link-name", text: l.name }), h("span", { class: "about-link-note", text: l.note })))),
     goal,
     donateRow(app),
@@ -210,7 +210,7 @@ export function donateRow(app, onPatreon) {
     b.textContent = "Copied";
     setTimeout(() => { b.textContent = "Copy address"; }, 1500);
   };
-  const go = h("button", { class: "btn btn-primary don-go", type: "button", title: "Donate",
+  const go = h("button", { class: "btn btn-primary don-go", type: "button", title: "Donate", dataset: cur.url ? { url: cur.url } : {},
     onclick: () => {
       if (row.classList.contains("is-cycling")) { // what it says is what it does
         const shown = [...face.querySelectorAll(".don-c")].find((s) => +getComputedStyle(s).opacity > 0.5);
@@ -220,7 +220,7 @@ export function donateRow(app, onPatreon) {
       if (cur.addr) { copy(); box.hidden = false; show(false); } else app.openUrl(cur.url);
     } }, icon("heart"), face);
   const row = h("div", { class: "don-row" },
-    h("button", { class: "btn btn-primary", type: "button", onclick: () => { app.openUrl(LINKS.find((l) => l.id === "patreon").url); if (onPatreon) onPatreon(); } }, icon("heart"), "Patreon"),
+    h("button", { class: "btn btn-primary", type: "button", dataset: { url: LINKS.find((l) => l.id === "patreon").url }, onclick: () => { app.openUrl(LINKS.find((l) => l.id === "patreon").url); if (onPatreon) onPatreon(); } }, icon("heart"), "Patreon"),
     go, more, list, box);
   function cycle(rest) {
     row.classList.remove("is-cycling");
@@ -230,7 +230,7 @@ export function donateRow(app, onPatreon) {
     row.classList.add("is-cycling");
   }
   function pick(m) {
-    cur = m; now.textContent = m.name;
+    cur = m; now.textContent = m.name; if (m.url) go.dataset.url = m.url; else delete go.dataset.url;
     box.hidden = !m.addr; box.textContent = "";
     if (m.addr) box.append(
       h("img", { class: "don-qr", src: `pay/qr-${m.qr}.svg`, alt: `QR code of the ${m.name} address`, width: 128, height: 128 }),
@@ -249,7 +249,7 @@ export function donateRow(app, onPatreon) {
     cycle("5s");
   }
   list.append(...DONATE_METHODS.map((m) =>
-    h("button", { class: "don-pick", type: "button", disabled: !!m.off,
+    h("button", { class: "don-pick", type: "button", disabled: !!m.off, dataset: m.url ? { url: m.url } : {},
       onclick: () => { pick(m); show(false); if (m.url) app.openUrl(m.url); } },
       h("span", { class: "don-chip", text: m.chip }),
       h("span", { class: "don-label" }, h("b", { text: m.name }), h("small", { text: m.off ? "not available yet" : m.url ? "Pay by card" : m.net })))));

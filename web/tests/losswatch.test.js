@@ -4,6 +4,7 @@
 // task or dropping its steps.
 
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 import { pickWriter } from "../savepick.js";
@@ -303,4 +304,18 @@ test("sorting tasks once keeps the others in their places", async () => {
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(seen.map((o) => [o.id, o.ord]), [["c", 10], ["a", 30], ["b", 40]]);
   assert.deepEqual(s.all.map((t) => t.id), ["c", "x", "a", "b"]);
+});
+
+test("'Use theirs' after a change on disk while typing keeps your text in the note's versions first", () => {
+  const src = readFileSync(new URL("../main.js", import.meta.url), "utf8");
+  const line = src.split("\n").find((l) => l.includes('label: "Use theirs"'));
+  assert.ok(line, "the action is there");
+  const at = (s) => line.indexOf(s);
+  assert.ok(at("flushSave(c.path)") > 0 && at("noteVersionKeep(c.path)") > at("flushSave(c.path)") && at("app.vault.write(c.path, c.content") > at("noteVersionKeep(c.path)"), "saved, kept, then theirs");
+});
+
+test("conflict copies from sync tools are recognised, ordinary names are not", async () => {
+  const { syncCopy } = await import("../synccopy.js");
+  for (const p of ["Plan (conflicted copy 2026-12-01).md", "a/Plan (Oleks's conflicted copy 2026-12-01).md", "Plan.sync-conflict-20261201-101500-ABCDEFG.md", "Plan-DESKTOP-4F2K9QZ.md", "Notes/Plan (from Drive 2026-11-18 1405).md", "Plan (from Drive 2026-11-18 1405 2).md"]) assert.ok(syncCopy(p), p);
+  for (const p of ["Plan.md", "Desktop setup.md", "Copy of plan.md", "Plan (1).md", "conflicted/Plan.md", "Laptop-review.md"]) assert.ok(!syncCopy(p), p);
 });

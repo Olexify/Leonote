@@ -7,7 +7,7 @@
 import { h } from "./util.js";
 import { icon } from "./icons.js";
 import { toast, menu } from "./ui.js";
-import { record, transcribe, speechOf } from "./speech.js";
+import { record, transcribe, speechOf, missingKey } from "./speech.js";
 
 const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 // in the app Windows listens (Windows.Media.SpeechRecognition through voice_listen); the page's own recogniser is for the browser mock
@@ -39,11 +39,12 @@ export function voiceButton({ onText, title = "Say it", cls = "icon-btn", lang }
         b.title = "Recording… click again when done";
         const until = new Promise((resolve) => { b._stop = resolve; });
         // Whisper here: what is missing of it is offered first (nothing is fetched without that click)
-        (sp.id === "local" ? import("./tools.js").then((m) => m.setupSpeech(app)) : Promise.resolve(true))
+        // a cloud model without its key: said before recording, so no clip is lost
+        (sp.id === "local" ? import("./tools.js").then((m) => m.setupSpeech(app)) : missingKey(app, sp).then((miss) => { if (miss) { app.openSettings && app.openSettings("Speech recognition"); throw new Error(miss); } return true; }))
           .then((ok) => { if (!ok) throw new Error("Whisper is not installed - Settings › Optional modules."); return record(until); })
           .then(({ blob, mime }) => { b.title = "Transcribing…"; b.classList.add("is-wait"); return transcribe(app, blob, mime); })
           .then((said) => { if (said) onText(said); })
-          .catch((err) => fail(err && err.name === "NotAllowedError" ? "The microphone was refused by Windows - check Privacy › Microphone." : String((err && err.message) || err)))
+          .catch((err) => fail(err && err.name === "NotAllowedError" ? (document.documentElement.classList.contains("is-phone") ? "The microphone was refused - allow it for Leonote in the phone's settings, under Apps." : "The microphone was refused by Windows - check Privacy › Microphone.") : String((err && err.message) || err)))
           .finally(() => { busy = false; b._stop = null; b.classList.remove("is-on", "is-wait"); if (!b.classList.contains("is-off")) b.title = title; });
         return;
       }

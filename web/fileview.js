@@ -274,7 +274,7 @@ export function mountFileView(app, el) {
         /\.psd$/i.test(path) ? h("button", { class: "btn", title: "Its layers as Studio layers - names, places, opacity, blend, groups - in a new .leostudio; the .psd is never changed", onclick: () => import("./paintmode.js").then((m) => m.openPsdInStudio(app, path)) }, icon("palette"), "Open in Studio") : null,
         /\.x?html?$/i.test(path) && app.viewAsPage ? h("button", { class: "btn", title: "Show it as the page it makes, the way a browser does - the text is a click away again", onclick: () => app.viewAsPage(path) }, icon("globe"), "View as page") : null,
         h("button", { class: "btn", onclick: () => app.host.openPath(path).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("reveal"), "Open in app"),
-        h("button", { class: "icon-btn", title: "Show in Explorer", onclick: () => app.reveal(path) }, icon("folder")),
+        document.documentElement.classList.contains("is-phone") ? null : h("button", { class: "icon-btn", title: "Show in Explorer", onclick: () => app.reveal(path) }, icon("folder")),
         drawerBtn = h("button", { class: "icon-btn fd-btn", title: "Folder drawer: the other files of this folder along the bottom. Click to keep it open, right-click for more",
           onclick: () => app.setSetting("fileDrawer", drawerMode(app) === "open" ? "hover" : "open"), oncontextmenu: drawer.modeMenu }, icon("film"))));
     paintDrawerBtn();

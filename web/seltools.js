@@ -88,7 +88,7 @@ export function selectionBar(o) {
 
         // the marker: a click paints in the colour last used, the sliver
         // beside it opens the colours
-        this.mark = h("button", { class: "fb-btn fb-mark", title: "Highlight  (Ctrl+Shift+H)", onmousedown: (e) => e.preventDefault(), onclick: run((v) => highlight(highlightAt(v.state) === this.lastColor ? null : this.lastColor)(v)) }, icon("marker"), h("span", { class: "fb-swatch" }));
+        this.mark = h("button", { class: "fb-btn fb-mark", title: "Highlight (Ctrl+Shift+H)", onmousedown: (e) => e.preventDefault(), onclick: run((v) => highlight(highlightAt(v.state) === this.lastColor ? null : this.lastColor)(v)) }, icon("marker"), h("span", { class: "fb-swatch" }));
         this.markMore = h("button", { class: "fb-btn fb-more-arrow", title: "Highlight colours", onmousedown: (e) => e.preventDefault(), onclick: (e) => { e.preventDefault(); this.colorMenu(e.currentTarget); } }, icon("chevronDown"));
 
         const sep = () => h("span", { class: "fb-sep" });

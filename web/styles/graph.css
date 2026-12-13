@@ -51,13 +51,15 @@
 
 /* ── settings panel ─────────────────────────────────────────────────────── */
 .gx-panel {
-  position: absolute; top: 12px; left: 12px; z-index: 4; width: 276px;
+  position: absolute; top: 12px; left: 12px; z-index: 4; width: min(276px, calc(100% - 24px)); /* never wider than a narrow pane */
   max-height: calc(100% - 24px); display: flex; flex-direction: column;
 }
 .gx-head { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 7px 0 12px; flex: none; }
 .gx-logo { color: var(--accent); }
 .gx-title { font-weight: 600; font-size: 13px; letter-spacing: -0.005em; }
-.gx-stats { margin-left: auto; font-size: 11.5px; color: var(--text-4); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gx-stats { margin-left: auto; font-size: 11.5px; color: var(--text-4); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a narrow pane cuts the counts short, never the fold button */
+.gx-head > * { flex: none; }
+.gx-head > .gx-stats { flex: 0 1 auto; }
 
 .gx-search {
   position: relative; display: flex; align-items: center; gap: 7px; margin: 0 8px 8px; padding: 0 9px;
@@ -176,7 +178,7 @@
 .gx-color::-webkit-color-swatch-wrapper { padding: 0; }
 .gx-color::-webkit-color-swatch { border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2); }
 .gx-btnrow { display: flex; gap: 6px; margin-top: 10px; }
-.gx-btnrow .gx-chip { flex: 1; justify-content: center; }
+.gx-btnrow .gx-chip { flex: 1; justify-content: center; min-width: 0; white-space: normal; height: auto; min-height: 30px; text-align: center; } /* a long label (Polish) wraps inside the panel */
 
 /* ── zoom controls ──────────────────────────────────────────────────────── */
 .gx-hud { position: absolute; top: 12px; right: 12px; z-index: 3; display: flex; align-items: center; gap: 1px; padding: 3px; }
@@ -429,7 +431,7 @@
 .gx-mode-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--text-3); white-space: nowrap; transition: background .12s, color .12s; }
 .gx-mode-btn .ico { width: 13px; height: 13px; }
 .gx-mode-btn:hover { color: var(--text); }
-.gx-mode-btn.is-on { background: var(--surface-2, var(--surface)); color: var(--accent); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(0, 0, 0, .25); }
+.gx-mode-btn.is-on { background: var(--surface-2, var(--surface)); color: var(--accent-text, var(--accent)); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(0, 0, 0, .25); }
 .gx-mode.is-pop { margin-left: -5px; }
 
 .gx-lens-card {
@@ -624,7 +626,7 @@
   color: var(--text-2); background: var(--hover); border: 1px solid var(--line); text-align: center;
 }
 /* two switches sharing a row (Halos · Names) */
-.gx-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.gx-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr)); gap: 0 6px; } /* two side by side; a longer language stacks them */
 .gx-pair > .gx-row { min-width: 0; }
 /* a home's card, over its halo */
 .gx-homecard { position: absolute; z-index: 6; min-width: 200px; max-width: 280px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 12px 32px rgba(0, 0, 0, .35); font-size: 12px; }

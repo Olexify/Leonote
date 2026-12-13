@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { timeLeft, agoText, keepLabel } from "../trash.js";
 
 const DAY = 86400000;
@@ -21,4 +22,11 @@ test("trash: when it went, in words", () => {
   assert.equal(agoText(null, now), "");
   assert.equal(keepLabel(0), "Forever");
   assert.equal(keepLabel(365), "1 year");
+});
+
+test("the trash's 'from <folder>' line is a pattern the translator can find, and it is in the catalogue", () => {
+  const src = readFileSync(new URL("../trash.js", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /"from " \+/);
+  const cat = JSON.parse(readFileSync(new URL("../locales/_catalogue.json", import.meta.url), "utf8"));
+  assert.ok(cat.includes("from {0}"));
 });

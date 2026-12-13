@@ -20,9 +20,9 @@ const MAX_NET: u64 = 2 << 20;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Manifest { pub id: String, pub name: String, pub version: String, pub author: String, pub description: String, pub main: String, pub permissions: Vec<String> }
 
-/// One row of the public list, checked. `verified` is true only when its mark names this very version and sha256.
+/// One row of a list, checked. `verified`: the official list marks this very version and sha256; `trusted`: it marked an earlier version. A list the user added marks nothing.
 #[derive(Clone, Debug)]
-pub struct Listed { id: String, name: String, author: String, description: String, repo: String, version: String, zip: String, sha256: String, permissions: Vec<String>, verified: bool, stars: u64 }
+pub struct Listed { id: String, name: String, author: String, description: String, repo: String, version: String, zip: String, sha256: String, permissions: Vec<String>, verified: bool, trusted: Option<String>, stars: u64, pictures: Vec<String>, from: Option<String> }
 
 /* ── what may be written in a plugin.json or the list ── */
 
@@ -94,9 +94,11 @@ fn all_words(list: &[String]) -> Vec<String> { list.iter().map(|p| words(p)).col
 pub const TRUST: &str = "Install only what you trust: a plugin may be able to send out anything it can read, even if it does not ask to connect to the internet.";
 
 /// What the install dialog says. Only a version the list marks verified is spared "Not checked by Leonote".
-pub fn consent_text(m: &Manifest, verified: bool, replaces: Option<&str>) -> String {
+pub fn consent_text(m: &Manifest, verified: bool, trusted: Option<&str>, replaces: Option<&str>) -> String {
     let mut out = format!("Install the plugin \"{}\" {} by {}?\n\n{}\n\n", m.name, m.version, m.author, m.description);
-    out += if verified { "Verified: this exact version was looked at. That is no guarantee.\n\n" } else { "Not checked by Leonote. Say no if you do not trust where it came from.\n\n" };
+    out += &if verified { "Verified: this exact version was looked at. That is no guarantee.\n\n".to_string() }
+        else if let Some(t) = trusted { format!("Verified before: version {t} was looked at; this version not yet. Say no if you would rather wait for it.\n\n") }
+        else { "Not checked by Leonote. Say no if you do not trust where it came from.\n\n".to_string() };
     out += &format!("{TRUST}\n\n");
     if m.permissions.is_empty() { out += "It asks for nothing: it cannot read your notes.\n"; }
     else {
@@ -292,7 +294,7 @@ fn finish(base: &Path, stage: &Path, source: Value, listed: Option<&Listed>, yes
     let dest = base.join(&m.id);
     let replaces = read_manifest(&dest).ok().map(|o| o.version);
     let was = read_allowed(base).get(&m.id).cloned().unwrap_or(Value::Null);
-    let mut ask = consent_text(&m, listed.is_some_and(|l| l.verified), replaces.as_deref());
+    let mut ask = consent_text(&m, listed.is_some_and(|l| l.verified), listed.and_then(|l| l.trusted.as_deref()), replaces.as_deref());
     if let Some(l) = listed {
         // a row of the list with the same id does not replace a plugin that came from somewhere else
         let same = was["source"]["kind"] == "github" && was["source"]["repo"].as_str().is_some_and(|r| r.eq_ignore_ascii_case(&l.repo));
@@ -376,24 +378,51 @@ fn repo_ok(r: &str) -> bool {
     let p: Vec<&str> = r.split('/').collect();
     p.len() == 2 && p.iter().all(|x| !x.is_empty() && *x != "." && *x != ".." && x.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))
 }
+/// Up to three pictures for the card, each a raw file of the plugin's own repository by https; anything else is left
+/// out (the row itself stays). The app fetches them only when someone asks to see them.
+fn pictures(v: &Value, repo: &str) -> Vec<String> {
+    let own = format!("/{}/", repo.to_lowercase());
+    v["pictures"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter(|p| p.len() <= 500 && tauri::Url::parse(p).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("raw.githubusercontent.com") && u.port().is_none() && u.username().is_empty() && u.password().is_none() && u.query().is_none() && u.path().to_lowercase().starts_with(&own) && !u.path().contains(".."))).take(3).map(String::from).collect()).unwrap_or_default()
+}
 /// From that repository's own releases, by https, nowhere else.
 fn zip_ok(zip: &str, repo: &str) -> bool {
     tauri::Url::parse(zip).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("github.com") && u.port().is_none() && u.username().is_empty() && u.path().to_lowercase().starts_with(&format!("/{}/releases/download/", repo.to_lowercase())))
 }
-fn entry(v: &Value) -> Result<Listed, String> {
+fn entry(v: &Value, from: Option<&str>) -> Result<Listed, String> {
     let id = text(v, "id", 64)?;
     let version = text(v, "version", 40)?;
     let repo = text(v, "repo", 140)?;
     let zip = text(v, "zip", 500)?;
     let sha256 = text(v, "sha256", 64)?.to_lowercase();
     if !valid_id(&id) || !valid_version(&version) || !repo_ok(&repo) || !zip_ok(&zip, &repo) || !sha_ok(&sha256) { return Err("bad entry".into()); }
-    let verified = v["verified"]["version"].as_str() == Some(&version) && v["verified"]["sha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&sha256));
-    Ok(Listed { id, name: text(v, "name", 60)?, author: text(v, "author", 60)?, description: text(v, "description", 300)?, repo, version, zip, sha256, permissions: permissions(v)?, verified, stars: v["stars"].as_u64().unwrap_or(0) })
+    // only the official list may mark; a list the user added is unchecked, whatever it says
+    let mark = if from.is_none() { v["verified"]["version"].as_str().filter(|m| valid_version(m)) } else { None };
+    let verified = mark == Some(&version) && v["verified"]["sha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&sha256));
+    let trusted = mark.filter(|m| !verified && older(m, &version)).map(String::from);
+    let pics = pictures(v, &repo);
+    Ok(Listed { id, name: text(v, "name", 60)?, author: text(v, "author", 60)?, description: text(v, "description", 300)?, repo, version, zip, sha256, permissions: permissions(v)?, verified, trusted, stars: v["stars"].as_u64().unwrap_or(0), pictures: pics, from: from.map(String::from) })
+}
+/// Is version a older than version b? Numbers with dots.
+pub fn older(a: &str, b: &str) -> bool {
+    let n = |v: &str| v.split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let (x, y) = (n(a), n(b));
+    for i in 0..x.len().max(y.len()) { let (p, q) = (x.get(i).copied().unwrap_or(0), y.get(i).copied().unwrap_or(0)); if p != q { return p < q; } }
+    false
+}
+/// A list the user added: a GitHub repo (its plugins.json) or the https address of a list. Nothing else.
+pub fn source_url(s: &str) -> Option<String> {
+    let u = tauri::Url::parse(s.trim()).ok()?;
+    if u.scheme() != "https" || u.port().is_some() || !u.username().is_empty() || u.password().is_some() { return None; }
+    if u.host_str() == Some("github.com") {
+        let repo = u.path().trim_matches('/').trim_end_matches(".git").to_string();
+        return repo_ok(&repo).then(|| format!("https://raw.githubusercontent.com/{repo}/HEAD/plugins.json"));
+    }
+    u.path().ends_with(".json").then(|| u.to_string())
 }
 /// The rows that can be used; one bad row costs only itself.
-pub fn parse_list(bytes: &[u8]) -> Result<Vec<Listed>, String> {
+pub fn parse_list(bytes: &[u8], from: Option<&str>) -> Result<Vec<Listed>, String> {
     let v: Value = serde_json::from_slice(bytes).map_err(|_| "The plugin list could not be read.".to_string())?;
-    Ok(v["plugins"].as_array().ok_or("The plugin list could not be read.")?.iter().filter_map(|e| entry(e).ok()).collect())
+    Ok(v["plugins"].as_array().ok_or("The plugin list could not be read.")?.iter().filter_map(|e| entry(e, from).ok()).collect())
 }
 /// The list's own date (`"updated": "YYYY-MM-DD"`), shown with the stars it gives; anything else is no date.
 pub fn list_date(bytes: &[u8]) -> Option<String> {
@@ -403,7 +432,7 @@ pub fn list_date(bytes: &[u8]) -> Option<String> {
 }
 fn list_row(l: &Listed) -> Value {
     let report = tauri::Url::parse_with_params(ISSUES_URL, &[("title", format!("Report: {} {}", l.id, l.version))]).map(|u| u.to_string()).unwrap_or_default();
-    json!({ "id": l.id, "name": l.name, "author": l.author, "description": l.description, "repo": l.repo, "version": l.version, "words": all_words(&l.permissions), "verified": l.verified, "stars": l.stars, "report": report })
+    json!({ "id": l.id, "name": l.name, "author": l.author, "description": l.description, "repo": l.repo, "version": l.version, "words": all_words(&l.permissions), "verified": l.verified, "trusted": l.trusted, "from": l.from, "stars": l.stars, "pictures": l.pictures, "report": report })
 }
 
 /* ── net ── */
@@ -456,16 +485,34 @@ pub async fn plugin_install_folder(app: tauri::AppHandle, state: tauri::State<'_
     }).await.map_err(|e| e.to_string())?
 }
 
-/// The one public file, read when the search is opened; what can be installed is what this returned.
+/// The public list, then the lists the user added (plugins, and themes passed on as they are), read when the search is opened; what can be installed is what this returned.
+/// An id already listed keeps its first row: the official list wins. A list that cannot be read is named, the rest still shown.
 #[tauri::command]
-pub async fn plugin_search() -> Result<Vec<Value>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let bytes = crate::webext::fetch(LIST_URL, 4 << 20)?;
-        let rows = parse_list(&bytes)?;
-        let date = list_date(&bytes);
-        let out = rows.iter().map(|l| { let mut r = list_row(l); r["updated"] = json!(date); r }).collect();
+pub async fn plugin_search(sources: Option<Vec<String>>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut rows: Vec<Listed> = Vec::new();
+        let mut out = Vec::new();
+        let mut failed = Vec::new();
+        let mut themes = Vec::new();
+        let lists = std::iter::once((LIST_URL.to_string(), None)).chain(sources.unwrap_or_default().into_iter().take(20).map(|s| (s.clone(), Some(s))));
+        for (url, from) in lists {
+            let Some(at) = (if from.is_some() { source_url(&url) } else { Some(url.clone()) }) else { failed.push(url); continue };
+            let Ok(bytes) = crate::webext::fetch(&at, 4 << 20) else { failed.push(from.unwrap_or_default()); continue };
+            let Ok(got) = parse_list(&bytes, from.as_deref()) else { failed.push(from.unwrap_or_default()); continue };
+            let date = list_date(&bytes);
+            // themes are colours only: the page checks each one (themes.js) before it is kept or used
+            if let Some(t) = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| v["themes"].as_array().cloned()) {
+                for mut t in t.into_iter().take(200) { if t.is_object() { t["from"] = json!(from); themes.push(t); } }
+            }
+            for l in got {
+                if rows.iter().any(|r| r.id == l.id) { continue; }
+                let mut r = list_row(&l); r["updated"] = json!(date); out.push(r);
+                rows.push(l);
+            }
+        }
+        if out.is_empty() && themes.is_empty() && failed.iter().any(|f| f.is_empty()) { return Err("The plugin list could not be loaded.".into()); }
         *LISTED.lock().unwrap_or_else(|e| e.into_inner()) = rows;
-        Ok(out)
+        Ok(json!({ "rows": out, "themes": themes, "failed": failed }))
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -531,7 +578,7 @@ mod tests {
         z.finish().unwrap().into_inner()
     }
     fn listed(id: &str, bytes: &[u8], perms: &[&str]) -> Listed {
-        Listed { id: id.into(), name: "Word count".into(), author: "Someone".into(), description: "Counts.".into(), repo: "someone/wc".into(), version: "1.0.0".into(), zip: String::new(), sha256: crate::external::sha256_hex(bytes), permissions: perms.iter().map(|s| s.to_string()).collect(), verified: false, stars: 0 }
+        Listed { id: id.into(), name: "Word count".into(), author: "Someone".into(), description: "Counts.".into(), repo: "someone/wc".into(), version: "1.0.0".into(), zip: String::new(), sha256: crate::external::sha256_hex(bytes), permissions: perms.iter().map(|s| s.to_string()).collect(), verified: false, trusted: None, stars: 0, pictures: vec![], from: None }
     }
 
     #[test]
@@ -555,22 +602,22 @@ mod tests {
         assert_eq!((m.id.as_str(), m.main.as_str()), ("word-count", "main.js"));
         assert_eq!(m.permissions, ["commands", "panel", "notes.read"]);
         assert!(!m.permissions.iter().any(|p| p.starts_with("net:") || p == "notes.write"), "the example asks for what it uses");
-        let rows = parse_list(include_bytes!("../../docs/plugins/plugins.template.json")).unwrap();
+        let rows = parse_list(include_bytes!("../../docs/plugins/plugins.template.json"), None).unwrap();
         assert_eq!(rows.len(), 1, "the template's row is usable as it stands");
     }
 
     #[test]
     fn the_dialog_names_the_plugin_and_each_permission_in_plain_words() {
         let m = parse_manifest(manifest("a", &["commands", "panel", "notes.read", "notes.write", "net:api.example.com"]).as_bytes()).unwrap();
-        let t = consent_text(&m, false, None);
+        let t = consent_text(&m, false, None, None);
         assert!(t.contains("Word count") && t.contains("Someone") && t.contains("Not checked by Leonote"));
         for p in &m.permissions { assert!(t.contains(&words(p)), "{p}"); assert!(!words(p).contains("notes.") && !words(p).contains("net:"), "plain words"); }
         assert!(t.contains("api.example.com"));
-        assert!(!consent_text(&m, true, None).contains("Not checked"), "only a verified version is spared it");
-        assert!(consent_text(&m, false, Some("0.9")).contains("0.9"));
+        assert!(!consent_text(&m, true, None, None).contains("Not checked"), "only a verified version is spared it");
+        assert!(consent_text(&m, false, None, Some("0.9")).contains("0.9"));
         // a frame can still send by name lookups: every dialog says so, and none says a plugin cannot reach the internet
         let none = parse_manifest(manifest("b", &[]).as_bytes()).unwrap();
-        for t in [t, consent_text(&m, true, None), consent_text(&none, false, None), more_text(&m, &m.permissions)] { assert!(t.contains(TRUST) && !t.contains("cannot reach"), "{t}"); }
+        for t in [t, consent_text(&m, true, None, None), consent_text(&none, false, None, None), more_text(&m, &m.permissions)] { assert!(t.contains(TRUST) && !t.contains("cannot reach"), "{t}"); }
         assert_eq!(list_date(br#"{"updated":"2026-11-10","plugins":[]}"#).as_deref(), Some("2026-11-10"));
         for bad in [&br#"{"updated":"10 Nov"}"#[..], br#"{"updated":"2026-11-10<b>"}"#, br#"{}"#, b"nope"] { assert_eq!(list_date(bad), None); }
     }
@@ -726,22 +773,50 @@ mod tests {
     }
 
     #[test]
+    fn the_published_olexify_rows_read_as_verified() {
+        // the plugin rows as published in Olexify/leonote-plugins on 2026-12-12: a format change that drops them shows here
+        let list = r#"{"updated": "2026-12-12", "plugins": [{"id": "writing-stats", "name": "Writing stats", "author": "Olexify", "description": "A side panel with how much you have written: words, reading time and your longest notes.", "repo": "Olexify/leonote-olexify-plugins", "version": "1.0.0", "zip": "https://github.com/Olexify/leonote-olexify-plugins/releases/download/writing-stats-v1.0.0/writing-stats-1.0.0.zip", "sha256": "7873a698cb39ffce0811d27e5e8d8bd048c8673f87d2ddd032fc9c25694a6c54", "permissions": ["commands", "panel", "notes.read"], "verified": {"version": "1.0.0", "sha256": "7873a698cb39ffce0811d27e5e8d8bd048c8673f87d2ddd032fc9c25694a6c54"}, "stars": 0}, {"id": "tag-cloud", "name": "Tag cloud", "author": "Olexify", "description": "A side panel with every #tag in your notes, sized by how often you use it.", "repo": "Olexify/leonote-olexify-plugins", "version": "1.0.0", "zip": "https://github.com/Olexify/leonote-olexify-plugins/releases/download/tag-cloud-v1.0.0/tag-cloud-1.0.0.zip", "sha256": "3b6969cd0accbe1eb6438341682c88b18755d293757e0986946fd23300224664", "permissions": ["commands", "panel", "notes.read"], "verified": {"version": "1.0.0", "sha256": "3b6969cd0accbe1eb6438341682c88b18755d293757e0986946fd23300224664"}, "stars": 0}, {"id": "quick-capture", "name": "Quick capture", "author": "Olexify", "description": "A side panel with one box: type a thought, press Enter, and it lands at the end of your Inbox note with the time.", "repo": "Olexify/leonote-olexify-plugins", "version": "1.0.0", "zip": "https://github.com/Olexify/leonote-olexify-plugins/releases/download/quick-capture-v1.0.0/quick-capture-1.0.0.zip", "sha256": "3a22e89c631452366f51c271101c18dafb5ac4581a097c32aa873c3dc2aa7c56", "permissions": ["commands", "panel", "notes.write"], "verified": {"version": "1.0.0", "sha256": "3a22e89c631452366f51c271101c18dafb5ac4581a097c32aa873c3dc2aa7c56"}, "stars": 0}, {"id": "link-checker", "name": "Link checker", "author": "Olexify", "description": "A side panel with [[links]] that lead nowhere, and notes no other note links to.", "repo": "Olexify/leonote-olexify-plugins", "version": "1.0.0", "zip": "https://github.com/Olexify/leonote-olexify-plugins/releases/download/link-checker-v1.0.0/link-checker-1.0.0.zip", "sha256": "d15e232e68b2e77e8fcb9494d6caba29e25332f1a302d1742a42e898d199f9fa", "permissions": ["commands", "panel", "notes.read"], "verified": {"version": "1.0.0", "sha256": "d15e232e68b2e77e8fcb9494d6caba29e25332f1a302d1742a42e898d199f9fa"}, "stars": 0}, {"id": "open-checkboxes", "name": "Open checkboxes", "author": "Olexify", "description": "A side panel with every unticked - [ ] line in your notes, note by note, so a forgotten one turns up.", "repo": "Olexify/leonote-olexify-plugins", "version": "1.0.0", "zip": "https://github.com/Olexify/leonote-olexify-plugins/releases/download/open-checkboxes-v1.0.0/open-checkboxes-1.0.0.zip", "sha256": "4cccf17b0a7ab0e4b2e8db746c71bb5f7e83281682bc4b6b7a88e19cc87af0bf", "permissions": ["commands", "panel", "notes.read"], "verified": {"version": "1.0.0", "sha256": "4cccf17b0a7ab0e4b2e8db746c71bb5f7e83281682bc4b6b7a88e19cc87af0bf"}, "stars": 0}, {"id": "recent-notes", "name": "Recently changed", "author": "Olexify", "description": "A side panel with the notes you changed today, this week and this month.", "repo": "Olexify/leonote-olexify-plugins", "version": "1.0.0", "zip": "https://github.com/Olexify/leonote-olexify-plugins/releases/download/recent-notes-v1.0.0/recent-notes-1.0.0.zip", "sha256": "536d3118ec18d021c57cd45a9d34ad9eb767b862487031562e1ed96defefa813", "permissions": ["commands", "panel", "notes.read"], "verified": {"version": "1.0.0", "sha256": "536d3118ec18d021c57cd45a9d34ad9eb767b862487031562e1ed96defefa813"}, "stars": 0}]}"#;
+        let rows = parse_list(list.as_bytes(), None).unwrap();
+        assert_eq!(rows.len(), 6);
+        assert!(rows.iter().all(|r| r.verified && r.trusted.is_none() && r.repo == "Olexify/leonote-olexify-plugins"));
+        // the same rows from a list the user added are never marked
+        assert!(parse_list(list.as_bytes(), Some("https://example.com/list.json")).unwrap().iter().all(|r| !r.verified));
+    }
+    #[test]
     fn verified_means_this_version_and_this_file() {
         let sha = "a".repeat(64);
         let row = |version: &str, mark: Value, zip: &str| json!({ "plugins": [{ "id": "wc", "name": "Word count", "author": "Someone", "description": "Counts.", "repo": "someone/wc", "version": version, "zip": zip, "sha256": sha, "permissions": ["commands"], "verified": mark, "stars": 12 }] }).to_string();
         let ok = "https://github.com/someone/wc/releases/download/v1/wc.zip";
-        let one = |r: String| parse_list(r.as_bytes()).unwrap();
+        let one = |r: String| parse_list(r.as_bytes(), None).unwrap();
         let exact = json!({ "version": "1.0.0", "sha256": sha });
         assert!(one(row("1.0.0", exact.clone(), ok))[0].verified);
         assert_eq!(one(row("1.0.0", exact.clone(), ok))[0].stars, 12);
+        // pictures: the plugin's own repository only, at most three, the row kept whatever they say
+        let pics = |p: Value| { let mut v: Value = serde_json::from_str(&row("1.0.0", exact.clone(), ok)).unwrap(); v["plugins"][0]["pictures"] = p; one(v.to_string())[0].pictures.clone() };
+        let own = "https://raw.githubusercontent.com/someone/wc/main/shot.png";
+        assert_eq!(pics(json!([own, "https://raw.githubusercontent.com/other/x/main/a.png", "http://raw.githubusercontent.com/someone/wc/a.png", "https://evil.example/someone/wc/a.png", "https://raw.githubusercontent.com/someone/wc/../../x/a.png"])), vec![own.to_string()]);
+        assert_eq!(pics(json!([own, own, own, own])).len(), 3);
+        assert!(pics(json!("not a list")).is_empty());
         assert!(!one(row("1.0.1", exact.clone(), ok))[0].verified, "a newer version is not verified");
         assert!(!one(row("1.0.0", json!({ "version": "1.0.0", "sha256": "b".repeat(64) }), ok))[0].verified, "another file is not verified");
         assert!(!one(row("1.0.0", json!(true), ok))[0].verified && !one(row("1.0.0", Value::Null, ok))[0].verified);
+        // an earlier version marked: trusted, not verified; a later or bad mark is neither
+        let newer = one(row("1.1.0", exact.clone(), ok));
+        assert!(!newer[0].verified && newer[0].trusted.as_deref() == Some("1.0.0"));
+        assert!(one(row("0.9.0", exact.clone(), ok))[0].trusted.is_none() && one(row("1.0.0", exact.clone(), ok))[0].trusted.is_none());
+        // a list the user added marks nothing, whatever it says
+        let theirs = parse_list(row("1.0.0", exact.clone(), ok).as_bytes(), Some("https://github.com/a/b")).unwrap();
+        assert!(!theirs[0].verified && theirs[0].trusted.is_none());
+        assert!(older("1.9", "1.10") && !older("1.0.0", "1.0") && !older("2.0", "1.9"));
+        assert_eq!(source_url("https://github.com/a/b").as_deref(), Some("https://raw.githubusercontent.com/a/b/HEAD/plugins.json"));
+        assert_eq!(source_url("https://github.com/a/b.git/").as_deref(), Some("https://raw.githubusercontent.com/a/b/HEAD/plugins.json"));
+        assert!(source_url("https://example.org/list.json").is_some());
+        for bad in ["http://example.org/list.json", "https://example.org/page", "https://github.com/a", "https://u@example.org/l.json", "file:///c:/l.json", "https://example.org:8080/l.json"] { assert!(source_url(bad).is_none(), "{bad}"); }
         // only from the repository's own releases
         for bad in ["http://github.com/someone/wc/releases/download/v1/wc.zip", "https://evil.example/someone/wc/releases/download/v1/wc.zip", "https://github.com/other/wc/releases/download/v1/wc.zip", "https://github.com@evil.example/someone/wc/releases/download/v1/wc.zip", "https://github.com:8443/someone/wc/releases/download/v1/wc.zip", "https://github.com/someone/wc/archive/main.zip"] {
             assert!(one(row("1.0.0", Value::Null, bad)).is_empty(), "{bad}");
         }
-        assert!(parse_list(b"<html>404</html>").is_err() && parse_list(b"{}").is_err());
+        assert!(parse_list(b"<html>404</html>", None).is_err() && parse_list(b"{}", None).is_err());
         let r = list_row(&one(row("1.0.0", Value::Null, ok))[0]);
         assert!(r["report"].as_str().unwrap().starts_with("https://github.com/Olexify/leonote-plugins/issues/new?title="));
         assert!(r.get("zip").is_none() && r.get("sha256").is_none(), "the page never gets to name what is downloaded");

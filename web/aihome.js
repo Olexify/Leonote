@@ -136,7 +136,7 @@ export function openQuick(app) {
   const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
   const box = quickBox(app, { onDone: close });
-  back.append(h("div", { class: "aq-pop" }, box.el, h("div", { class: "aq-foot", text: "↑↓ Enter · Esc · Alt+0 for the AI home" })));
+  back.append(h("div", { class: "aq-pop", role: "dialog", "aria-modal": "true" }, box.el, h("div", { class: "aq-foot", text: "↑↓ Enter · Esc · Alt+0 for the AI home" })));
   back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
   document.addEventListener("keydown", onKey, true);
   document.getElementById("overlay-root").append(back);
@@ -152,7 +152,7 @@ export function mountAiHome(app, el) {
   let tab = TABS.some(([k]) => k === S.aiHomeTab) ? S.aiHomeTab : "chat";
   const tabsEl = h("div", { class: "segmented aih-tabs" }); // the view's own tabs: the size of the other views' tabs (Workout, Player)
   const panes = Object.fromEntries(TABS.map(([k]) => [k, h("div", { class: "aih-pane aih-" + k, hidden: true })]));
-  el.replaceChildren(h("div", { class: "aih" }, h("div", { class: "aih-top" }, box.el, tabsEl), ...Object.values(panes)));
+  el.replaceChildren(h("div", { class: "aih" }, h("h1", { class: "sr-only", text: "Assistant" }), h("div", { class: "aih-top" }, box.el, tabsEl), ...Object.values(panes)));
 
   // the chat is the Assistant, mounted once, under its own browser-like tabs (aitabs.js)
   const chatTabs = mountChatTabs(app, panes.chat);

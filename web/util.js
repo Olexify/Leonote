@@ -19,7 +19,11 @@ export function h(tag, props, ...kids) {
     for (const k in props) {
       const v = props[k];
       if (v == null || v === false) continue;
-      if (k === "class") el.className = v;
+      if (k === "class") {
+        el.className = v;
+        // a choice in a segmented row: say which one is picked (main.js keeps it in step when the class changes)
+        if (tag === "button" && /(^| )seg( |$)/.test(v) && !props.role && !("aria-pressed" in props)) el.setAttribute("aria-pressed", String(/(^| )is-active( |$)/.test(v)));
+      }
       else if (k === "text") el.textContent = typeof v === "string" ? touchWords(v) : v;
       else if (k === "dataset") Object.assign(el.dataset, v);
       else if (k === "style" && typeof v === "object") {

@@ -66,8 +66,10 @@ export function mountSidebar(app, el) {
   });
   // the Phone view one click away; the tree header's menu hides it
   const phoneBtn = act("phone", "Phone - files on a phone plugged in by USB", () => app.openView("phone"));
-  phoneBtn.hidden = app.settings.treePhoneButton === false;
-  app.bus.on("settings", (k) => { if (k === "treePhoneButton") phoneBtn.hidden = app.settings.treePhoneButton === false; });
+  // on a phone itself there is no phone to plug in
+  const onPhone = document.documentElement.classList.contains("is-phone");
+  phoneBtn.hidden = onPhone || app.settings.treePhoneButton === false;
+  app.bus.on("settings", (k) => { if (k === "treePhoneButton") phoneBtn.hidden = onPhone || app.settings.treePhoneButton === false; });
   const rootName = h("span", { class: "sb-root-name", text: vaultName() });
   // quick filter: narrows the tree to matching names, folders open themselves
   let filterQ = "";
@@ -298,6 +300,7 @@ export function mountSidebar(app, el) {
     { id: "daily", name: "Today's note", icon: "today", keys: "Alt D" },
     { id: "sketch", name: "Drawing", icon: "brush", keys: "Paint, Studio, Filter or Animate - new, or a recent one" },
     { id: "video", name: "Video", icon: "film", keys: "a reel or meme: new, or a recent one" },
+    { id: "plugins", name: "Plugins", icon: "puzzle", keys: "find, install, turn on or off" },
   ];
   const recentSketches = () => [...vault.files.values()].filter((f) => /\.(leocanvas|leopaint|leovector|excalidraw)$/i.test(f.path)).sort((a, b) => (b.mtime || 0) - (a.mtime || 0)).slice(0, 40);
   /** The recent sketches in a box `rows` tall that scrolls; `done` is called before one opens. */
@@ -403,7 +406,7 @@ export function mountSidebar(app, el) {
     menu(x, y, [
       // views open without a tab; right-click pins one as a tab that stays
       view ? { label: pinned ? "Unpin tab" : "Pin as tab", icon: "pin", run: () => (pinned ? app.unpinView(it.id) : app.pinView(it.id)) } : null,
-      it.id === "sketch" ? null : { label: "Open in new tab", icon: "plus", run: () => (view ? app.openView(it.id, { newTab: true }) : app.openDaily(dayKey(), { newTab: true })) },
+      it.id === "sketch" ? null : { label: "Open in a new tab", icon: "plus", run: () => (view ? app.openView(it.id, { newTab: true }) : app.openDaily(dayKey(), { newTab: true })) },
       ...sketchRows,
       { header: "Buttons shown" },
       ...order.map((n) => ({ label: n.name, icon: n.icon, checked: !hidden.has(n.id), run: () => flip(n.id) })),
@@ -739,7 +742,7 @@ export function mountSidebar(app, el) {
             { header: it.path },
             it.dir ? null : { label: "Open", icon: "file", run: () => app.openExternal(it.abs, { newTab: true }) },
             { label: "Show in Explorer", icon: "reveal", run: () => app.host.externalReveal(it.abs).catch((err) => app.toast(String(err), { kind: "error" })) },
-            { label: "Copy path", icon: "link", run: () => { navigator.clipboard.writeText(it.abs); app.toast("Path copied", { ms: 1600 }); } },
+            { label: "Copy path", icon: "link", run: () => { app.copyOut(it.abs, "Path copied"); } },
           ].filter(Boolean)); } },
           h("span", { class: "tree-indent" }), it.dir ? icon(dotOpen.has(it.path) ? "chevronDown" : "chevron") : null, icon(it.dir ? "folder" : "file"),
           h("span", { class: "tree-name", text: it.name }), found ? h("span", { class: "tree-sys", text: it.path.slice(0, it.path.lastIndexOf("/")) }) : depth === 0 ? h("span", { class: "tree-sys", text: "system" }) : null, it.dir ? null : h("span", { class: "tree-badge", text: it.size > 1048576 ? (it.size / 1048576).toFixed(1) + " MB" : it.size > 1024 ? Math.round(it.size / 1024) + " KB" : it.size + " B" }));
@@ -810,7 +813,7 @@ export function mountSidebar(app, el) {
       { label: expanded.size ? "Collapse all folders" : "Expand all folders", icon: "chevronDown", run: () => toggleAll() },
       { label: "Sort files", icon: "clock", sub: [["name", "By name"], ["changed", "Newest changed first"]].map(([v, label]) => ({ label, checked: (app.settings.treeSort || "name") === v, run: () => app.setSetting("treeSort", v) })) },
       { label: "Row height", icon: "settings", sub: [["compact", "Compact"], ["snug", "Snug"], ["cozy", "Cozy"], ["roomy", "Roomy"]].map(([v, label]) => ({ label, checked: app.settings.treeRowHeight === v, run: () => app.setSetting("treeRowHeight", v) })) },
-      { label: "Phone button", icon: "phone", checked: app.settings.treePhoneButton !== false, run: () => app.setSetting("treePhoneButton", app.settings.treePhoneButton === false) },
+      onPhone ? null : { label: "Phone button", icon: "phone", checked: app.settings.treePhoneButton !== false, run: () => app.setSetting("treePhoneButton", app.settings.treePhoneButton === false) },
       { label: "Folder icons", icon: "folder", checked: !!app.settings.treeFolderIcons, run: () => app.setSetting("treeFolderIcons", !app.settings.treeFolderIcons) },
       nHidden ? { label: `Show hidden items (${nHidden})`, icon: "eye", checked: !!app.settings.showHidden, run: () => app.setSetting("showHidden", !app.settings.showHidden) } : null,
     ]);
@@ -1361,9 +1364,9 @@ export function mountSidebar(app, el) {
       const name = path.slice(path.lastIndexOf("/") + 1);
       menu(e.clientX, e.clientY, [
         { label: "Open", icon: "file", run: () => app.openFile(path) },
-        { label: "Open in new tab", icon: "plus", run: () => app.openFile(path, { newTab: true }) },
+        { label: "Open in a new tab", icon: "plus", run: () => app.openFile(path, { newTab: true }) },
         { label: "Open to the side", icon: "columns", keys: "Alt Click", run: () => app.openSplit(path) },
-        { label: "Open in default app", icon: "reveal", run: () => app.host.openPath(path).catch((err) => app.toast(String(err), { kind: "error" })) },
+        { label: "Open in the default app", icon: "reveal", run: () => app.host.openPath(path).catch((err) => app.toast(String(err), { kind: "error" })) },
         /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(path) ? { label: "Open in Studio", icon: "palette", run: () => import("./paintmode.js").then((m) => m.openPhotoInStudio(app, path)) } : null,
         { label: (app.settings.pinned || []).includes(path) ? "Unpin" : "Pin", icon: "pin", run: () => app.togglePin(path) },
         "sep",
@@ -1382,7 +1385,7 @@ export function mountSidebar(app, el) {
     } else {
       const isPinned = (app.settings.pinned || []).includes(path);
       menu(e.clientX, e.clientY, [
-        { label: "Open in new tab", icon: "plus", run: () => app.openNote(path, { newTab: true }) },
+        { label: "Open in a new tab", icon: "plus", run: () => app.openNote(path, { newTab: true }) },
         { label: "Open to the side", icon: "columns", keys: "Alt Click", run: () => app.openSplit(path) },
         { label: "Add to research board…", icon: "grid", run: () => boardPicker(e.clientX, e.clientY, [path]) },
         // a window to read it from while recording: large type, scrolling by itself, hidden from screen capture

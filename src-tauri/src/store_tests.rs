@@ -735,3 +735,55 @@ fn a_change_after_the_clock_went_back_still_wins() {
     fold_in(&root, &snap);
     assert!(not_before_newest("2026-01-01T00:00:00.000".into()) < "2099".to_string());
 }
+
+// ── a log copy that comes back after compaction ─────────────────────────────
+
+fn line(id: &str, done: bool, t: &str) -> String {
+    format!("{{\"id\":\"{}\",\"done\":{},\"t\":\"{}\",\"by\":\"pc-b\"}}", id, done, t)
+}
+
+#[test]
+fn an_old_log_copy_brought_back_by_a_sync_tool_is_not_applied_again() {
+    let (root, snap) = scratch("folded_replay");
+    write_snapshot(&snap, &json!([{"id":"a","text":"water plants","done":false}]));
+    let undone = line("a", false, "2026-12-10T09:00:00.000");
+    let done = line("a", true, "2026-12-10T10:00:00.000");
+    append(&log_path_in(&root, "pc-b"), &[undone.clone()]).unwrap();
+    append(&log_path_in(&root, "ui"), &[done.clone()]).unwrap();
+    compact(&root, &snap, "s1").unwrap();
+    assert_eq!(task(&fold_in(&root, &snap), "a")["done"], true);
+    // the other computer's untrimmed copy arrives as a conflict copy
+    append(&root.join("log").join("pc-b (1).jsonl"), &[undone.clone()]).unwrap();
+    assert_eq!(task(&fold_in(&root, &snap), "a")["done"], true, "the replayed line undid a newer change");
+    // a genuinely new change from that computer still lands
+    append(&log_path_in(&root, "pc-b"), &[line("a", false, "2026-12-10T11:00:00.000")]).unwrap();
+    assert_eq!(task(&fold_in(&root, &snap), "a")["done"], false);
+    // and a second compaction keeps knowing the first one's lines
+    compact(&root, &snap, "s2").unwrap();
+    append(&root.join("log").join("pc-b (2).jsonl"), &[done]).unwrap();
+    assert_eq!(task(&fold_in(&root, &snap), "a")["done"], false);
+}
+
+#[test]
+fn the_folded_list_counts_only_beside_the_snapshot_it_was_written_with() {
+    let (root, snap) = scratch("folded_other_snapshot");
+    write_snapshot(&snap, &json!([{"id":"a","text":"x","done":false}]));
+    let done = line("a", true, "2026-12-10T10:00:00.000");
+    append(&log_path_in(&root, "ui"), &[done.clone()]).unwrap();
+    compact(&root, &snap, "s1").unwrap();
+    // the list arrived but the snapshot it goes with did not (or an older one was restored): lines apply as before
+    write_snapshot(&snap, &json!([{"id":"a","text":"x","done":false}]));
+    append(&log_path_in(&root, "ui"), &[done]).unwrap();
+    assert_eq!(task(&fold_in(&root, &snap), "a")["done"], true);
+}
+
+#[test]
+fn a_damaged_folded_list_changes_nothing() {
+    let (root, snap) = scratch("folded_damaged");
+    write_snapshot(&snap, &json!([{"id":"a","text":"x","done":false}]));
+    std::fs::write(root.join("log").join(".folded-x"), "garbage\n\u{0}\u{1}").unwrap();
+    append(&log_path_in(&root, "ui"), &[line("a", true, "2026-12-10T10:00:00.000")]).unwrap();
+    assert_eq!(task(&fold_in(&root, &snap), "a")["done"], true);
+    compact(&root, &snap, "s1").unwrap();
+    assert_eq!(task(&fold_in(&root, &snap), "a")["done"], true);
+}

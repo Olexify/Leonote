@@ -46,6 +46,8 @@ export function mountGraph(app, el, opts = {}) {
   const key = opts.key || "graph";
   const saved = opts.saved !== false;
   let S = graphSettings({ ...(opts.defaults || {}), ...(app.settings[key] || {}) });
+  // a phone: the panel would cover the whole graph, so it opens folded (the gear unfolds it); nothing is saved by this
+  if (document.documentElement.classList.contains("is-phone")) S.panel = false;
   const persist = debounce(() => app.setSetting(key, structuredClone(S)), 250);
   const VIEW_KEYS = ["scope", "folder", "tag", "depth"];
   const linksTo = (from, to) => {
@@ -3185,7 +3187,7 @@ export function mountGraph(app, el, opts = {}) {
     if (picking && picking.link) { cancelPick(); return; }
     const toggle = e.shiftKey || e.ctrlKey || e.metaKey;
     if (i >= 0) {
-      // Alt-drag a homed note, or drag a core on its own: the home moves
+      // Alt+drag a homed note, or drag a core on its own: the home moves
       const hk = homeIdx[i];
       if (e.altKey) { drag = { kind: "side", i, sx: e.clientX, sy: e.clientY, moved: false, homeK: hk, w0: w }; return; }
       const group = selMask[i] && !toggle ? selIdx.slice() : [i];
@@ -4352,11 +4354,11 @@ export function mountGraph(app, el, opts = {}) {
     if (nd.kind === "note") {
       items.push(
         { label: "Open", icon: "fileText", keys: "Enter", run: () => openNode(i, false) },
-        { label: "Open in new tab", icon: "plus", keys: "Ctrl Enter", run: () => openNode(i, true) },
+        { label: "Open in a new tab", icon: "plus", keys: "Ctrl Enter", run: () => openNode(i, true) },
         { label: "Open to the side", icon: "panelRight", keys: "Alt click", run: () => openSide(i) },
-        { label: "Show in sidebar", icon: "sidebar", run: () => app.revealInTree && app.revealInTree(nd.id) },
+        { label: "Show in the file tree", icon: "sidebar", run: () => app.revealInTree && app.revealInTree(nd.id) },
         { label: "Show in Explorer", icon: "reveal", run: () => app.reveal && app.reveal(nd.id) },
-        { label: "Copy link", icon: "link", run: () => { navigator.clipboard.writeText(`[[${app.vault.linkText(nd.id)}]]`); app.toast("Link copied", { ms: 1600 }); } },
+        { label: "Copy link", icon: "link", run: () => { app.copyOut(`[[${app.vault.linkText(nd.id)}]]`, "Link copied"); } },
         "sep",
         { label: "Focus graph here", icon: "target", run: () => focusOn(nd.id) },
         { label: "Link to another note…", icon: "link", run: () => startLink(i, false) },
@@ -4372,9 +4374,9 @@ export function mountGraph(app, el, opts = {}) {
     } else if (nd.kind === "file") {
       items.push(
         { label: "Open", icon: "image", keys: "Enter", run: () => openNode(i, false) },
-        { label: "Open in new tab", icon: "plus", run: () => openNode(i, true) },
+        { label: "Open in a new tab", icon: "plus", run: () => openNode(i, true) },
         { label: "Open to the side", icon: "panelRight", keys: "Alt click", run: () => openSide(i) },
-        { label: "Show in sidebar", icon: "sidebar", run: () => app.revealInTree && app.revealInTree(nd.id) },
+        { label: "Show in the file tree", icon: "sidebar", run: () => app.revealInTree && app.revealInTree(nd.id) },
         { label: "Show in Explorer", icon: "reveal", run: () => app.reveal && app.reveal(nd.id) },
         { label: "Find path from here…", icon: "compass", run: () => startPick(i) },
       );
@@ -4798,8 +4800,8 @@ export function mountGraph(app, el, opts = {}) {
           }, icon("search"), h("span", { class: "gx-row-label", text: "Lens (M)" }), h("span", { class: "switch" + (lens.on ? " is-on" : "") })),
           toggleRow("Might belong together", "lensHints", () => { lens.refreshHints(); kick(); }, "sparkles"),
           h("div", { class: "gx-btnrow" },
-            h("button", { class: "gx-chip", disabled: !lens.pinnable(), title: "Pin every open card (Ctrl+Shift+P, or Shift-click a card's pin)", onclick: () => pinAllCards(true) }, icon("pin"), "Pin all"),
-            h("button", { class: "gx-chip", disabled: !lens.unpinnable(), title: "Let every card go (Ctrl+Shift+U, or Alt-click a card's pin)", onclick: () => pinAllCards(false) }, icon("x"), "Unpin all")),
+            h("button", { class: "gx-chip", disabled: !lens.pinnable(), title: "Pin every open card (Ctrl+Shift+P, or Shift+click a card's pin)", onclick: () => pinAllCards(true) }, icon("pin"), "Pin all"),
+            h("button", { class: "gx-chip", disabled: !lens.unpinnable(), title: "Let every card go (Ctrl+Shift+U, or Alt+click a card's pin)", onclick: () => pinAllCards(false) }, icon("x"), "Unpin all")),
           h("button", {
             class: "gx-chip is-wide", title: "Size, how many cards, how long they linger - also on a right-click in the graph",
             onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); lens.settings(r.right, r.top); },
@@ -5062,7 +5064,7 @@ export function mountGraph(app, el, opts = {}) {
     if (!homeListEl) return;
     if (!homes.size) {
       homeListEl.replaceChildren(h("div", { class: "gx-hint", text: homesOn()
-        ? "Drag a cluster out of the pool and it keeps a home there, centred on its core. Drag the core, or Alt-drag any of its notes, to move it."
+        ? "Drag a cluster out of the pool and it keeps a home there, centred on its core. Drag the core, or Alt+drag any of its notes, to move it."
         : "Homes rest while the graph is focused around a note." }));
       return;
     }
@@ -5212,7 +5214,7 @@ export function mountGraph(app, el, opts = {}) {
     if (k === "theme" || k === "accent") { readColors(); if (!off()) kick(); }
   });
   // the system theme can flip without a settings event
-  new MutationObserver(() => { readColors(); if (!off()) kick(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  new MutationObserver(() => { readColors(); if (!off()) kick(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-themed"] });
 
   const ro = new ResizeObserver(debounce(() => {
     if (off()) return;

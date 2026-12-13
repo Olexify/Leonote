@@ -74,7 +74,8 @@ export async function openPasswords(app, { onUnlock } = {}) {
           hide = setTimeout(() => (pass.textContent = "••••••••"), 15000);
         } }, icon("eye")),
         // copied by Leonote itself: never through the page, kept out of the clipboard history, gone after 30 s
-        h("button", { class: "icon-btn", title: "Copy the password (gone from the clipboard after 30 seconds, never in its history)", onclick: async () => { await call(host.pwCopy(x.id)); app.toast("Password copied - for 30 seconds", { ms: 2000 }); } }, icon("clipboard")),
+        // a phone has no such clipboard here (copy_secret is Windows' own): Show stays, Copy is left out
+        document.documentElement.classList.contains("is-phone") ? null : h("button", { class: "icon-btn", title: "Copy the password (gone from the clipboard after 30 seconds, never in its history)", onclick: async () => { await call(host.pwCopy(x.id)); app.toast("Password copied - for 30 seconds", { ms: 2000 }); } }, icon("clipboard")),
         h("button", { class: "icon-btn", title: "Change", onclick: () => edit(x) }, icon("edit")),
         h("button", { class: "icon-btn", title: "Remove", onclick: async () => { if (await confirmDialog(`Remove the password for ${x.site || "this entry"}?`, "It is gone for good: the vault keeps no trash.", { ok: "Remove", safe: true })) { items = await call(host.pwRemove(x.id)); rows(); } } }, icon("trash")));
     };

@@ -207,7 +207,7 @@ svg.pdfa-shape.is-sel, .pdfa-svg .pdfa-shape.is-sel { stroke-dasharray: none; }
 
 .pdfp-grid {
   flex: 1; min-height: 0; overflow: auto; padding: 18px;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 16px; align-content: start;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(164px, 100%), 1fr)); gap: 16px; align-content: start;
 }
 .pdfp-tile {
   display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px;

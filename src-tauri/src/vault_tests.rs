@@ -780,3 +780,13 @@ fn launchable_by_real_name() {
     if short.exists() { assert!(launchable_at("T~1.SET", &short)); eprintln!("short name checked"); }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_phone_welcome_speaks_of_taps_not_keys() {
+    let w = crate::vault::WELCOME_PHONE;
+    for key in ["Ctrl", "Alt+", "Shift+", "Windows", "Obsidian"] {
+        assert!(!w.contains(key), "the phone's Welcome note says {key}");
+    }
+    assert!(w.contains("[[Welcome]]"), "its link back to itself still works");
+    if !cfg!(target_os = "android") { assert_eq!(crate::vault::welcome(), crate::vault::WELCOME); }
+}

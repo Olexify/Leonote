@@ -585,7 +585,7 @@ export function mountWebTab(app, el, api) {
       { label: "Open", icon: "globe", run: () => open(b.url) },
       { label: "Open in a new tab", icon: "plus", run: () => api.newTab(b.url) },
       { label: "Open in its own Leonote window", icon: "outside", run: () => ownWindow(b.url, b.title) },
-      { label: "Open in your own browser", icon: "outside", run: () => app.openUrl(b.url) },
+      { label: "Open in your browser", icon: "outside", run: () => app.openUrl(b.url) },
       "sep",
       { label: b.pinned ? "Take it out of the buttons row" : "Show it among the buttons", icon: "pin", run: () => { saveMarks(marks().map((x) => (x.url === b.url ? { ...x, pinned: !x.pinned } : x))); drawStart(); } },
       { label: "Move to", icon: "folder", sub: groupsOf(S).map((g) => ({ label: g.name, checked: (b.group || "") === g.id, run: () => { saveMarks(marks().map((x) => (x.url === b.url ? { ...x, group: g.id } : x))); drawStart(); } })) },

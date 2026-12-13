@@ -391,6 +391,8 @@ export function createMockBackend() {
       if (password !== mockBackup.password) throw new Error("wrong password");
       return { format: "leonote-backup", version: 1, created: new Date().toISOString(), app_version: "1.0.0", device: "DESKTOP-DEMO", includes_vault: mockBackup.includes_vault, data_files: ["tasks.json", "habits.json", "stats.json"], vault_files: notes.size };
     },
+    restore_undo_info: () => "2026-12-12 221500",
+    restore_undo: () => null,
     backup_import: ({ path, restoreVault }) => ({ path, bytes: 48213, data_files: ["tasks.json"], vault_files: restoreVault ? notes.size : 0, skipped: [], before_restore: null, vault_unchanged: 0, vault_replaced: 0 }),
     paste_files: () => ({ pasted: [], count: 0 }),
     // files outside the vault (extview.js): a few make-believe ones on the
@@ -517,7 +519,7 @@ export function createMockBackend() {
     // plugins: a test sets window.__plugins (rows) and window.__pluginMain ({ id: script })
     plugin_list: () => window.__plugins || [],
     plugin_install_folder: () => null,
-    plugin_search: () => { throw "mock: no list"; },
+    plugin_search: () => { if (!window.__pluginList) throw "mock: no list"; return window.__pluginList; },
     plugin_install_listed: () => null,
     plugin_enable: ({ id }) => { (window.__plugins || []).find((p) => p.id === id).on = true; return true; },
     plugin_disable: ({ id }) => { (window.__plugins || []).find((p) => p.id === id).on = false; },

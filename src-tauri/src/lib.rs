@@ -116,6 +116,9 @@ mod watch_tests;
 #[cfg(test)]
 #[path = "webwin_tests.rs"]
 mod webwin_tests;
+#[cfg(test)]
+#[path = "readkept_tests.rs"]
+mod readkept_tests;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -278,6 +281,23 @@ fn read_json(p: &Path) -> Option<Value> {
     serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
 }
 
+/// Reads a file the app later saves back whole (habits, recurring, focus areas, stats, positions, graph...).
+/// There but unreadable or the wrong shape - torn by a sync tool, a conflict, a hand edit - it is copied beside
+/// itself as "<name>.broken <stamp>.json" before the app's empty stand-in can be saved over it (the September task
+/// loss came from exactly this). Once per file per run.
+fn read_kept(p: &Path, ok: fn(&Value) -> bool) -> Option<Value> {
+    if let Some(v) = read_json(p).filter(ok) { return Some(v); }
+    static KEPT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+    if p.metadata().map(|m| m.is_file() && m.len() > 0).unwrap_or(false) {
+        let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
+        if !kept.iter().any(|k| k == p) {
+            kept.push(p.to_path_buf());
+            let _ = std::fs::copy(p, p.with_extension(format!("broken {}.json", trash_stamp())));
+        }
+    }
+    None
+}
+
 // ── state ───────────────────────────────────────────────────────────────────
 
 pub struct Paths {
@@ -370,11 +390,27 @@ pub struct AppState {
 // ── task logic (State-free, so tests drive it hermetically) ─────────────────
 
 /// Append ops to `log/ui.jsonl`, re-fold, diff against `st`, adopt the fold.
+#[cfg(test)]
 pub(crate) fn apply_ops(dir: &Path, snapshot: &Path, st: &mut TaskState, ops: &[Value], now: &str) -> Result<Value, String> {
+    apply_ops_as(dir, snapshot, st, ops, now, "ui")
+}
+
+/// This app's own task log. With the tasks kept inside the vault (Settings › Data location), a vault synced by
+/// OneDrive, Dropbox or Syncthing is written by every computer that has it open: each one gets its own log
+/// ("ui-<computer>"), so two PCs never append to the same file and a sync tool never has to choose between them.
+pub(crate) fn ui_writer(data_mode: &str) -> String {
+    if data_mode == datadir::VAULT || data_mode == datadir::VAULT_HIDDEN {
+        let pc = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+        if !pc.trim().is_empty() { return format!("ui-{}", pc.trim().to_lowercase()); }
+    }
+    "ui".into()
+}
+
+pub(crate) fn apply_ops_as(dir: &Path, snapshot: &Path, st: &mut TaskState, ops: &[Value], now: &str, writer: &str) -> Result<Value, String> {
     let lines = store::ops_to_lines(ops, "ui", now)?;
     // the whole log is read again at every task change: a pasted book does not go in
     if lines.iter().any(|l| l.len() > 4 << 20) { return Err("a task change over 4 MB was refused".into()); }
-    store::append(&store::log_path_in(dir, "ui"), &lines).map_err(|e| e.to_string())?;
+    store::append(&store::log_path_in(dir, writer), &lines).map_err(|e| e.to_string())?;
     let f = store::fold_in(dir, snapshot);
     if let Some(c) = f.conflicted {
         return Err(format!("saved to the log, but it has git conflict markers and will not fold: {}", c));
@@ -464,7 +500,7 @@ async fn boot(app: AppHandle, state: State<'_, AppState>) -> Result<Boot, String
     let tasks_warning: Option<Value>;
     let tasks_bad: usize;
     let scan = vault::scan(&p.vault, Some(&p.dir));
-    let habits = read_json(&p.habits).unwrap_or(Value::Null);
+    let habits = read_kept(&p.habits, |_| true).unwrap_or(Value::Null);
     let mut settings = settings::load(&p.settings, &p.vault);
     // the Player's libraries live outside the vault: give them back their
     // asset scope before the webview asks for the first cover
@@ -519,10 +555,10 @@ async fn boot(app: AppHandle, state: State<'_, AppState>) -> Result<Boot, String
             notehist::sweep(&st.paths.dir);
         });
     }
-    let recurring = read_json(&p.recurring).unwrap_or(Value::Null);
-    let priorities = read_json(&p.priorities).filter(|v| v.is_array()).unwrap_or_else(|| json!([]));
+    let recurring = read_kept(&p.recurring, |_| true).unwrap_or(Value::Null);
+    let priorities = read_kept(&p.priorities, |v| v.is_array()).unwrap_or_else(|| json!([]));
     let stats = load_stats(p);
-    let positions = read_json(&p.positions).filter(|v| v.is_object()).unwrap_or_else(|| json!({}));
+    let positions = read_kept(&p.positions, |v| v.is_object()).unwrap_or_else(|| json!({}));
     trace(&format!(
         "boot done in {:.1} ms ({} notes, {} files)",
         t0.elapsed().as_secs_f64() * 1000.0,
@@ -603,7 +639,7 @@ struct Boot {
 #[tauri::command]
 async fn task_ops(ops: Vec<Value>, state: State<'_, AppState>) -> Result<Value, String> {
     let mut g = lock(&state.tasks);
-    apply_ops(&state.paths.dir, &state.paths.snapshot, &mut g, &ops, &store::not_before_newest(now_local()))
+    apply_ops_as(&state.paths.dir, &state.paths.snapshot, &mut g, &ops, &store::not_before_newest(now_local()), &ui_writer(state.paths.data_mode))
 }
 
 #[tauri::command]
@@ -868,10 +904,9 @@ async fn habits_save(data: Value, state: State<'_, AppState>) -> Result<(), Stri
 /// The embedded YouTube player's page, and the Referer it is sent with (see browser_keys_to_page).
 #[cfg(windows)]
 const YT_EMBED: &str = "https://www.youtube-nocookie.com/embed/";
-/// The Store build: the hyphenated app name and the Store app id, as YouTube's Referer format asks.
-// TODO(store): put the Store app id in once the name is reserved in Partner Center
+/// The Store build: the hyphenated app name and the Store app id (apps.microsoft.com/detail/9N94V1526DX0), as YouTube's Referer format asks.
 #[cfg(all(windows, feature = "store"))]
-const STORE_APP_REFERER: &str = "https://leonote.STORE-APP-ID";
+const STORE_APP_REFERER: &str = "https://leonote.9N94V1526DX0";
 #[cfg(all(windows, feature = "store"))]
 const YT_REFERER: &str = STORE_APP_REFERER;
 /// Other builds: the bundle identifier (tauri.conf.json); keep it the same across versions.
@@ -1208,7 +1243,7 @@ async fn data_dir_set(mode: String, state: State<'_, AppState>) -> Result<String
     let _io = lock(&state.io);
     let _tasks = lock(&state.tasks);
     datadir::migrate(&old, &new)?;
-    let mut cfg = read_json(&p.settings).filter(|v| v.is_object()).unwrap_or_else(|| json!({}));
+    let mut cfg = read_kept(&p.settings, |v| v.is_object()).unwrap_or_else(|| json!({}));
     cfg["dataDir"] = json!(want);
     let body = serde_json::to_string_pretty(&cfg).map_err(|e| e.to_string())?;
     vault::write_atomic(&p.settings, body.as_bytes()).map_err(|e| format!("write settings: {}", e))?;
@@ -1220,7 +1255,7 @@ async fn data_dir_set(mode: String, state: State<'_, AppState>) -> Result<String
 /// history - read only: that file belongs to the Python app and is written
 /// non-atomically, so we never write it.
 fn load_stats(p: &Paths) -> Value {
-    if let Some(v) = read_json(&p.stats).filter(|v| v.is_object()) {
+    if let Some(v) = read_kept(&p.stats, |v| v.is_object()) {
         return v;
     }
     let mut out = serde_json::Map::new();
@@ -1555,7 +1590,7 @@ async fn note_stamp(app: AppHandle, path: String, content: String, state: State<
 /// found again.
 #[tauri::command]
 async fn ids_load(state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(read_json(&state.paths.vault.join(".leonote").join("ids.json")).filter(|v| v.is_object()).unwrap_or_else(|| json!({})))
+    Ok(read_kept(&state.paths.vault.join(".leonote").join("ids.json"), |v| v.is_object()).unwrap_or_else(|| json!({})))
 }
 
 #[tauri::command]
@@ -1571,7 +1606,7 @@ async fn ids_save(data: Value, state: State<'_, AppState>) -> Result<(), String>
 /// pictures out at their size before they load, on any computer the vault is on.
 #[tauri::command]
 async fn pics_load(state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(read_json(&state.paths.vault.join(".leonote").join("picture-sizes.json")).filter(|v| v.is_object()).unwrap_or_else(|| json!({})))
+    Ok(read_kept(&state.paths.vault.join(".leonote").join("picture-sizes.json"), |v| v.is_object()).unwrap_or_else(|| json!({})))
 }
 
 #[tauri::command]
@@ -1584,7 +1619,7 @@ async fn pics_save(data: Value, state: State<'_, AppState>) -> Result<(), String
 
 #[tauri::command]
 async fn graph_load(state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(read_json(&state.paths.graph).filter(|v| v.is_object()).unwrap_or_else(|| json!({})))
+    Ok(read_kept(&state.paths.graph, |v| v.is_object()).unwrap_or_else(|| json!({})))
 }
 
 #[tauri::command]
@@ -1600,12 +1635,7 @@ async fn graph_save(data: Value, state: State<'_, AppState>) -> Result<(), Strin
 /// The workout, food and fasting log, read when the Workout view opens.
 #[tauri::command]
 async fn fit_load(state: State<'_, AppState>) -> Result<Value, String> {
-    let p = &state.paths.fit;
-    if let Some(v) = read_json(p).filter(|v| v.is_object()) { return Ok(v); }
-    // there but unreadable (a sync conflict, a hand edit): kept beside it before an empty log can be saved over it
-    static KEPT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false); // once a run, not at every load
-    if p.is_file() && !KEPT.swap(true, Ordering::SeqCst) { let _ = std::fs::copy(p, p.with_extension(format!("broken {}.json", trash_stamp()))); }
-    Ok(json!({}))
+    Ok(read_kept(&state.paths.fit, |v| v.is_object()).unwrap_or_else(|| json!({})))
 }
 
 #[tauri::command]
@@ -1738,7 +1768,7 @@ async fn rescue_list(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
 
 /// The Welcome note's text, to read without writing it into a vault that never had one (an Obsidian vault opened here).
 #[tauri::command]
-fn welcome_text() -> &'static str { vault::WELCOME }
+fn welcome_text() -> &'static str { vault::welcome() }
 
 /// Ctrl+Alt+N could not be had (another app holds it): the page says so once, with the key that still works.
 static CAPTURE_TAKEN: AtomicBool = AtomicBool::new(false);
@@ -1942,6 +1972,10 @@ async fn app_restart(app: AppHandle) {
     trace("app_restart from frontend");
     QUITTING.store(true, Ordering::SeqCst);
     on_exit(&app);
+    // a phone cannot start its own process again (Tauri would spawn Android's app_process): it closes, and the user
+    // opens it again from the launcher, as the page has told them
+    #[cfg(mobile)]
+    std::process::exit(0);
     std::env::set_var(RESTARTED_ENV, "1");
     app.request_restart();
 }
@@ -2356,6 +2390,8 @@ pub fn run() {
             backup::backup_export,
             backup::backup_peek,
             backup::backup_import,
+            backup::restore_undo_info,
+            backup::restore_undo,
             imageedit::image_edit_read,
             imageedit::image_edit_write,
             imageedit::image_edit_delete,
@@ -2497,6 +2533,23 @@ mod tests {
     }
 
     #[test]
+    fn tasks_kept_in_a_synced_vault_get_a_log_per_computer() {
+        assert_eq!(ui_writer(datadir::USER), "ui", "tasks in the user folder: one log, as before");
+        let w = ui_writer(datadir::VAULT_HIDDEN);
+        assert!(w == "ui" || (w.starts_with("ui-") && w.len() > 3), "{w}");
+        let (root, snap) = scratch("ops_per_pc");
+        std::fs::write(&snap, "[]").unwrap();
+        let mut st = TaskState::default();
+        apply_ops_as(&root, &snap, &mut st, &[json!({"id":"a","text":"from the desk PC"})], "2026-09-14T10:00:00.000", "ui-desk").unwrap();
+        apply_ops_as(&root, &snap, &mut st, &[json!({"id":"b","text":"from the laptop"})], "2026-09-14T10:00:01.000", "ui-laptop").unwrap();
+        assert!(store::log_path_in(&root, "ui-desk").is_file() && store::log_path_in(&root, "ui-laptop").is_file());
+        let f = store::fold_in(&root, &snap);
+        assert_eq!(f.tasks.len(), 2, "both computers' logs fold together");
+        let line = std::fs::read_to_string(store::log_path_in(&root, "ui-laptop")).unwrap();
+        assert!(line.contains(r#""by":"ui""#), "signed as the user's own change: {line}");
+    }
+
+    #[test]
     fn post_boot_import_emits_python_edits_and_compacts() {
         let (root, snap) = scratch("post_boot");
         let base = json!([{"id":"a","text":"x","done":false}]);
@@ -2511,5 +2564,17 @@ mod tests {
         assert_eq!(out["patch"]["a"]["done"], json!(true));
         assert_eq!(out["writers"], json!(["py"]));
         assert_eq!(std::fs::read_to_string(store::log_path_in(&root, "py")).unwrap(), "", "compacted");
+    }
+}
+
+#[cfg(test)]
+mod store_referer_tests {
+    /// The Store build names itself to YouTube with the real Store app id, never a placeholder (Error 153 otherwise).
+    #[test]
+    fn store_referer_is_filled_in() {
+        let src = include_str!("lib.rs");
+        let line = src.lines().find(|l| l.starts_with("const STORE_APP_REFERER")).expect("the Store referer");
+        assert!(line.contains("\"https://leonote.9N94V1526DX0\""), "{line}");
+        assert!(!src.contains(&["STORE", "-APP-ID"].concat()));
     }
 }

@@ -111,7 +111,7 @@
 .wt-sec-tools { display: flex; align-items: center; gap: 12px; }
 .wt-sec-tools .wt-link { display: inline-flex; align-items: center; gap: 4px; }
 .wt-sec-tools .wt-link .ico { width: 13px; height: 13px; }
-.wt-grounds { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; align-items: start; }
+.wt-grounds { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr)); gap: 12px; align-items: start; }
 .wt-ground { min-width: 0; border-radius: 14px; background: color-mix(in srgb, var(--surface-2) 45%, transparent); box-shadow: inset 0 0 0 1px var(--line); --gc: var(--accent); }
 @container main (max-width: 620px) { .wt-ground { grid-column: auto !important; } }
 .wt-ground-head { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 6px 0 8px; cursor: pointer; user-select: none; border-radius: 14px 14px 0 0; }

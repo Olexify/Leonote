@@ -34,6 +34,8 @@ if (process.argv[1] && process.argv[1].endsWith("i18n-extract.mjs")) {
       if (isWords(s)) all.add(s);
     }
   }
+  // a phone reads "long-press" where a computer reads "right-click" (lang.js looks that wording up first there)
+  for (const s of [...all]) if (s.includes("ight-click")) { const p = s.replace(/(?<!Ctrl[+ ])(R|r)ight-click/g, (_, r) => (r === "R" ? "L" : "l") + "ong-press"); if (p !== s) all.add(p); }
   const list = [...all].sort();
   writeFileSync(path.join(web, "locales", "_catalogue.json"), JSON.stringify(list, null, 1) + "\n");
   console.log(`${list.length} entries`);

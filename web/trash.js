@@ -257,7 +257,7 @@ export function mountTrash(app, { raw }) {
     // the time left first: a long folder path is what gets cut off
     const metaOf = (it) => [
       timeLeft(it.at == null ? null : Math.max(it.at, Number(S.trashSweepSince) || 0), keepDays()),
-      it.from ? (it.from.includes("/") ? "from " + it.from.slice(0, it.from.lastIndexOf("/")) : "from the vault's root") : "a copy kept before an overwrite",
+      it.from ? (it.from.includes("/") ? `from ${it.from.slice(0, it.from.lastIndexOf("/"))}` : "from the vault's root") : "a copy kept before an overwrite",
       it.kind === "folder" ? `${it.count} file${it.count === 1 ? "" : "s"}` : null,
       fmtSize(it.size || 0), agoText(it.at),
     ].filter(Boolean).join(" · ");

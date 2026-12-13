@@ -718,7 +718,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     const [x0, y0] = toImage(e);
     if (tool === "select" || e.ctrlKey) { closeText(true); return selectDown(e, x0, y0); }
     if (tool === "snip" && !e.shiftKey && e.button === 0) { closeText(true); return marqDown(e, x0, y0); }
-    if (e.shiftKey) return; // Shift-drag pans, as it always has
+    if (e.shiftKey) return; // Shift+drag pans, as it always has
     const l = activeLayer();
     if (!l) return;
     if (l.hidden) return toast("That layer is hidden - show it first");

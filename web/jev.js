@@ -168,7 +168,7 @@ export function createJev(app) {
       if (doMove && move) { await app.moveNote(p, s.folder); p = (s.folder ? s.folder + "/" : "") + basename(p) + ".md"; }
       app.toast(`Done${doMove && move ? " · moved to " + (s.folder || "the top") : ""}${doTags && picked.size ? " · " + picked.size + " tag" + (picked.size === 1 ? "" : "s") : ""}`, { ms: 3000 });
     };
-    back.append(h("div", { class: "dlg jev-card" },
+    back.append(h("div", { class: "dlg jev-card", role: "dialog", "aria-modal": "true" },
       h("h3", { class: "dlg-title" }, icon("sparkles"), " Jev suggests"),
       h("p", { class: "dlg-text", text: `${basename(path)} · answered in ${s.latency ?? "?"} ms` }),
       h("div", { class: "jev-row" }, h("span", { class: "jev-lab", text: "Folder" }),
@@ -238,7 +238,7 @@ export function createJev(app) {
     const back = h("div", { class: "dlg-back" });
     const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
     const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } };
-    back.append(h("div", { class: "dlg jev-play" },
+    back.append(h("div", { class: "dlg jev-play", role: "dialog", "aria-modal": "true" },
       h("div", { class: "jev-play-head" }, h("h3", { class: "dlg-title" }, icon("sparkles"), " Jev playground"), h("span", { class: "jev-dim", text: "state in, typed answers out - Ctrl+Enter asks" }), h("button", { class: "icon-btn", title: "Close (Esc)", onclick: close }, icon("x"))),
       h("div", { class: "jev-play-body" },
         h("div", { class: "jev-col" }, h("label", { class: "jev-lab", text: "State - text, or JSON" }), stateIn, h("label", { class: "jev-lab", text: "Questions - by name: choice, noul or score" }), qIn,

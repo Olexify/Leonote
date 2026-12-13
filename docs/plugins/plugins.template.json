@@ -12,7 +12,8 @@
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
       "permissions": ["commands", "panel", "notes.read"],
       "verified": null,
-      "stars": 0
+      "stars": 0,
+      "pictures": ["https://raw.githubusercontent.com/your-name/leonote-word-count/main/screenshot.png"]
     }
   ]
 }

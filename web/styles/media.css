@@ -116,7 +116,7 @@
 .pv-ytcard:hover .icon-btn { opacity: 1; }
 
 /* playlists */
-.pv-plgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px 14px; padding: 12px 8px; }
+.pv-plgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr)); gap: 18px 14px; padding: 12px 8px; }
 .pv-plcard { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-width: 0; text-align: left; padding: 8px; border-radius: 12px; }
 .pv-plcard:hover, .pv-plcard.is-drop { background: var(--hover); }
 .pv-plcard.is-drop { box-shadow: inset 0 0 0 2px var(--accent-soft); }
@@ -1123,3 +1123,15 @@ body:has(#app.is-playerfull) .yt-layer { z-index: 60; }
 .sl-toggle:hover .sl-toggle-caret { opacity: 1; }
 .sl-toggle .sl-view-name { overflow: visible; flex: none; white-space: nowrap; }
 .sl-head > .sl-presets { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* a narrow pane (a small window): the library head breathes less and its one-row toolbar may wrap, search on its own row */
+/* measured on the library column itself: with the tree and the side panel open the pane is wide but the column beside the player is ~430px, and the one-row toolbar ran off its edge */
+.pv-lib { container: pvlib / inline-size; }
+@container pvlib (max-width: 520px) { .pv-head { padding: 16px 12px 8px; } .pv-tools-main { flex-wrap: wrap; } .pv-tools-main .pv-searchbox { flex-basis: 100%; } .pv-album-acts { flex-wrap: wrap; } .pv-album-art { width: 64px; height: 64px; } .pv-tabs .seg { font-size: 0; gap: 0; } .pv-tabs .seg-count { font-size: 11px; margin-left: 4px; } }
+/* the narrow player does not scroll on its own, so the "back to the player" peek can never show there - and its
+   edge-to-edge margins (made for the wide 20px padding) stuck 4px past the 16px narrow padding, giving the page a sideways scroll */
+@container (max-width: 720px) { .pv-now > .pv-peek { display: none; } }
+/* a narrow library: when the title and its Play / Shuffle buttons do not fit beside the cover (longer languages), they go below it */
+@container pvlib (max-width: 520px) { .pv-album { flex-wrap: wrap; row-gap: 8px; } .pv-album-meta { flex: 1 1 150px; } .pv-album-acts .btn { max-width: 100%; } }
+/* a narrow library: a row's hover buttons float over its right end instead of keeping 56px of the name empty while hidden */
+@container pvlib (max-width: 520px) { .pv-row { position: relative; } .pv-row > .pv-r-pill { position: absolute; right: 8px; top: 50%; translate: 0 -50%; } }

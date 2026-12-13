@@ -258,7 +258,7 @@ export function mountAreas(app, el) {
       const text = h("span", { class: "mini-text", text: (t.text || "").split("\n")[0], title: t.text || "" });
       const open = (e, anchor) => { e.preventDefault(); e.stopPropagation(); taskMenu(app, t, anchor, { textEl: text, onChange: () => render(true) }); };
       const trow = h("div", { class: "mini-task" + (t.done ? " is-done" : "") + (t.priority && t.priority !== "none" ? " p-" + t.priority : ""),
-          draggable: true, dataset: { task: t.id }, title: "Drag to reorder, or onto another focus area. Ctrl-click and Shift-click pick several",
+          draggable: true, dataset: { task: t.id }, title: "Drag to reorder, or onto another focus area. Ctrl+click and Shift+click pick several",
           onclick: (e) => {
             if (e.target.closest("button, .inline-edit")) return;
             if (t.done) return;

@@ -19,8 +19,12 @@ const DRAG = "application/x-leonote-task";
 const DRAG_EV = "application/x-leonote-event";
 
 export function mountCalendar(app, el) {
-  let ym = monthKey(new Date());
-  let sel = dayKey();
+  // the month and day last looked at, kept on this computer so the calendar opens where it was left
+  const KEEP = "leonote.cal.at";
+  const kept = (() => { try { return JSON.parse(localStorage.getItem(KEEP)) || {}; } catch { return {}; } })();
+  let ym = /^\d{4}-\d\d$/.test(kept.ym) ? kept.ym : monthKey(new Date());
+  let sel = /^\d{4}-\d\d-\d\d$/.test(kept.sel) ? kept.sel : dayKey();
+  const remember = () => { try { localStorage.setItem(KEEP, JSON.stringify({ ym, sel })); } catch {} };
   const hidden = () => new Set(app.settings.calHide || []);
   const weekStart = () => (app.settings.calWeekStart === 0 ? 0 : 1);
 
@@ -112,6 +116,7 @@ export function mountCalendar(app, el) {
 
   /** The month in view: the title, and its days bright, the others dim. */
   function paintMonth() {
+    remember();
     const [y, m] = ym.split("-").map(Number);
     title.textContent = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
     const at = monthsFromNow(ym), n = Math.abs(at), yrs = Math.floor(n / 12), mos = n % 12;
@@ -456,7 +461,7 @@ export function mountCalendar(app, el) {
     drawnDay = dayKey();
     if (!from) from = dayKey(addDays(parseDay(firstRow(ym)), -7 * BEFORE));
     const days = Array.from({ length: WEEKS * 7 }, (_, i) => dayKey(addDays(parseDay(from), i)));
-    dow.replaceChildren(...days.slice(0, 7).map((d) => h("div", { text: fmtDay(parseDay(d), { weekday: "short" }) })));
+    dow.replaceChildren(...days.slice(0, 7).map((d) => h("div", { title: fmtDay(parseDay(d), { weekday: "long" }) }, h("span", { class: "dow-s", text: fmtDay(parseDay(d), { weekday: "short" }) }), h("span", { class: "dow-n", text: fmtDay(parseDay(d), { weekday: "narrow" }) }))));
     const by = collect(days);
     lastBy = by;
     const now = dayKey();
@@ -471,6 +476,7 @@ export function mountCalendar(app, el) {
   let lastBy = new Map(), placed = false;
   /** A day picked: its mark moves, its list shows - nothing else is drawn again. */
   function paintSel(keepFound = false) {
+    remember();
     for (const c of grid.children) c.classList.toggle("is-sel", c.dataset.d === sel);
     if (keepFound && find.value.trim()) return;
     renderAgenda(lastBy.get(sel) || (collect([sel]).get(sel)) || []);

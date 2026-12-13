@@ -12,6 +12,12 @@ export const ACCENTS = {
   leaf: "#6cc070", ember: "#f07a3c", savanna: "#d9b45f", ocean: "#3a8ee6", dusk: "#b276e8", pride: "#e04f5f",
   gold: "#f2c94c", aurora: "#4fd6c4", steel: "#8fa6c4", blossom: "#ff8ad8", evergreen: "#7ee081", sky: "#9ad0ff", sun: "#ffb020",
 };
+/** What each accent is called where people see it (the keys stay as they are in settings). */
+export const ACCENT_NAMES = {
+  amber: "Amber", violet: "Violet", blue: "Blue", teal: "Teal", rose: "Rose", graphite: "Graphite",
+  leaf: "Leaf", ember: "Ember", savanna: "Savanna", ocean: "Ocean", dusk: "Dusk", pride: "Pride",
+  gold: "Gold", aurora: "Aurora", steel: "Steel", blossom: "Blossom", evergreen: "Evergreen", sky: "Sky", sun: "Sun",
+};
 /** The colours a rank unlocks: accent key -> [rank, level]. */
 export const ACCENT_UNLOCKS = {
   leaf: ["Lion cub", 3], ember: ["Apprentice", 7], savanna: ["Explorer", 12], ocean: ["Hunter", 18], dusk: ["Disciplined", 26], pride: ["Steady", 36],
@@ -287,6 +293,11 @@ export const DEFAULTS = {
   workFolder: "Workplace",
   launchDelay: 0, // seconds Leonote waits after login before starting (launch at login only)
   docsFolder: "Docs", // the Docs hub: ready texts, a folder of notes; each folder in it a category
+  pluginsUnchecked: false, // plugins nobody checked (not on the official list, or from a folder): allowed only after two yeses
+  pluginsAskUnchecked: true, // and then one more yes before each such download
+  pluginSources: [], // lists the user added: GitHub repos (their plugins.json) or https addresses of a list
+  themeId: "", // the store theme in use ("" = Leonote's own colours)
+  themesInstalled: [], // themes from the store, as themes.js cleanTheme keeps them
   quickNoteDir: "",
   quickSketchDir: "",
   quickBoardDir: "",

@@ -24,7 +24,7 @@ let listener = null;
 let onBlur = null;
 globalThis.addEventListener = (t, fn) => { if (t === "message") listener = fn; if (t === "blur") onBlur = fn; };
 
-const { callPlugin, onPluginMessage, safeNotePath, frameCsp, mountPlugins, pluginsPanel, listState, newer, sourceWords, addsWebAddress, VERIFIED, pluginAgent } = await import("../plugins.js");
+const { callPlugin, onPluginMessage, safeNotePath, frameCsp, mountPlugins, pluginsPanel, mountPluginStore, listState, newer, sourceWords, addsWebAddress, VERIFIED, pluginAgent } = await import("../plugins.js");
 const { mountProposals } = await import("../proposals.js");
 
 /** The real AI access over a little vault: Secret/ is private, Open/ open, the rest review. */
@@ -285,55 +285,76 @@ test("the frame is sandboxed with no way out of its own", () => {
   assert.match(readFileSync(new URL("../pluginframe.js", import.meta.url), "utf8"), /e\.source !== host/);
 });
 
-function fakePanelApp(search) {
+function fakePanelApp(search, settings = {}) {
   const calls = [];
   const rows = [{ id: "wc", name: "Word count", version: "1.0.0", author: "A", on: true, known: true, words: ["Show a side panel"], permissions: ["panel"], more: [], source: { kind: "github", repo: "a/wc" } }];
-  const host = new Proxy({}, { get: (_, k) => async () => {
+  const host = new Proxy({}, { get: (_, k) => async (...args) => {
     calls.push(k);
-    return k === "pluginSearch" ? search() : null;
+    return k === "pluginSearch" ? search(...args) : null;
   } });
-  const app = { host, commands: [], toast() {} };
+  const app = { host, commands: [], toast() {}, settings, setSetting: (k, v) => { settings[k] = v; }, openView: (v) => calls.push("open:" + v) };
   app.plugins = { refresh: async () => rows, rows: () => rows, failed: () => null, errorOf: () => null, stop() {} };
   return { app, calls };
 }
 const button = (el, text) => el.all().find((e) => e.tagName === "BUTTON" && e.words().includes(text));
+const tick = () => new Promise((r) => setTimeout(r, 5));
 
-test("no network at boot, and none in Settings until the search is opened", async () => {
-  const { app, calls } = fakePanelApp(() => []);
+test("no network at boot, and none in Settings; the store loads its lists when it is opened", async () => {
+  const { app, calls } = fakePanelApp(() => ({ rows: [], failed: [] }));
   const panel = pluginsPanel(app);
-  await new Promise((r) => setTimeout(r, 5));
+  await tick();
   assert.ok(!calls.includes("pluginSearch"), "painting Settings loads nothing");
-  await button(panel, "Search plugins").on.click();
-  assert.deepEqual(calls.filter((c) => c === "pluginSearch"), ["pluginSearch"]);
+  await button(panel, "Open the plugin store").on.click();
+  assert.deepEqual(calls.filter((c) => c.startsWith("open:")), ["open:plugins"]);
+  const el = new El("div");
+  const store = mountPluginStore(app, el);
+  await tick();
+  assert.ok(!calls.includes("pluginSearch"), "mounting loads nothing");
+  store.show(); await tick();
+  store.show(); await tick();
+  assert.deepEqual(calls.filter((c) => c === "pluginSearch"), ["pluginSearch"], "once, on the click that opened it");
   // the boot itself: starting plugins asks only for what is on this computer, and with none, nothing starts
   const asked = [];
   const bootApp = { commands: [], host: new Proxy({}, { get: (_, k) => async () => { asked.push(k); return []; } }) };
   await mountPlugins(bootApp).refresh();
   assert.deepEqual(asked, ["pluginList"]);
   assert.equal(typeof listener, "function");
-  // and nothing but the click reaches for the list
+  // and nothing but the store reaches for the list
   for (const f of ["main.js", "settings.js", "plugins.js"]) {
     const uses = readFileSync(new URL("../" + f, import.meta.url), "utf8").split("pluginSearch").length - 1;
     assert.equal(uses, f === "plugins.js" ? 1 : 0, f);
   }
 });
 
-test("a list that does not load says so plainly; a loaded one shows Verified, stars and Report", async () => {
+test("the store: a list that does not load says so plainly; Verified, Trusted, stars and Report; unchecked hidden until allowed", async () => {
   let up = false;
-  const entry = { id: "tags", name: "Tag tools", author: "B", description: "Tags.", version: "2.0.0", words: ["Read your notes, except private ones"], verified: true, stars: 7, updated: "2026-11-01", report: "https://github.com/Olexify/leonote-plugins/issues/new?title=x" };
-  const { app } = fakePanelApp(() => { if (!up) throw new Error("404 from raw.githubusercontent.com"); return [entry, { ...entry, id: "wc", name: "Newer wc", verified: false, stars: 1, version: "1.1.0", repo: "a/wc" }]; });
-  const panel = pluginsPanel(app);
-  await button(panel, "Search plugins").on.click();
-  assert.match(panel.words(), /could not be loaded/);
-  assert.ok(!panel.words().includes("404"), "plain words, not the error");
+  const entry = { id: "tags", name: "Tag tools", author: "B", description: "Tags.", version: "2.0.0", words: ["Read your notes, except private ones"], verified: true, stars: 7, updated: "2026-11-01", repo: "b/tags", report: "https://github.com/Olexify/leonote-plugins/issues/new?title=x" };
+  const asked = [];
+  const settings = { pluginSources: ["https://github.com/c/list"] };
+  const { app } = fakePanelApp((sources) => { asked.push(sources); if (!up) throw new Error("404 from raw.githubusercontent.com"); return { rows: [entry, { ...entry, id: "wc", name: "Newer wc", verified: false, trusted: "1.0.0", stars: 1, version: "1.1.0", repo: "a/wc" }, { ...entry, id: "odd", name: "Odd one", verified: false, from: "https://github.com/c/list", repo: "c/odd" }], failed: [] }; }, settings);
+  const el = new El("div");
+  const store = mountPluginStore(app, el);
+  store.show(); await tick();
+  assert.match(el.words(), /could not be loaded/);
+  assert.ok(!el.words().includes("404"), "plain words, not the error");
+  assert.deepEqual(asked[0], ["https://github.com/c/list"], "the lists the user added are read (their plugins stay hidden until allowed)");
   up = true;
-  await button(panel, "Search plugins").on.click();
-  const said = panel.words();
+  await button(el, "Try again").on.click(); await tick();
+  let said = el.words();
   assert.ok(!/\bnull\b|undefined/.test(said), "nothing empty is shown as a word");
-  for (const w of ["Tag tools", "by B", "Read your notes, except private ones", "Verified", "Not verified", "7 GitHub stars as of 2026-11-01", "1 GitHub star", "Update available: 1.1.0", "From GitHub: a/wc", "Report"]) assert.ok(said.includes(w), w);
-  // the tag says what the check covers, and nothing more
-  assert.ok(panel.all().some((e) => e.textContent === "Verified" && e.title === VERIFIED));
+  for (const w of ["Tag tools", "by B", "Read your notes, except private ones", "Verified", "Verified before", "7 GitHub stars as of 2026-11-01", "1 GitHub star", "Report", "1 unchecked plugin is hidden"]) assert.ok(said.includes(w), w);
+  assert.ok(!said.includes("Odd one"), "unchecked stays hidden");
+  assert.ok(el.all().some((e) => e.textContent === "Verified" && e.title === VERIFIED));
+  assert.ok(el.all().some((e) => e.textContent === "Verified before" && /Version 1\.0\.0 was verified/.test(e.title)));
   assert.match(VERIFIED, /nothing else/);
+  // allowed (the two yeses are the store's own; here the switch is set), the lists the user added are read, their rows marked
+  settings.pluginsUnchecked = true;
+  store.show(); await tick();
+  assert.ok(el.words().includes("Odd one") && el.words().includes("Unchecked") && el.words().includes("Your own lists"));
+  // Installed: where it came from and its update
+  await button(el, "Installed").on.click(); await tick();
+  said = el.words();
+  for (const w of ["Update to 1.1.0", "From GitHub: a/wc"]) assert.ok(said.includes(w), w);
 });
 
 test("update only when the opened list shows a newer version", () => {
@@ -384,4 +405,97 @@ test("a plugin makes 20 proposals an hour at most", async () => {
   const p = { row: { id: "w", name: "W", permissions: ["notes.write"] }, alive: true };
   for (let i = 0; i < 20; i++) assert.equal(await callPlugin(app, p, "notes.append", ["a.md", "x"]), "proposed");
   await assert.rejects(() => callPlugin(app, p, "notes.append", ["a.md", "x"]), /too often/);
+});
+
+test("the store can open on Themes (Ctrl+P, Settings); offline it says so with Try again, and a retry shows the themes", async () => {
+  let up = false;
+  const { app, calls } = fakePanelApp(() => { if (!up) throw new Error("offline"); return { rows: [], themes: [{ id: "sea", name: "Sea", dark: { bg: "#001020" } }, { id: "bad", name: "Bad", dark: { bg: "url(x)" } }], failed: [] }; });
+  app.storeTab = "themes";
+  const el = new El("div");
+  const store = mountPluginStore(app, el);
+  store.show(); await tick();
+  assert.equal(app.storeTab, null, "the tab asked for is taken once");
+  assert.ok(el.all().some((e) => e.words().includes("The lists could not be loaded")));
+  up = true;
+  await button(el, "Try again").on.click(); await tick();
+  const names = el.all().filter((e) => (e.className || "").includes("ps-name")).map((e) => e.words());
+  assert.deepEqual(names, ["Leonote", "Sea"], "Leonote's own first; a theme with nothing usable is left out");
+  assert.equal(calls.filter((c) => c === "pluginSearch").length, 2);
+});
+
+test("a theme id already listed keeps its first: another list cannot stand in for the official one", async () => {
+  const { app } = fakePanelApp(() => ({ rows: [], failed: [], themes: [
+    { id: "sea", name: "Sea", dark: { bg: "#001020" }, from: null },
+    { id: "sea", name: "Sea (copy)", dark: { bg: "#ff0000" }, from: "someone/list" },
+  ] }));
+  app.storeTab = "themes";
+  const el = new El("div");
+  mountPluginStore(app, el).show(); await tick();
+  const names = el.all().filter((e) => (e.className || "").includes("ps-name")).map((e) => e.words());
+  assert.deepEqual(names, ["Leonote", "Sea"]);
+});
+
+test("a search that finds no theme says Nothing matches, and Installed shows no empty Themes heading", async () => {
+  const settings = { themesInstalled: [{ id: "sea", name: "Sea", dark: { bg: "#001020" } }] };
+  const { app } = fakePanelApp(() => ({ rows: [], failed: [], themes: [{ id: "sea", name: "Sea", dark: { bg: "#001020" } }] }), settings);
+  app.storeTab = "themes";
+  const el = new El("div");
+  mountPluginStore(app, el).show(); await tick();
+  const input = el.all().find((e) => e.tagName === "INPUT");
+  input.value = "zzz"; input.on.input();
+  assert.ok(el.all().some((e) => e.words() === "Nothing matches"), "themes tab");
+  await button(el, "Installed").on.click();
+  assert.ok(!el.all().some((e) => (e.className || "").includes("ps-h") && e.words() === "Theme colours"), "no heading over nothing");
+  input.value = ""; input.on.input();
+  assert.ok(el.all().some((e) => (e.className || "").includes("ps-h") && e.words() === "Theme colours"), "heading back with the theme");
+});
+
+test("a theme without one mode says so on that swatch: Leonote's own colours stay there", async () => {
+  const { app } = fakePanelApp(() => ({ rows: [], failed: [], themes: [{ id: "paper", name: "Paper", light: { bg: "#f5f0e6" } }] }));
+  app.storeTab = "themes";
+  const el = new El("div");
+  mountPluginStore(app, el).show(); await tick();
+  const card = el.all().find((e) => (e.className || "").includes("ps-theme") && e.words().includes("Paper"));
+  const modes = card.all().filter((e) => (e.className || "").includes("ps-sw-mode")).map((e) => e.words());
+  assert.deepEqual(modes, ["Leonote's dark", "Light"]);
+});
+
+test("an installed theme in use can be stopped from Installed without removing it", async () => {
+  const sea = { id: "sea", name: "Sea", dark: { bg: "#001020" } };
+  const settings = { themesInstalled: [sea], themeId: "sea" };
+  const { app } = fakePanelApp(() => ({ rows: [], failed: [], themes: [] }), settings);
+  app.storeTab = "installed";
+  const el = new El("div");
+  mountPluginStore(app, el).show(); await tick();
+  await button(el, "Stop using").on.click();
+  assert.equal(settings.themeId, "");
+  assert.deepEqual(settings.themesInstalled, [sea], "still installed");
+  assert.ok(button(el, "Use") && !button(el, "Stop using"));
+});
+
+test("a plugin's pictures load only on a click, from GitHub's raw files, without a referrer", () => {
+  const js = readFileSync(new URL("../plugins.js", import.meta.url), "utf8");
+  const fn = js.slice(js.indexOf("function shots(e)"), js.indexOf("function foundCard(e)"));
+  assert.match(fn, /raw\\\.githubusercontent\\\.com/);
+  assert.match(fn, /slice\(0, 3\)/);
+  // referrerpolicy is set before src: setting src starts the load
+  assert.ok(fn.indexOf('referrerpolicy: "no-referrer"') < fn.indexOf("src: u"));
+  // the images are made in the click handler, not when the card is drawn
+  assert.match(fn, /const show = \(\) => box\.replaceChildren/);
+  assert.match(fn, /onclick: show/);
+});
+
+test("a plugin or theme card opens big in Leonote, and the arrows step through the cards beside it", () => {
+  const js = readFileSync(new URL("../plugins.js", import.meta.url), "utf8");
+  // every list on the store page goes through cards(): plugins, themes, installed plugins and installed themes
+  for (const k of ['"found"', '"themes"', '"installed"', '"mythemes"']) assert.match(js, new RegExp(`cards\\(${k}, `), k);
+  assert.doesNotMatch(js, /\.map\(foundCard\)|\.map\(installedCard\)|\.map\(\(t\) => themeCard/);
+  // a click on a button inside the card is that button's, not an open
+  assert.match(js, /e\.target\.closest\("button, a, input, img"\)/);
+  const open = js.slice(js.indexOf("function openDetail("), js.indexOf("function step("));
+  assert.match(open, /ArrowLeft/);
+  assert.match(open, /!e\.altKey/); // Alt+Left stays Back
+  assert.match(open, /Escape/);
+  // the page repainting under an open card keeps it on the same item, or closes it when the item is gone
+  assert.match(js, /if \(detail && !seen\.has\(detail\.key\)\) closeDetail\(\)/);
 });

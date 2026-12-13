@@ -296,7 +296,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
   let playing = false;
   let raf = 0;
   let sel = null; // selected clip id (the primary one)
-  const selSet = new Set(); // every selected clip: Shift/Ctrl-click, Ctrl+A
+  const selSet = new Set(); // every selected clip: Shift/Ctrl+click, Ctrl+A
   const selected = () => { const s = new Set(selSet); if (sel) s.add(sel); return proj.clips.filter((c) => s.has(c.id)); };
   const setSel = (id, add) => { if (!add) selSet.clear(); if (id) selSet.add(id); sel = id; };
   let clipboard = [];
@@ -988,7 +988,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
     const mb = size ? ` · ${(size / 1048576).toFixed(size < 10485760 ? 1 : 0)} MB` : "";
     toast(`Video saved: ${base(rel)} in ${dir}${mb} · ${what} · ${(end() - start()).toFixed(1)} s`, { ms: 20000, actions: [
       { label: "Open", run: () => app.openFile(rel, { newTab: true }) },
-      { label: "Show in folder", run: () => app.reveal(rel) },
+      { label: "Show in Explorer", run: () => app.reveal(rel) },
     ] });
   }
   async function exportExact() {
@@ -2538,8 +2538,10 @@ export async function mountVideo(el, text, { app, path, onChange }) {
     ].map(([label, text]) => h("button", { class: "chip-btn", title: text, onclick: () => ask(text) }, label)));
     // speech not set up: the words are missing - one click sets it up
     const speech = h("div", { class: "ve-ai-speech", hidden: true },
-      h("span", { text: "To work with what is said, Leonote needs Whisper on this computer." }),
-      h("button", { class: "btn btn-sm btn-primary", onclick: async () => { const { setupSpeech } = await import("./tools.js"); if (await setupSpeech(app)) speech.hidden = true; } }, "Set up speech"));
+      document.documentElement.classList.contains("is-phone")
+        ? h("span", { text: "Working with what is said needs Whisper, a computer program - it works in Leonote on a computer." })
+        : h("span", { text: "To work with what is said, Leonote needs Whisper on this computer." }),
+      document.documentElement.classList.contains("is-phone") ? null : h("button", { class: "btn btn-sm btn-primary", onclick: async () => { const { setupSpeech } = await import("./tools.js"); if (await setupSpeech(app)) speech.hidden = true; } }, "Set up speech"));
     const checkSpeech = async () => { const { speechReady } = await import("./tools.js"); speech.hidden = await speechReady(app); };
     /* What is said, as text: click a word to go there, select words and press Delete to cut them,
        click a pause to shorten it. Each is one edit (Ctrl+Z takes it back), landed in a measured pause. */
@@ -2786,7 +2788,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
             h("button", { class: "btn btn-sm", title: "The whole mix - voices, music, effects - as a WAV beside the project: for a podcast, or to master the sound elsewhere", onclick: saveSound }, icon("music"), "Sound only"),
             h("button", { class: "btn btn-sm", title: "The frame at the playhead as a full-size PNG: a thumbnail", onclick: saveFrame }, icon("image"), "This frame")),
           h("label", { class: "ve-row" }, h("span", { class: "ve-lab", text: "Captions in" }), (() => { const i = h("input", { class: "input", value: S.captionLang || "", placeholder: "empty finds it (en, uk, de…)", spellcheck: false }); i.addEventListener("change", () => app.setSetting("captionLang", i.value.trim().toLowerCase())); i.addEventListener("keydown", (e) => e.stopPropagation()); return i; })())),
-        h("details", { class: "ve-fold" }, h("summary", {}, "Keys and moves"), h("p", { class: "ve-dim ve-help", text: "Add media or text, drag clips to move them (Shift-click for several), drag their ends to trim, S or Ctrl+B splits at the playhead, [ and ] trim to it, Q and W trim to it and pull the rest over the gap, Shift+Del closes the gap. J / K / L play back, stop, play (again: faster); M sets a marker; Up / Down jump between cuts and markers. On the preview, drag a clip about, pull a corner, turn it with the knob. Two clips that touch can have a transition (right-click the second). Drop files from the library or the sidebar straight onto the timeline; a file from Explorer that the vault has already is used, not copied." })));
+        h("details", { class: "ve-fold" }, h("summary", {}, "Keys and moves"), h("p", { class: "ve-dim ve-help", text: "Add media or text, drag clips to move them (Shift+click for several), drag their ends to trim, S or Ctrl+B splits at the playhead, [ and ] trim to it, Q and W trim to it and pull the rest over the gap, Shift+Del closes the gap. J / K / L play back, stop, play (again: faster); M sets a marker; Up / Down jump between cuts and markers. On the preview, drag a clip about, pull a corner, turn it with the knob. Two clips that touch can have a transition (right-click the second). Drop files from the library or the sidebar straight onto the timeline; a file from Explorer that the vault has already is used, not copied." })));
       return;
     }
     const tx = c.text;

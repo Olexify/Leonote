@@ -130,7 +130,7 @@ export const host = {
   mcpCommand: () => call("mcp_command"),
   pluginList: () => call("plugin_list"),
   pluginInstallFolder: () => call("plugin_install_folder"),
-  pluginSearch: () => call("plugin_search"),
+  pluginSearch: (sources) => call("plugin_search", { sources }),
   pluginInstallListed: (id) => call("plugin_install_listed", { id }),
   pluginEnable: (id) => call("plugin_enable", { id }),
   pluginDisable: (id) => call("plugin_disable", { id }),
@@ -236,6 +236,8 @@ export const host = {
   backupExport: (path, password, includeVault, compression) => call("backup_export", { path, password, includeVault, compression }),
   backupPeek: (path, password) => call("backup_peek", { path, password }),
   backupImport: (path, password, restoreVault) => call("backup_import", { path, password, restoreVault }),
+  restoreUndoInfo: () => call("restore_undo_info"),
+  restoreUndo: () => call("restore_undo"),
   // native save/open dialogs; the browser mock answers with a fixed path
   // through Leonote itself (grant.rs): what the user picks in these dialogs is theirs, and Leonote may then write there
   dialogSave: (opts) => (window.__TAURI__ && window.__TAURI__.dialog ? call("pick_save", { opts: opts || {} }) : Promise.resolve(backend.mockPath || null)),

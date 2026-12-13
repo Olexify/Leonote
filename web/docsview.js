@@ -49,7 +49,7 @@ export function mountDocs(app, el) {
   const empty = h("div", { class: "dx-empty", hidden: true });
   el.replaceChildren(h("div", { class: "view-inner docs-view" },
     h("header", { class: "vh" },
-      h("div", {}, h("h1", { class: "vh-title", text: "Docs" }), h("div", { class: "vh-sub", text: "Your ready texts - letters, replies, prompts. Click one to copy it; {{blanks}} in it are asked for first." })),
+      h("div", {}, h("h1", { class: "vh-title", text: "Docs" }), h("div", { class: "vh-sub", text: document.documentElement.classList.contains("is-phone") ? "Your ready texts - letters, replies, prompts. Tap one to copy it; {{blanks}} in it are asked for first." : "Your ready texts - letters, replies, prompts. Click one to copy it; {{blanks}} in it are asked for first." })),
       newBtn),
     h("div", { class: "qa dx-search" }, icon("search"), search),
     cats, grid, empty));

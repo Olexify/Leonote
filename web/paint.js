@@ -92,7 +92,7 @@ const TOOLS = [
   { id: "measure", name: "Measure: length, angle, and whether it sits in the middle (I again). Guides come out of the rulers (Ctrl+R)", key: "I", icon: I.measure },
   "sep",
   { id: "marquee", name: "Rectangle or ellipse select", key: "M", icon: I.marquee },
-  { id: "piece", name: "Piece, as in Photoshop: drag a box (nothing changes), then drag from inside it to move that piece - Alt-drag moves a copy. Ctrl+C copies it, Ctrl+D lets go", key: "Q", icon: I.scissors },
+  { id: "piece", name: "Piece, as in Photoshop: drag a box (nothing changes), then drag from inside it to move that piece - Alt+drag moves a copy. Ctrl+C copies it, Ctrl+D lets go", key: "Q", icon: I.scissors },
   { id: "lasso", name: "Lasso select", key: "L", icon: I.lasso },
   { id: "wand", name: "Magic wand", key: "W", icon: I.wand },
   { id: "crop", name: "Crop", key: "C", icon: I.crop },
@@ -1407,7 +1407,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
       if (l.kind === "text") { drag = { kind: "textmove", start: p, before: layerSnapshot(), x: l.text.x, y: l.text.y, id: l.id }; return; }
       if (!D.hasPixels(l)) { toast("Only layers with pixels can be moved. Rasterize a group to move it as one.", { ms: 3600 }); return; }
       // nothing is lifted until the pointer actually moves: a click only picks
-      // Alt held: a copy comes along, the original stays (as Photoshop's Alt-drag)
+      // Alt held: a copy comes along, the original stays (as Photoshop's Alt+drag)
       drag = { kind: "lift", start: p, sp, layerId: l.id, borrowed, copy: e.altKey };
       return;
     }
@@ -3034,7 +3034,7 @@ function build(el, { app, path, onChange, readOnly, doc, engine, created }) {
     if (sheetEl) { sheetEl.remove(); sheetEl = null; root.focus({ preventScroll: true }); return; }
     const close = () => { if (sheetEl) { sheetEl.remove(); sheetEl = null; root.focus({ preventScroll: true }); } };
     sheetEl = h("div", { class: "pt-keys-back", tabIndex: -1, onclick: (e) => { if (e.target === sheetEl) close(); }, onkeydown: (e) => { e.stopPropagation(); if (e.key === "Escape" || e.key === "?") { e.preventDefault(); close(); } } },
-      h("div", { class: "pt-keys pt-glass" },
+      h("div", { class: "pt-keys pt-glass", role: "dialog", "aria-modal": "true" },
         h("div", { class: "pt-keys-head" }, svg(I.keys), h("span", { text: "Keyboard and mouse" }), h("button", { class: "pt-icon", title: "Close (Esc)", onclick: close }, icon("x"))),
         h("div", { class: "pt-keys-cols" }, ...SHORTCUTS.map(([name, rows]) => h("section", { class: "pt-keys-sec" },
           h("h4", { text: name }),
