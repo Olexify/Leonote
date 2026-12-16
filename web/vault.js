@@ -239,9 +239,17 @@ export function createVault(host) {
       if (!quiet && !same) bus.emit("structure", {});
     },
 
+    /** One file saved or new (what writeFile returns): the list is not built again for it. */
+    putFile(entry) {
+      if (!entry || !entry.path) return;
+      if (files.has(entry.path)) files.set(entry.path, entry);
+      else this.setFiles([...files.values(), entry]);
+    },
+
     /** An attachment reference like `pic.png`, `Utilities/Cache/pic.png` or a
      *  path relative to the note. Returns the file record or null. */
     resolveFile(target, from) {
+      if (/^\s*(https?:|data:)/i.test(String(target || ""))) return null; // on the web: never a vault file that happens to share its name
       let t = String(target || "").split("|")[0].split("#")[0].trim().replace(/\\/g, "/");
       try { t = decodeURIComponent(t); } catch {}
       t = t.replace(/^\.\//, "").replace(/^\/+/, "");
@@ -263,10 +271,10 @@ export function createVault(host) {
       const out = [];
       for (const n of notes.values()) {
         const c = n.content || "";
-        if (!n.lower.includes(name)) continue;
-        const re = /!?\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]|!?\[[^\]]*\]\(([^)\s]+)\)/g;
+        if (!n.lower.includes(name) && !n.lower.includes("%")) continue; // a name can be written encoded: my%20pic.png
+        const re = /!?\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]|!?\[[^\]]*\]\((?:<([^>\n]*)>|([^)\s]+))(?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\)/g;
         for (let m; (m = re.exec(c)); ) {
-          let t = (m[1] || m[2] || "").trim();
+          let t = (m[1] || m[2] || m[3] || "").trim();
           try { t = decodeURIComponent(t); } catch {}
           const f = this.resolveFile(t, n.path);
           if (f && f.path === path) { out.push({ path: n.path, line: c.slice(0, m.index).split("\n").length - 1 }); break; }
@@ -285,16 +293,21 @@ export function createVault(host) {
       const enc = (s) => s.replace(/ /g, "%20");
       let n = 0;
       for (const x of [...notes.values()]) {
-        if (!x.lower.includes(oldName) && !x.lower.includes(enc(oldName))) continue;
+        if (!x.lower.includes(oldName) && !x.lower.includes("%")) continue;
         let c = x.content, changed = 0;
         let r = rewriteLinks(c, (t) => t.toLowerCase() === fromLow, to);
         c = r.content; changed += r.changed;
         if (nameChanged) { r = rewriteLinks(c, (t) => t.toLowerCase() === oldName, newName); c = r.content; changed += r.changed; }
-        c = c.replace(/(\]\()([^)\s]+)(\))/g, (whole, a, target, b) => {
-          const plain = target.replace(/%20/g, " ").replace(/^\.?\//, "");
-          if (plain.toLowerCase() !== fromLow) return whole;
+        // ![](a/b.png), ![](<a/my pic.png>), ![](b.png "Title"): the whole path, the name alone, or a path from the note's folder
+        c = c.replace(/(\]\()(<[^>\n]*>|[^)\s]+)((?:\s+(?:"[^"\n]*"|'[^'\n]*'))?\))/g, (whole, a, target, b) => {
+          const angle = target[0] === "<";
+          let plain = angle ? target.slice(1, -1) : target;
+          try { plain = decodeURIComponent(plain); } catch {}
+          const low = plain.replace(/^\.?\//, "").toLowerCase();
+          let next = low === fromLow ? to : nameChanged && low === oldName ? newName : null;
+          if (next == null) { const f = this.resolveFile(plain, x.path); if (!f || f.path !== from || low === oldName) return whole; next = to; }
           changed++;
-          return a + (target.includes("%20") || !target.includes(" ") ? enc(to) : to) + b;
+          return a + (angle ? `<${next}>` : enc(next)) + b;
         });
         if (changed && !leftOut(x)) { n++; await this.write(x.path, c); bus.emit("relinked", { path: x.path, content: c }); }
       }

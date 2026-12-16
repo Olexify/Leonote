@@ -1,6 +1,6 @@
 [package]
 name = "leonote-rs"
-version = "1.1.1"
+version = "1.1.2"
 description = "Leonote - instant local-first notes and tasks"
 authors = ["Olexify.dev"]
 license-file = "../LICENSE"
@@ -20,6 +20,8 @@ crate-type = ["rlib"] # no mobile build: the static and dynamic libraries only f
 [features]
 store = []
 play = []
+# the Mac App Store and iPhone App Store builds (apple.yml): no donation links or asks, no self-updater
+appstore = []
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -40,11 +42,11 @@ notify = "8"
 filetime = "0.2"
 # Backups: a zip streamed through age's passphrase (scrypt) encryption, so
 # the password never leaves the device and a cloud copy stays opaque
-age = { version = "0.12.1", default-features = false }
+age = { version = "0.13.0", default-features = false }
 # deflate only (pure-Rust zlib-rs backend); chrono for entry timestamps
 zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs", "xz", "chrono"] }
 # 7z archives, read only (listing and extraction in the app); pure Rust
-sevenz-rust = "0.6"
+sevenz-rust2 = { version = "0.28", default-features = false, features = ["bzip2", "ppmd", "deflate"] }
 # save/open dialogs for picking the backup file
 tauri-plugin-dialog = "2"
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }

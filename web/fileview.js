@@ -112,7 +112,7 @@ export function mountFileView(app, el) {
 
   const guestDir = (path) => { const a = app.guestAbs ? app.guestAbs(path) : ""; return a.slice(0, Math.max(a.lastIndexOf("\\"), a.lastIndexOf("/"))); };
   const subText = (path, f) => [app.isGuest && app.isGuest(path) ? guestDir(path) : path.includes("/") ? dirname(path) : "vault root", fmtSize(f.size), f.mtime ? relTime(f.mtime) : ""].filter(Boolean).join(" · ");
-  const keepEntry = (entry) => { if (app.isGuest && app.isGuest(entry.path)) app.guestFile(entry.path, entry); else app.vault.files.set(entry.path, entry); };
+  const keepEntry = (entry) => { if (app.isGuest && app.isGuest(entry.path)) app.guestFile(entry.path, entry); else app.vault.putFile(entry); };
 
   let psdUrl = null; // a Photoshop file's flattened picture: tens of MB, given back when the file is left
   function close() {

@@ -20,7 +20,7 @@ export const LINKS = [
 ];
 
 /** Google Play's build: no donations at all - no link, button, goal or ask (Google Play's payments policy). */
-const noDonations = (app) => app.store === "Google Play";
+const noDonations = (app) => app.store === "Google Play" || app.store === "App Store"; // both stores turn away outside donation links
 /** The links this copy may show: a store's build leaves Patreon out; Google Play's names the website for what it is. */
 const linksFor = (app) => LINKS.filter((l) => !(app.packaged && l.id === "patreon"))
   .map((l) => (noDonations(app) && l.id === "site" ? { ...l, note: "Website" } : l));

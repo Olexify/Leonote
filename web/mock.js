@@ -284,6 +284,7 @@ export function createMockBackend() {
       if (!it) throw new Error("not in the trash any more");
       bin.splice(bin.indexOf(it), 1);
       for (const n of it.notes) notes.set(n.path, n);
+      if (it.file) { mockFiles.push(it.file); setTimeout(() => emit("vault:files", [...mockFiles]), 20); }
       if (it.kind === "folder") { folders.add(it.from); setTimeout(() => emit("vault:folders", [...folders]), 20); }
       setTimeout(() => emit("vault:changed", it.notes.map((n) => ({ path: n.path, content: n.content, mtime: Date.now() }))), 30);
       return { path: it.from, kind: it.kind };
@@ -356,7 +357,7 @@ export function createMockBackend() {
       setTimeout(() => emit("vault:files", [...mockFiles]), 20);
       return { ...f };
     },
-    file_trash: ({ path }) => { binPut(path, "file", []); return null; },
+    file_trash: ({ path }) => { binPut(path, "file", []); const i = mockFiles.findIndex((f) => f.path === path); if (i >= 0) bin[0].file = mockFiles.splice(i, 1)[0]; return null; },
     file_rename: () => null,
     positions_save: () => null,
     // the graph layout survives a reload in the browser too

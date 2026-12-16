@@ -10,7 +10,6 @@
   border-bottom: 1px solid var(--line); background: var(--surface); min-height: 42px;
 }
 .pdfv-grp { display: flex; align-items: center; gap: 2px; }
-.pdfv-sep { width: 1px; align-self: stretch; margin: 4px 4px; background: var(--line); flex: none; }
 .pdfv-right { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
 .pdfv-bar .icon-btn.is-on, .pdfv-bar .btn.is-on { background: var(--accent-wash); color: var(--accent); }
 .pdfv-bar .btn-sm, .pdfv-stylebar .btn-sm { height: 26px; padding: 0 9px; gap: 5px; font-size: 12.5px; }
@@ -176,13 +175,9 @@ svg.pdfa-shape.is-sel, .pdfa-svg .pdfa-shape.is-sel { stroke-dasharray: none; }
 .pdfv-side-tab.is-on { background: var(--accent-wash); color: var(--accent); font-weight: 600; }
 
 .pdft { flex: 1; min-height: 0; overflow: auto; padding: 8px; display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.pdft-tile { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 3px; border-radius: 7px; cursor: default; flex: none; }
-.pdft-tile:hover { background: var(--hover); }
-.pdft-tile.is-here { background: var(--accent-wash); }
 .pdft-box { min-height: 24px; background: #fff; border: 1px solid var(--line-strong); border-radius: 2px; overflow: hidden; }
 .pdft-box canvas { display: block; }
 .pdft-num { font-size: 10.5px; color: var(--text-4); font-variant-numeric: tabular-nums; }
-.pdft-tile.is-here .pdft-num { color: var(--accent); font-weight: 600; }
 
 .pdfv-outline { flex: 1; min-height: 0; overflow: auto; padding: 6px 4px; }
 .pdfv-ol-row {

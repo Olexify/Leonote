@@ -899,6 +899,7 @@ export function mountWebTab(app, el, api) {
       tab && tab.path && /youtube\.com\/(watch|shorts\/|playlist)|youtu\.be\/|[?&]list=/i.test(tab.path) ? { label: /[?&]list=/i.test(tab.path) ? "Add the playlist to the Player" : "Add this video to the Player", icon: "music", run: () => app.addToPlayer(tab.path) } : null,
       tab && tab.path ? { label: "Copy the address", icon: "link", run: () => navigator.clipboard.writeText(tab.path).then(() => toast("Address copied", { ms: 1600 })) } : null,
       tab && tab.path ? { label: "Copy as a link", icon: "link", run: () => navigator.clipboard.writeText(`[${String(tab.title || hostOf(tab.path)).replace(/[[\]]/g, "")}](${tab.path})`).then(() => toast("Copied", { ms: 1400 })) } : null,
+      tab && /^https?:/i.test(tab.path || "") ? { label: "Keep this page as a note", icon: "filePlus", run: () => app.keepPage(tab.path) } : null,
       tab && /^https?:/i.test(tab.path || "") && app.zettel ? { label: "New reference note from this page", icon: "book", run: () => app.zettel.newReference({ url: tab.path, title: tab.title || "" }) } : null,
       tab && tab.path ? { label: "Link to this page in the last note", icon: "fileText", run: () => { const p = app.lastNotePath && app.lastNotePath(); if (!p) return toast("Open a note first"); api.linkInto(p, `[${tab.title || hostOf(tab.path)}](${tab.path})`); } } : null,
       "sep",

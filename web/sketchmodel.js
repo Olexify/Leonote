@@ -29,7 +29,6 @@ export const FONT_NORMAL = 2;
 export const FONT_CODE = 3;
 export const SHAPES = new Set(["rectangle", "ellipse", "diamond"]);
 export const LINEAR = new Set(["arrow", "line"]);
-export const KNOWN_TYPES = new Set(["rectangle", "ellipse", "diamond", "arrow", "line", "freedraw", "text", "image", "frame", "magicframe", "embeddable", "iframe"]);
 const BINDABLE = new Set(["rectangle", "ellipse", "diamond", "image", "text", "frame", "magicframe", "embeddable", "iframe"]);
 const CONTAINERS = new Set(["rectangle", "ellipse", "diamond", "arrow"]);
 const ROUND_PROPORTIONAL = 2;

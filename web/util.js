@@ -1,5 +1,8 @@
 // Small, dependency-free helpers shared by every view.
 
+/** A picture the app can draw itself (HEIC is a picture too, but the browser engine cannot show it). */
+export const PICTURE_RE = /\.(png|jpe?g|jfif|gif|webp|svg|bmp|avif|ico)$/i;
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 
 /**

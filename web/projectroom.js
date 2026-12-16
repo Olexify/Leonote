@@ -7,7 +7,7 @@
 // chats on the right - an AI tab group bound to the folder, the brief going
 // along with every question. Each project can have its own space.
 
-import { h, debounce, basename, dirname, relTime, plainError } from "./util.js";
+import { h, debounce, basename, dirname, relTime, plainError, PICTURE_RE } from "./util.js";
 import { icon } from "./icons.js";
 import { menu } from "./ui.js";
 import { frontMatter } from "./frontmatter.js";
@@ -21,6 +21,34 @@ import { projectThread, saveThread } from "./aitabs.js";
 export * from "./projects.js";
 
 /* ── the view ─────────────────────────────────────────────────────────────── */
+
+// a page's own text: its article or main part, without menus, scripts and footers
+function readPage(html) {
+  const d = new DOMParser().parseFromString(html, "text/html");
+  const og = d.querySelector('meta[property="og:title"]');
+  const title = (og && og.getAttribute("content")) || (d.querySelector("title") || {}).textContent || "";
+  for (const x of d.querySelectorAll("script,style,noscript,nav,header,footer,aside,form,iframe,svg,button")) x.remove();
+  const main2 = d.querySelector("article") || d.querySelector("main") || d.querySelector('[role="main"]') || d.body;
+  return { title: title.trim(), md: main2 ? htmlToMd(main2.innerHTML).replace(/\n{3,}/g, "\n\n").trim() : "" };
+}
+
+const KEPT_DIR = "Web pages";
+/** The note a kept page becomes: where it came from, its address on its own line (a video shows as its card), its text. */
+export const keptNote = ({ url, title, md, day }) =>
+  `---\ntype: source\nsource: ${url}\ncaptured: ${day}\n---\n# ${title}\n\n${url}\n${md ? `\n## The page\n\n${md.slice(0, 80000)}\n` : ""}`;
+/** A link's "Keep this page as a note": its title, address and text, in the "Web pages" folder. */
+export async function keepPage(app, url) {
+  if (/^www\./i.test(url)) url = "https://" + url;
+  app.toast("Reading the page…", { ms: 1800 });
+  try {
+    const r = await app.host.sourceFetch(url);
+    if (r.text == null || /pdf/i.test(r.type)) return app.toast("That link is a file, not a page - a workspace's Add a source keeps files", { ms: 6000 });
+    const page = readPage(r.text), title = sourceName(r.url, page.title);
+    if (!app.vault.folders.has(KEPT_DIR)) await app.vault.createFolder(KEPT_DIR).catch(() => {});
+    const path = await app.vault.create(KEPT_DIR, title, keptNote({ url: r.url, title, md: page.md, day: dayKey(Date.now()) }));
+    app.toast(`Kept as a note in “${KEPT_DIR}”: ${basename(path)}`, { ms: 8000, action: { label: "Open", run: () => app.openNote(path, { newTab: true }) } });
+  } catch (e) { app.toast(`Could not keep the page: ${(e && e.message) || e}`, { kind: "error" }); }
+}
 
 // replaceChildren writes a null as the word "null"; h() skips it, and so does this
 const fill = (el, ...kids) => el.replaceChildren(...kids.flat().filter((k) => k != null && k !== false));
@@ -574,14 +602,14 @@ export function mountRoom(app, el) {
       return h("button", { class: "room-tile", title: f.path, draggable: true, ondragstart: (e) => dragPath(e, f.path), onclick: (e) => openFile(f.path, e) }, pic, h("span", { class: "room-tile-name", text: name }), h("small", { text: ago(f.mtime) }));
     };
     const byTime = (a, b) => (b.mtime || 0) - (a.mtime || 0);
-    const images = mem.files.filter((f) => /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(f.path)).sort(byTime);
+    const images = mem.files.filter((f) => PICTURE_RE.test(f.path)).sort(byTime);
     const videos = mem.files.filter((f) => /\.(mp4|webm|mov|mkv|m4v|leovideo)$/i.test(f.path)).sort(byTime);
     const sounds = mem.files.filter((f) => /\.(mp3|wav|flac|m4a|ogg|opus)$/i.test(f.path)).sort(byTime);
     const boards = mem.files.filter((f) => kindOf(f.path) === "boards").sort(byTime);
     const sources = mem.files.filter((f) => kindOf(f.path) === "sources").sort(byTime);
     const recent = [...mem.own, ...mem.tagged, ...mem.files].sort(byTime).slice(0, 14);
     const rowOf = (label, list, kind) => (list.length ? h("div", { class: "room-drawer-row" }, h("div", { class: "room-label", text: `${label} ${list.length}` }), h("div", { class: "room-tiles" }, ...list.slice(0, 30).map((f) => tile(f, typeof kind === "function" ? kind(f) : kind)))) : null);
-    const kindOfFile = (f) => (/\.md$/i.test(f.path) ? "note" : /\.(png|jpe?g|gif|webp|svg|avif)$/i.test(f.path) ? "image" : kindOf(f.path) === "boards" ? "board" : /\.(mp4|webm|mov|mkv|m4v)$/i.test(f.path) ? "video" : kindOf(f.path) === "sources" ? "source" : "file");
+    const kindOfFile = (f) => (/\.md$/i.test(f.path) ? "note" : PICTURE_RE.test(f.path) ? "image" : kindOf(f.path) === "boards" ? "board" : /\.(mp4|webm|mov|mkv|m4v)$/i.test(f.path) ? "video" : kindOf(f.path) === "sources" ? "source" : "file");
     const tasks = tasksOf(p, mem);
     const stat = (n, label, run) => h("button", { class: "room-stat", onclick: run || null }, h("b", { text: String(n) }), h("span", { text: label }));
     const head = h("div", { class: "room-drawer-head", onclick: (e) => { if (e.target.closest("a, .link-btn")) return; app.setSetting("roomDrawer", !open); paint(); } },
@@ -711,7 +739,7 @@ export function mountRoom(app, el) {
       const [mod, text] = await Promise.all([import("./board.js"), app.host.readText(path)]);
       if (lens !== "board" || !host.isConnected) return;
       let b = null;
-      const save = debounce(async () => { if (!b) return; try { await app.host.writeFile(path, new TextEncoder().encode(b.getText())); } catch (e) { app.toast("Could not save the board: " + e, { kind: "error" }); } }, 600);
+      const save = debounce(async () => { if (!b) return; try { vault.putFile(await app.host.writeFile(path, new TextEncoder().encode(b.getText()))); } catch (e) { app.toast("Could not save the board: " + e, { kind: "error" }); } }, 600);
       b = await mod.mountBoard(host, text, { app, path, onChange: save });
       // the room moved on while it was loading: let it go, or it would stay alive with no screen and save over the file
       if (lens !== "board" || !host.isConnected) { b.destroy(); return; }
@@ -766,7 +794,7 @@ export function mountRoom(app, el) {
     const dot = name.lastIndexOf(".");
     for (let i = 2; vault.files.has(path) || vault.notes.has(path); i++) path = `${dir}/${name.slice(0, dot)} ${i}${name.slice(dot)}`;
     const entry = await app.host.writeFile(path, bytes);
-    if (entry && entry.path) vault.setFiles([...[...vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+    vault.putFile(entry);
     return (entry && entry.path) || path;
   }
   async function fileText(path, bytes) {
@@ -783,15 +811,6 @@ export function mountRoom(app, el) {
     }
     if (/\.(txt|md|html?)$/i.test(path)) { const t = new TextDecoder().decode(bytes); return /\.html?$/i.test(path) ? readPage(t).md : t; }
     return "";
-  }
-  // a page's own text: its article or main part, without menus, scripts and footers
-  function readPage(html) {
-    const d = new DOMParser().parseFromString(html, "text/html");
-    const og = d.querySelector('meta[property="og:title"]');
-    const title = (og && og.getAttribute("content")) || (d.querySelector("title") || {}).textContent || "";
-    for (const x of d.querySelectorAll("script,style,noscript,nav,header,footer,aside,form,iframe,svg,button")) x.remove();
-    const main2 = d.querySelector("article") || d.querySelector("main") || d.querySelector('[role="main"]') || d.body;
-    return { title: title.trim(), md: main2 ? htmlToMd(main2.innerHTML).replace(/\n{3,}/g, "\n\n").trim() : "" };
   }
   const stamp = () => dayKey(Date.now());
   const setReading = (it, o) => { Object.assign(it, o); const p = current(); if (p) paintRail(p, membersOf(p, vault.notes.values(), vault.files.values())); };
@@ -811,7 +830,7 @@ export function mountRoom(app, el) {
           const page = readPage(r.text);
           title = sourceName(r.url, page.title);
           text = page.md;
-          body = `---\ntype: source\nsource: ${r.url}\ncaptured: ${stamp()}${tag}\n---\n# ${title}\n\n${r.url}\n\n## Summary\n\n${activeProvider(app) ? SUMMARY_WAIT : SUMMARY_NONE}\n\n## The page\n\n${text.slice(0, 80000)}\n`;
+          body = `---\ntype: source\nsource: ${r.url}\ncaptured: ${stamp()}${tag}\n---\n# ${title}\n\n${r.url}\n\n## Summary\n\n${activeProvider(app) && text ? SUMMARY_WAIT : SUMMARY_NONE}\n\n## The page\n\n${text.slice(0, 80000)}\n`;
         } else {
           const bytes = r.b64 != null ? Uint8Array.from(atob(r.b64), (c) => c.charCodeAt(0)) : new TextEncoder().encode(r.text || "");
           const name = sourceName(r.url);

@@ -76,7 +76,6 @@ export function tintOf(path) {
 export function closePalette() {
   if (current) current.close();
 }
-export const paletteOpen = () => !!current;
 
 // { key, label }: the key is drawn as a key cap; the label is the words shown (and translated)
 const HINTS = {
@@ -114,8 +113,11 @@ const PLACEHOLDER = {
 };
 
 export function openPalette(app, mode = "switcher", opts = {}) {
+  // Ctrl+Shift+F: on the tab used last in the window it opens (Settings › Search on this PC), "In text" until one is used
+  const own = opts.lastTab ? "last" : mode;
+  if (opts.lastTab && app.settings.searchLastTab !== false && MODES.some(([id]) => id === app.settings.searchTab)) mode = app.settings.searchTab;
   if (current) {
-    const same = current.mode === mode;
+    const same = current.mode === own;
     current.close(false);
     if (same && !opts.query && !opts.force) { app.focusMain(); return; }
   }
@@ -134,6 +136,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
     if (m === id) return;
     m = id;
     sel = 0;
+    if (opts.lastTab && app.settings.searchLastTab !== false) app.setSetting("searchTab", id);
     render();
     input.focus();
   };
@@ -161,7 +164,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
     current = null;
     if (restore) app.focusMain();
   }
-  current = { mode, close };
+  current = { mode: own, close };
 
   /* The Player's online library (kept in .leonote/online.json, not as files): a plain scan of the titles
      already in memory - a few thousand short strings, well under a millisecond. */
@@ -436,7 +439,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
       // the palette itself is not a command to pick from inside it
       const cmds = app.commands.filter((c) => c.id !== "commands" && (!c.when || c.when()));
       // a command run from here is remembered: with nothing typed, the last six come first
-      const go = (c) => () => { app.setSetting("recentCommands", [c.id, ...(app.settings.recentCommands || []).filter((x) => x !== c.id)].slice(0, 6)); app.run(c.id); };
+      const go = (c) => () => { app.setSetting("recentCommands", [c.id, ...(app.settings.recentCommands || []).filter((x) => x !== c.id)].slice(0, 6)); if (c.id === "search") openPalette(app, "search"); else app.run(c.id); }; // from here "Search all notes" is the search, not the last tab (this one)
       if (!q.trim()) {
         const recent = (app.settings.recentCommands || []).map((id) => cmds.find((c) => c.id === id)).filter(Boolean);
         return [...recent, ...cmds.filter((c) => !recent.includes(c))].map((c, i) => ({ icon: c.icon || "command", title: c.name, sub: i < recent.length ? "recently used" : null, right: c.keys ? kbd(c.keys) : null, run: go(c) }));

@@ -1,7 +1,8 @@
 // A break's card on the desktop (breakpop.html) while Leonote is minimized or in the tray: the in-app break card, in a
 // small window of its own. The main window sends what the break asks for, with the app's theme and accent, so it looks
-// like Leonote does right now; a click ticks one off there. The window takes the height of what it shows until it is
-// resized by hand (the corner grip); a line along the bottom runs down to when it goes.
+// like Leonote does right now; a click ticks one off there. The window is as tall as what it shows; dragging its corner
+// makes the whole card bigger or smaller, text and all (its width is kept for the next break). A line along the bottom
+// runs down to when it goes.
 import { icon } from "./icons.js";
 import { dbStep } from "./dbstep.js";
 
@@ -9,7 +10,10 @@ const T = window.__TAURI__;
 const $ = (id) => document.getElementById(id);
 const send = (p) => T.event.emitTo("main", "breakpop:cmd", p);
 const win = T.window.getCurrentWindow();
-let sized = false; // resized by hand: the height is the user's from then on
+const BASE = 320; // the width the card is drawn at; a wider window zooms it
+let z = 0; // the zoom, from the window's width when it opens
+let want = null; // the size asked for last
+let dragging = false, sizing = null;
 let run = 0;
 let prefs = {}, showPrefs = false, back = ""; // the card's own settings, and whether its gear has them open
 
@@ -18,11 +22,46 @@ $("ico").replaceWith(headIco);
 $("settings").append(icon("settings"));
 $("close").append(icon("x"));
 
-function fit() {
-  if (sized) return;
-  const h = Math.ceil($("card").scrollHeight) + 2;
-  win.setSize(new T.window.LogicalSize(window.innerWidth, Math.min(420, Math.max(100, h)))).catch(() => {});
+// the height of everything on the card at its own size (zoom 1), whatever the window is now
+function natural() {
+  const c = $("card");
+  c.classList.add("is-measured");
+  const h = Math.ceil(c.getBoundingClientRect().height);
+  c.classList.remove("is-measured");
+  return h;
 }
+const tallest = () => Math.max(200, screen.availHeight - 16);
+// one size at a time; the newest asked for while one is on its way goes next
+function setSize() {
+  const h = natural();
+  document.body.style.setProperty("--z", String(z));
+  want = { w: Math.round(BASE * z), h: Math.min(tallest(), Math.max(100, Math.ceil(h * z))) };
+  if (sizing) return sizing;
+  sizing = (async () => {
+    for (let sent = null; sent !== want;) { sent = want; await win.setSize(new T.window.LogicalSize(sent.w, sent.h)).catch(() => {}); }
+    sizing = null;
+  })();
+  return sizing;
+}
+const zoomTo = (v) => { z = Math.min(2.5, Math.max(0.75, v)); };
+async function fit() {
+  if (dragging) return;
+  if (!z) zoomTo(innerWidth / BASE);
+  await setSize();
+  if (!dragging) send({ cmd: "place" }); // low on the screen: Leonote moves it up so its bottom shows
+}
+// resized by a window edge instead of the grip: the card takes that size, then the height it needs
+let settle = 0;
+addEventListener("resize", () => {
+  clearTimeout(settle);
+  settle = setTimeout(() => {
+    if (!want || dragging) return;
+    const dw = Math.abs(innerWidth - want.w) > 2, dh = Math.abs(innerHeight - want.h) > 2;
+    if (!dw && !dh) return;
+    zoomTo(dw ? innerWidth / BASE : innerHeight / natural());
+    fit();
+  }, 200);
+});
 function clock(endAt) {
   clearTimeout(run);
   if (!endAt) { $("clock").hidden = true; return; }
@@ -119,4 +158,17 @@ $("settings").onclick = () => { showPrefs = !showPrefs; drawPrefs(); requestAnim
 $("open").onclick = () => send({ cmd: showPrefs ? "settings" : "open" });
 $("back").onclick = () => send({ cmd: "back" });
 $("head").addEventListener("mousedown", (e) => { if (e.button === 0 && !e.target.closest("button")) win.startDragging(); });
-$("grip").addEventListener("mousedown", (e) => { if (e.button === 0) { e.preventDefault(); sized = true; win.startResizeDragging("SouthEast"); } });
+// the corner: the card grows and shrinks as one piece, its top left staying put
+$("grip").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const grip = $("grip"), h = natural(), ox = innerWidth - e.clientX, oy = innerHeight - e.clientY;
+  dragging = true;
+  grip.setPointerCapture(e.pointerId);
+  const move = (m) => {
+    zoomTo(Math.min(tallest() / h, ((m.clientX + ox) * BASE + (m.clientY + oy) * h) / (BASE * BASE + h * h)));
+    setSize();
+  };
+  grip.addEventListener("pointermove", move);
+  grip.addEventListener("lostpointercapture", () => { grip.removeEventListener("pointermove", move); dragging = false; fit(); }, { once: true });
+});

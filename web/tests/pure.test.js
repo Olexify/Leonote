@@ -513,3 +513,39 @@ test("a row of pictures is told apart from one picture", async () => {
   assert.equal(isPictureRow("![[a.png]]"), false);
   assert.equal(isPictureRow("![[a.png]] ![[b.png]] text"), false);
 });
+
+test("videoLine: only a line that is just a video's link gets the editing buttons", async () => {
+  const { videoLine } = await import("../livepreview.js");
+  const u = "https://youtu.be/frnH7L-OSFA?t=11m53s";
+  const pick = (s) => { const v = videoLine(s); return v && [v.title, v.hidden, v.start, s.slice(v.from, v.to)]; };
+  assert.deepEqual(pick(u), [undefined, false, 713, u]);
+  assert.deepEqual(pick(`  [A title](${u}) <!-- no card -->  `), ["A title", true, 713, `[A title](${u})`]);
+  assert.equal(pick(`see ${u} here`), null);
+  assert.equal(pick("https://example.com/?x=youtu"), null);
+  assert.equal(pick("https://www.youtube.com/playlist?list=PL123"), null);
+});
+
+test("picturesOnly: a selection over pictures alone asks about the files, one with text in it does not", async () => {
+  const { picturesOnly } = await import("../imagepick.js");
+  const { EditorState } = await import("@codemirror/state");
+  const at = (doc, from, to) => picturesOnly(EditorState.create({ doc, selection: { anchor: from, head: to } }));
+  const row = "![[a.png|200]] ![[b.png]]\n![](c.png)\ntext";
+  assert.deepEqual(at(row, 0, 36), [0, 15, 26]);
+  assert.deepEqual(at(row, 36, 0), [0, 15, 26]);
+  assert.equal(at(row, 0, row.length), null);
+  assert.equal(at(row, 0, 0), null);
+});
+
+test("timer: new minutes reach an untouched block, and a paused one keeps what is left of it", async () => {
+  const { createPomodoro } = await import("../focus.js");
+  const data = { pomo_work_mins: 25, pomo_break_mins: 5 };
+  const P = createPomodoro({ stats: { data, flush() {}, addFocus() {} }, settings: {}, bus: { emit() {} }, toast() {} });
+  data.pomo_work_mins = 30; P.refresh();
+  assert.equal(P.label(), "30:00");
+  P.extend(5); data.pomo_work_mins = 50; P.refresh();
+  assert.equal(P.label(), "35:00");
+  P.reset();
+  assert.equal(P.label(), "50:00");
+  P.skip(); data.pomo_break_mins = 10; P.refresh();
+  assert.equal(P.phase + P.label(), "break10:00");
+});

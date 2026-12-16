@@ -70,8 +70,6 @@
 .tab-cust-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-cust-label { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-4); margin-bottom: -4px; }
 .tab-cust-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tab-cust-hex { width: 84px; height: 26px; padding: 0 8px; border-radius: 7px; background: var(--bg-2); color: var(--text); font: 12px var(--mono, monospace); box-shadow: inset 0 0 0 1px var(--line); }
-.tab-cust-any { width: 28px; height: 26px; padding: 0; border: 0; border-radius: 7px; background: none; cursor: pointer; }
 .tab-cust-icons { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
 .tab-cust-icons button { height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--text-3); }
 .tab-cust-icons button:hover { background: var(--hover); color: var(--text); }
@@ -277,3 +275,6 @@
 /* the card's last line: the tab's keys, quiet */
 .tab-peek-keys { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-4); }
 .tab-peek.is-small { width: auto; max-width: 340px; padding: 7px 11px 8px; }
+/* at the strip's left edge the line would sit outside it, which clips it - drawn just inside */
+.tab.is-drop-before.is-drop-edge::after { left: 0; }
+.tg.is-drop-before.is-drop-edge::before { left: 0; }

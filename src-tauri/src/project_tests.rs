@@ -144,6 +144,52 @@ fn a_git_read_runs_nothing_the_repository_names() {
 ").unwrap();
     reads_clean(&quoted);
 
+    // paths the repository names, which git would open wherever they are: another computer's share too
+    for (name, file, text) in [("inc", ".git/config", "[Include]\n\tpath = //localhost/nosuch/x\n"), ("incif", ".git/config", "[includeIf \"gitdir:/\"]\n\tpath = //localhost/nosuch/x\n"), ("alt", ".git/objects/info/alternates", "//localhost/nosuch/objects\n"),
+        ("order", ".git/config", "[diff]\n\torderFile = \\\n\"/\"/localhost/nosuch/x\n"), ("mixed", ".git/config", "[diff \"a=b\"] orderFile = /\\\\localhost/nosuch/x\n"), ("back", ".git/config", "[core]\n\tnew = \\\\\\\\localhost\\\\x\n")] {
+        let far = repo(name, "unused");
+        let old = std::fs::read_to_string(far.join(file)).unwrap_or_default();
+        put(&far, file, &format!("{old}{text}"));
+        assert!(git(&far, &["status"]).is_err(), "{name} must not be read");
+    }
+
+    // a link anywhere in the git folder is refused; linked hooks are not, as reads run none
+    let link = |at: &Path, to: &Path| {
+        #[cfg(windows)]
+        assert!(std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(at).arg(to).output().unwrap().status.success());
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(to, at).unwrap();
+    };
+    let aim = base.join("aim");
+    std::fs::create_dir_all(&aim).unwrap();
+    for (name, at, fine) in [("lnref", "refs/heads/far", false), ("lnobj", "objects/pack/far", false), ("lnlog", "logs/refs/far", false), ("lnhook", "hooks", true)] {
+        let r = repo(name, "unused");
+        let at: PathBuf = r.join(".git").join(at).components().collect(); // mklink takes no "/"
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        let _ = std::fs::remove_dir_all(&at);
+        link(&at, &aim);
+        assert_eq!(git(&r, &["status"]).is_ok(), fine, "{name}");
+    }
+
+    // a remote on another computer is only an address
+    let nas = repo("nas", "unused");
+    setup(&nas, &["config", "remote.origin.url", "//localhost/nosuch/r.git"]);
+    assert!(git(&nas, &["status"]).is_ok());
+
+    // a submodule's pointer file: fine into this repository's own folder, refused to another computer
+    let outer = repo("outer", "unused");
+    repo("outer/sm", "unused");
+    setup(&outer, &["add", "sm"]);
+    setup(&outer, &["commit", "-q", "-m", "s"]);
+    std::fs::create_dir_all(outer.join(".git/modules")).unwrap();
+    std::fs::rename(outer.join("sm/.git"), outer.join(".git/modules/sm")).unwrap();
+    put(&outer, "sm/.git", "gitdir: ../.git/modules/sm\n");
+    assert_eq!(git(&outer, &["status", "--porcelain=v1"]).unwrap().0, 0);
+    put(&outer, ".git/modules/sm/commondir", "//localhost/nosuch/x");
+    assert!(git(&outer, &["status"]).is_err());
+    put(&outer, "sm/.git", "gitdir: //localhost/nosuch/sm\n");
+    for what in ["status", "diff"] { assert!(git(&outer, &[what]).is_err(), "{what} followed the pointer"); }
+
     // git reads config and attributes from where commondir points
     let shared = repo("shared", "evil");
     put(&shared, ".git/commondir", &base.join("bad/.git").to_string_lossy());

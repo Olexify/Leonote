@@ -66,6 +66,7 @@ export const host = {
 
   writeNote: (path, content) => call("note_write", { path, content }),
   stampNote: (path, content) => call("note_stamp", { path, content }),
+  noteTimes: (path) => call("note_times", { path }),
   copyInVault: (paths, dir) => call("vault_copy", { paths, dir }),
   loadIds: () => call("ids_load"),
   // the pictures' shapes, kept in the vault

@@ -28,6 +28,12 @@ test("languages with more forms get theirs (Ukrainian 1 / 3 / 5)", () => {
   assert.deepEqual([1, 3, 5, 21].map((n) => trf("{0} day{1}", [n, ""])), ["1 день", "3 дні", "5 днів", "21 день"]);
 });
 
+test("a text with only the English ending and no number in it picks by the ending", () => {
+  const trf = trfFor("de", { "Delete the note{0}?": "{0|one:Die Notiz|other:Die Notizen} löschen?" });
+  assert.equal(trf("Delete the note{0}?", [""]), "Die Notiz löschen?");
+  assert.equal(trf("Delete the note{0}?", ["s"]), "Die Notizen löschen?");
+});
+
 test("a missing form falls back to other, and plain patterns are unchanged", () => {
   const trf = trfFor("de", { "{0} item{1}": "{0} {0|other:Elemente}", "{0} open": "{0} offen" });
   assert.equal(trf("{0} item{1}", [1, ""]), "1 Elemente");

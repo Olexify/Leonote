@@ -275,6 +275,3 @@ export function guessTemplate(host) {
   const base = h.split(".").slice(-2).join(".");
   return KNOWN[h] || KNOWN[base] || `https://${h}/search?q={q}`;
 }
-
-/** Where a person gets their own YouTube key. */
-export const YT_KEY_PAGE = "https://console.cloud.google.com/apis/library/youtube.googleapis.com";

@@ -21,8 +21,6 @@ export const EQ_PRESETS = {
   rock: [4, 3, 1, -1, 0, 2, 3, 4],
   bright: [0, 0, 1, 1, 0, 4, 3, 3],
 };
-// kept for the few places that still speak of the old five bands
-export const BANDS = EQ_BANDS;
 export const PRESETS = EQ_PRESETS;
 
 export const DEFAULT_CHAIN = {

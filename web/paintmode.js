@@ -40,7 +40,6 @@ export const MODES = [
   },
 ];
 
-export const MODE_BY_ID = new Map(MODES.map((m) => [m.id, m]));
 export const DRAWING_RE = /\.(leocanvas|leopaint|leovector|excalidraw|leostudio)$/i;
 export const VECTOR_RE = /\.(leocanvas|leopaint|leovector|excalidraw)$/i;
 const STUDIO_RE = /\.leostudio$/i;
@@ -151,7 +150,7 @@ async function copyAs(app, path, ext) {
     const text = await app.host.readText(path);
     const out = await freePath(app, path.replace(VECTOR_RE, ""), ext);
     const entry = await app.host.writeFile(out, new TextEncoder().encode(text));
-    if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+    app.vault.putFile(entry);
     toast(`Saved ${basename(out)}`, { ms: 3000, action: { label: "Open", run: () => app.openFile(out, { newTab: true }) } });
   } catch (e) { toast("Could not save the copy: " + (e && e.message ? e.message : e), { kind: "error" }); }
 }

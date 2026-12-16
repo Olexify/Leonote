@@ -96,11 +96,14 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<(i32, String, String), S
     // user's own click and keeps the repository's own setup (hooks, ssh, filters), once they allowed it: project_git.
     let reads = matches!(args.first().copied(), Some("ls-files" | "status" | "diff" | "log" | "branch" | "remote" | "config"));
     let drivers = if reads { read_guard(root)? } else { Vec::new() };
+    if reads && matches!(args[0], "status" | "diff") { submodules_guard(root)?; }
     let mut c = Command::new(crate::external::program("git"));
     c.arg("-C").arg(root);
     if reads {
         c.args(["-c", "core.fsmonitor=false", "-c", "core.hooksPath=NUL", "-c", "diff.external=", "-c", "core.pager=cat",
             "-c", "core.attributesFile=NUL", "-c", "diff.submodule=short",
+            // these are read from wherever the repository says: on another computer, Windows would sign in there
+            "-c", "core.excludesFile=NUL", "-c", "mailmap.file=NUL", "-c", "diff.orderFile=NUL",
             // no signature checks on a read, and the signing programs pinned to the usual names: a repository's own
             // config could otherwise name any program as gpg.program and have `log` run it
             "-c", "log.showSignature=false", "-c", "gpg.program=gpg", "-c", "gpg.ssh.program=ssh-keygen", "-c", "gpg.x509.program=gpgsm", "-c", "gpg.format=openpgp",
@@ -136,12 +139,82 @@ pub(crate) fn git(root: &Path, args: &[&str]) -> Result<(i32, String, String), S
     Ok((code, String::from_utf8_lossy(&out.stdout).into_owned(), err))
 }
 
+/// A plain git folder that names no path on another computer: git opens whatever its files name, and for
+/// \\host\share Windows signs in to that computer. Looked for in the text - asking git would follow it.
+fn plain_git_dir(git: &Path) -> Result<(), String> {
+    let md = std::fs::symlink_metadata(git).map_err(|_| "not a git repository".to_string())?;
+    // a link in there can lead anywhere: a git folder of the usual kind has none. Hooks may be linked, reads run none
+    let linked = || {
+        let mut dirs = vec![git.to_path_buf()];
+        while let Some(d) = dirs.pop() {
+            let Ok(list) = std::fs::read_dir(&d) else { return true };
+            for e in list {
+                let Ok((e, t)) = e.and_then(|e| e.file_type().map(|t| (e, t))) else { return true };
+                if d == git && e.file_name().eq_ignore_ascii_case("hooks") { continue; }
+                if t.is_symlink() { return true; }
+                if t.is_dir() { dirs.push(e.path()); }
+            }
+        }
+        false
+    };
+    if !md.is_dir() || linked() || git.join("commondir").exists() { return Err("this repository's .git is not a plain folder here - Leonote does not read it on its own".into()); }
+    let text = |p: PathBuf| match std::fs::read(p) {
+        Ok(b) => Ok(String::from_utf8_lossy(&b).to_ascii_lowercase()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(_) => Err("this repository's own settings cannot be read - not read".to_string()),
+    };
+    for f in ["config", "config.worktree"] {
+        // as git joins it: lines that go on, and quotes in the middle of a value
+        let t = text(git.join(f))?.replace("\\\r\n", "").replace("\\\n", "").replace('"', "");
+        if t.contains("[include") { return Err("this repository's settings include another file - Leonote does not read it on its own".into()); }
+        // a remote's address is only shown by what Leonote reads, never opened
+        // every "=" is looked at, as a section's name can have one; slashes of either kind, mixed too
+        let far = |l: &str| l.match_indices('=').any(|(i, _)| {
+            let mut v = l[i + 1..].trim_start().chars();
+            !l[..i].trim_end().ends_with("url") && matches!(v.next(), Some('/' | '\\')) && matches!(v.next(), Some('/' | '\\' | '?'))
+        });
+        if t.lines().any(far) { return Err("this repository's settings name a file on another computer - Leonote does not read it on its own".into()); }
+    }
+    if text(git.join("objects/info/alternates"))?.lines().any(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+        return Err("this repository keeps its history in another folder - Leonote does not read it on its own".into());
+    }
+    Ok(())
+}
+
+/// The submodules git looks into for a status or a diff, whatever it is told to ignore: each one's git folder must be
+/// plain too, and the pointer file to it must not lead to another computer.
+fn submodules_guard(root: &Path) -> Result<(), String> {
+    use std::path::Component;
+    let (code, list, _) = git(root, &["ls-files", "--stage", "-z"])?;
+    if code != 0 { return Err("this repository's file list cannot be read".into()); }
+    for p in list.split('\0').filter(|l| l.starts_with("160000 ")).filter_map(|l| l.split_once('\t')).map(|(_, p)| Path::new(p)) {
+        let refused = || format!("the submodule {} is not a plain one - Leonote does not read this repository on its own", p.display());
+        if !p.components().all(|c| matches!(c, Component::Normal(_))) { return Err(refused()); }
+        // no link on the way there: it could lead to another computer, and looking is enough
+        let direct = |from: &Path, rel: &Path| {
+            let mut at = from.to_path_buf();
+            rel.components().all(|c| { at.push(c); !std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_symlink()) })
+        };
+        if !direct(root, p) { return Err(refused()); }
+        let dir = root.join(p);
+        let dot = dir.join(".git");
+        let Ok(md) = std::fs::symlink_metadata(&dot) else { continue }; // not checked out
+        if !md.is_file() { plain_git_dir(&dot)?; continue; }
+        let pointer = std::fs::read_to_string(&dot).map_err(|_| refused())?;
+        let to = Path::new(pointer.strip_prefix("gitdir:").ok_or_else(refused)?.trim());
+        let inside = matches!(to.components().next(), Some(Component::Normal(_) | Component::CurDir | Component::ParentDir));
+        if (!inside && crate::grant::is_far(to)) || !direct(&dir, to) { return Err(refused()); }
+        let to = dir.join(to);
+        if to.exists() { plain_git_dir(&to)?; }
+    }
+    Ok(())
+}
+
 /// Before Leonote reads a repository on its own: its git folder must be a plain folder here (not a pointer
 /// elsewhere), and every driver its info/attributes names must be one that can be emptied. Gives those names.
 fn read_guard(root: &Path) -> Result<Vec<String>, String> {
     let git = root.join(".git");
-    let md = std::fs::symlink_metadata(&git).map_err(|_| "not a git repository".to_string())?;
-    if !md.is_dir() || git.join("commondir").exists() { return Err("this repository's .git is not a plain folder here - Leonote does not read it on its own".into()); }
+    plain_git_dir(&git)?;
     let mut out: Vec<String> = Vec::new();
     let bytes = match std::fs::read(git.join("info").join("attributes")) {
         Ok(b) => b,

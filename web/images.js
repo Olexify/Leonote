@@ -13,6 +13,20 @@ import { createMeasure } from "./paintmeasure.js";
 const KEEP_TYPES = new Set(["image/gif", "image/svg+xml"]); // animation / vectors lose everything in WebP
 const EXT_OF = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg", "image/bmp": "bmp", "image/avif": "avif" };
 
+/** A moving WebP or PNG, by its first bytes: a canvas would keep one frame of it. */
+export function isAnimated(b) {
+  const at = (i, n) => String.fromCharCode(...b.subarray(i, i + n));
+  if (at(0, 4) === "RIFF" && at(8, 8) === "WEBPVP8X") return (b[20] & 2) !== 0;
+  if (at(1, 3) !== "PNG") return false;
+  for (let i = 8; i + 8 <= b.length; ) { // chunk by chunk: acTL comes before the first picture data
+    const kind = at(i + 4, 4);
+    if (kind === "acTL") return true;
+    if (kind === "IDAT") return false;
+    i += 12 + ((b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0);
+  }
+  return false;
+}
+
 /**
  * Re-encode an image. `quality` 0.1..1, `maxSide` in px (0 = no limit),
  * `format` "webp" or "original". Returns { bytes, ext, width, height, before }.
@@ -22,6 +36,7 @@ export async function compressImage(blob, { quality = 0.8, maxSide = 2400, forma
   const origExt = EXT_OF[blob.type] || "png";
   const keep = async () => ({ bytes: new Uint8Array(await blob.arrayBuffer()), ext: origExt, origExt, before: blob.size, kept: true });
   if (format !== "webp" || KEEP_TYPES.has(blob.type)) return keep();
+  if (isAnimated(new Uint8Array(await blob.slice(0, 65536).arrayBuffer()))) return keep();
   let bmp;
   try { bmp = await createImageBitmap(blob); } catch { return keep(); }
   const scale = maxSide > 0 ? Math.min(1, maxSide / Math.max(bmp.width, bmp.height)) : 1;

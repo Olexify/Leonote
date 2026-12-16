@@ -213,6 +213,16 @@ test("light theme: accent-coloured words use the darker --accent-text (amber on 
   assert.ok(readFileSync(new URL("../styles/assistant.css", import.meta.url), "utf8").includes(".ai-chip.is-on { color: var(--accent-text);"));
 });
 
+test("the break card in the window: its corner resizes it, its hover panel and the menus lie over it", () => {
+  const db = readFileSync(new URL("../deskbreak.js", import.meta.url), "utf8");
+  const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
+  const z = (sel) => Number(new RegExp("^" + sel.replace(/[.#]/g, "\\$&") + " \\{[^}]*z-index: (\\d+)", "m").exec(css)[1]);
+  assert.ok(z(".db-tip") > z("#corner-cards") && z(".menu") > z("#corner-cards"));
+  assert.ok(db.includes('app.setSetting("deskCardZoom"') && css.includes(".db-grip {"));
+  // two quick clicks on the numbers wait for each other, or the second undoes the first
+  assert.ok(db.includes("changing = changing.then(() => changeNow(fn))"));
+});
+
 test("desktop break card: work/break minutes in its gear, and Back to what was open", () => {
   const pop = readFileSync(new URL("../breakpop.js", import.meta.url), "utf8");
   const db = readFileSync(new URL("../deskbreak.js", import.meta.url), "utf8");
@@ -220,7 +230,10 @@ test("desktop break card: work/break minutes in its gear, and Back to what was o
   assert.ok(pop.includes('send({ cmd: "mins", key, value: v })') && pop.includes('send({ cmd: "back" })'));
   assert.ok(db.includes('c === "mins"') && db.includes('c === "back"') && db.includes("pomo_break_mins * 60000"));
   assert.ok(main.includes("app.here = ") && main.includes("app.goTo = "));
-  assert.ok(readFileSync(new URL("../breakpop.html", import.meta.url), "utf8").includes('id="back"'));
+  const html = readFileSync(new URL("../breakpop.html", import.meta.url), "utf8");
+  assert.ok(html.includes('id="back"'));
+  // the card is measured apart from its window (so it can get shorter again) and zooms with it
+  assert.ok(html.includes("#card.is-measured") && html.includes("zoom: var(--z, 1)") && pop.includes("natural()") && !pop.includes("scrollHeight"));
 });
 
 test("plugin store: two cards across in a normal pane, no '0 GitHub stars', Leonote's maker marked", () => {
@@ -294,7 +307,7 @@ test("in-app break card: a gear opens Work/Break minutes and its two switches in
   const p = readFileSync(new URL("../plugins.js", import.meta.url), "utf8");
   const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
   assert.ok(d.includes('class: "icon-btn db-gear"') && d.includes('class: "db-prefs"') && d.includes("const setMins = (which, value)") && d.includes("const key = setMins(p.key, p.value);"));
-  assert.ok(css.includes(".db-card .db-row:not(.bp-mins):has(.db-step) .db-name { flex: 1 1 calc(100% - 64px); }"), "the gear's Work/Break rows stay on one line");
+  assert.ok(css.includes(".db-card .db-row:not(.bp-mins):has(.db-step) .db-name { flex: 1 1 auto; max-width: calc(100% - 64px); }"), "the gear's Work/Break rows stay on one line");
   assert.ok(p.includes("dataset: { url: e.report }"));
 });
 

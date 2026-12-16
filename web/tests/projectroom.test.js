@@ -78,7 +78,7 @@ test("timelineOf: newest first, done tasks twice, old ones cut", () => {
   assert.equal(ev[3].day, "2026-10-01");
 });
 
-import { sourceName, extFor, summaryPrompt } from "../projectroom.js";
+import { keptNote, sourceName, extFor, summaryPrompt } from "../projectroom.js";
 
 test("sourceName and extFor", () => {
   assert.equal(sourceName("https://ex.com/papers/walker%202017.pdf"), "walker 2017.pdf");
@@ -131,7 +131,8 @@ test("a room window's note editor is one flushSave finds, and its view is really
   const read = (f) => readFileSync(new URL("../" + f, import.meta.url), "utf8");
   assert.ok(!/w\.doc\.loadingTask/.test(read("projectroom.js")), "w.doc comes from app.mountDoc and has only destroy()");
   const main = read("main.js");
-  assert.match(main.slice(main.indexOf("function flushSave(p)"), main.indexOf("const flushAll")), /\.\.\.roomEds\]/);
+  assert.match(main.slice(main.indexOf("function flushSave(p)"), main.indexOf("const flushAll")), /allEditors\(\)/);
+  assert.match(main, /const allEditors = .*\.\.\.roomEds\]/);
   assert.match(main.slice(main.indexOf("app.mountDoc = "), main.indexOf("const routed = ")), /roomEds\.add\(ed\)/);
 });
 
@@ -171,4 +172,10 @@ test("the workspace room sends no private note to the model: not a source, not a
   assert.match(text, /plain\?/);
   assert.match(text, /g\.pdf/);
   assert.doesNotMatch(text, /secret question|Lone|f\.pdf/);
+});
+
+test("a kept page: address on its own line, its text when there is some, no picture file", () => {
+  const n = keptNote({ url: "https://youtu.be/abc", title: "A video", md: "", day: "2026-12-16" });
+  assert.equal(n, "---\ntype: source\nsource: https://youtu.be/abc\ncaptured: 2026-12-16\n---\n# A video\n\nhttps://youtu.be/abc\n");
+  assert.match(keptNote({ url: "https://ex.com", title: "T", md: "Words", day: "2026-12-16" }), /\n## The page\n\nWords\n$/);
 });

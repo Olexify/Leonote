@@ -594,7 +594,7 @@ async fn boot(app: AppHandle, state: State<'_, AppState>) -> Result<Boot, String
         // handed over once - a reload must not reopen them
         open_paths: external::take_argv_files(),
         packaged: app_packaged(),
-        store: if cfg!(feature = "play") { "Google Play" } else if app_packaged() { "Microsoft Store" } else { "" },
+        store: if cfg!(feature = "play") { "Google Play" } else if cfg!(feature = "appstore") { "App Store" } else if app_packaged() { "Microsoft Store" } else { "" },
     })
 }
 
@@ -811,8 +811,8 @@ async fn paste_files(dir: String, state: State<'_, AppState>) -> Result<Value, S
     // off the worker and outside state.io: a big folder must not hold up every save behind it
     let (made, count) = tauri::async_runtime::spawn_blocking(move || clip::paste_into(&vault, &target, &sources)).await.map_err(|e| e.to_string())??;
     let _io = lock(&state.io);
-    lock(&state.echo).folders = vault::folders(&state.paths.vault, Some(&state.paths.dir));
-    let files = files_now(&state.paths, &state.echo);
+    let vault::Scan { files, folders, .. } = vault::tree(&state.paths.vault, Some(&state.paths.dir));
+    { let mut echo = lock(&state.echo); echo.folders = folders; echo.files = files.clone(); }
     Ok(json!({ "pasted": made, "count": count, "files": files }))
 }
 
@@ -846,8 +846,8 @@ async fn vault_copy(paths: Vec<String>, dir: String, state: State<'_, AppState>)
     for (from, to) in &copied { proposals::copy_folder(&state.paths.dir, from, to)?; }
     if let Some(e) = failed { return Err(e); }
     let _io = lock(&state.io);
-    lock(&state.echo).folders = vault::folders(&state.paths.vault, Some(&state.paths.dir));
-    let files = files_now(&state.paths, &state.echo);
+    let vault::Scan { files, folders, .. } = vault::tree(&state.paths.vault, Some(&state.paths.dir));
+    { let mut echo = lock(&state.echo); echo.folders = folders; echo.files = files.clone(); }
     Ok(json!({ "made": made, "count": count, "files": files }))
 }
 
@@ -1564,6 +1564,16 @@ async fn positions_save(data: Value, state: State<'_, AppState>) -> Result<(), S
 
 /// Graph view layout: positions, pins and comment frames. Loaded lazily by the
 /// graph view rather than at boot, since most sessions never open it.
+/// When a note was made and last changed, as the disk has them (ms since 1970; 0 when the system does not say).
+#[tauri::command]
+async fn note_times(app: AppHandle, path: String, state: State<'_, AppState>) -> Result<(u64, u64), String> {
+    guest_ok(&app, &path, &state)?;
+    let p = vault::resolve_note(&state.paths.vault, &path)?;
+    let md = std::fs::metadata(&p).map_err(|e| e.to_string())?;
+    let ms = |t: std::io::Result<std::time::SystemTime>| t.ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64);
+    Ok((ms(md.created()), ms(md.modified())))
+}
+
 /// A note given its id by the app: written like any other, but its modified
 /// time is put back, so an id line does not make the note look edited.
 #[tauri::command]
@@ -1919,7 +1929,7 @@ const RESTARTED_ENV: &str = "LEONOTE_RESTARTED";
 /// and a few choices are shown differently. An exe built for the Store is the
 /// Store build wherever it runs, so it never asks for what it left out.
 fn app_packaged() -> bool {
-    if cfg!(feature = "store") || cfg!(feature = "play") { return true; }
+    if cfg!(feature = "store") || cfg!(feature = "play") || cfg!(feature = "appstore") { return true; }
     #[cfg(windows)]
     unsafe {
         use windows::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
@@ -2109,9 +2119,11 @@ pub fn run() {
             .plugin(tauri_plugin_autostart::init(
                 tauri_plugin_autostart::MacosLauncher::LaunchAgent,
                 Some(vec!["--hidden"]),
-            ))
-            // installs a new version on a click (update.rs); nothing is fetched by itself
-            .plugin(tauri_plugin_updater::Builder::new().build());
+            ));
+        // installs a new version on a click (update.rs); nothing is fetched by itself. Not in the App Store build:
+        // the App Store updates its own copy, and Apple turns away an app that replaces itself
+        #[cfg(not(feature = "appstore"))]
+        { builder = builder.plugin(tauri_plugin_updater::Builder::new().build()); }
     }
     // a phone hands over picked files as content links, which only this plugin can open (grant.rs: pick_open, pick_save)
     #[cfg(target_os = "android")]
@@ -2271,6 +2283,7 @@ pub fn run() {
             graph_load,
             graph_save,
             note_stamp,
+            note_times,
             vault_copy,
             ids_load,
             ids_save,

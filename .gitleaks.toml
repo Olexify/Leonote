@@ -1,0 +1,8 @@
+# The names of keyboard shortcuts look like random keys to the scanner; nothing else is let through.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "keyboard shortcut names"
+regexTarget = "secret"
+regexes = ['''^(?:(?:Ctrl|Shift|Alt|Meta)\+)+(?:Key[A-Z]|Digit\d|Tab|F\d+)$''']

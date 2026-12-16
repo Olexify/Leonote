@@ -31,9 +31,6 @@ export function chosenLang() {
 }
 export const currentLang = () => chosenLang() || systemLang();
 
-/** The language the window is drawn in (lang.js read its dictionary before the app started). */
-export const shownLang = () => window.__leoLang || "en";
-
 /** The language in use kept as chosen, without drawing anything again (it is the one already shown). */
 export function rememberLang(code) { try { localStorage.setItem(KEY, code); } catch {} }
 

@@ -129,6 +129,14 @@ fn a_burst_of_pastes_is_one_files_update() {
     assert!(echo.set_files(files));
     assert!(!echo.set_files(vault::tree(&root, None).files));
 
+    // one saved again: only its entry is news; a new one makes it the whole list
+    std::fs::write(root.join("Pics/paste 3.png"), [0u8; 20]).unwrap();
+    let files = vault::tree(&root, None).files;
+    let t = echo.touched(&files).expect("the same files");
+    assert_eq!(t.iter().map(|f| (f.path.as_str(), f.size)).collect::<Vec<_>>(), [("Pics/paste 3.png", 20)]);
+    assert!(echo.set_files(files.clone()));
+    assert!(echo.touched(&files[1..]).is_none());
+
     // a note save reports its known folder too; that is not a files change
     std::fs::write(root.join("Pics/n.md"), "edited").unwrap();
     let fx = vault_effects(&root, None, set(&["Pics"]), &set(&["Pics/n.md"]), &mut echo, false);

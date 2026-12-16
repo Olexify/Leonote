@@ -24,16 +24,6 @@ export function forget(path) {
   docs.delete(path);
 }
 
-export function forgetAll() {
-  for (const p of [...urls.keys()]) forget(p);
-}
-
-/** What is already known, without going to disk. */
-export function peekDoc(path) {
-  const e = docs.get(path);
-  return e ? e.doc : null;
-}
-
 /**
  * The stored edits for a picture, or an empty document. Never throws: a
  * picture whose sidecar cannot be read simply has no edits.

@@ -36,7 +36,6 @@
 .ai-link:hover, .ai-wikilink:hover { text-decoration: underline; }
 .ai-acts { display: flex; align-items: center; gap: 14px; margin-top: 2px; font-size: 12px; opacity: .55; transition: opacity .12s; }
 .ai-msg:hover .ai-acts { opacity: 1; }
-.ai-model { margin-left: auto; font-size: 11px; color: var(--text-4); font-variant-numeric: tabular-nums; }
 .ai-error { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; padding: 9px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--danger, #d66); background: color-mix(in srgb, var(--danger, #d66) 10%, transparent); }
 .ai-error .ico { flex: none; width: 15px; height: 15px; margin-top: 1px; }
 .ai-note { margin-top: 6px; font-size: 12.5px; color: var(--text-3); }

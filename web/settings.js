@@ -885,11 +885,13 @@ export function mountSettings(app, el) {
     group("Trash", phone ? "Deleted things go to .trash in your vault, and can be brought back from there." : "Deleted things go to .trash in your vault, and Ctrl+Z brings them back. Shift+Delete deletes for good, after asking twice.",
       row("Keep things in trash for", "After this they are deleted for good. Checked when Leonote starts and a few times a day", seg("trashKeepDays", [[1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"], [365, "1 year"], [0, "Forever"]], () => (Number.isFinite(Number(S.trashKeepDays)) ? Number(S.trashKeepDays) : 30))),
       phone ? null : row("Delete moves things to", "The Recycle Bin is Windows' own: Leonote cannot clean it up, and Ctrl+Z there brings back notes only.", seg("trashMode", [["trash", "Leonote's trash"], ["bin", "Windows Recycle Bin"]], () => (S.trashMode === "bin" ? "bin" : "trash"))),
+      phone ? null : row("Ctrl+Z after a restart", "Off: each start begins with an empty undo list. On: the last 30 deletions can still be brought back with Ctrl+Z after Leonote restarts (only what is in Leonote's trash)", toggle("trashUndoRemember")),
       row("Open the trash", null, h("div", { class: "set-btns" },
         h("button", { class: "btn", onclick: () => app.openTrash() }, icon("trash"), "View trash…"),
         h("button", { class: "btn", onclick: () => app.host.trashOpen(false).catch((e) => app.toast(String(e), { kind: "error" })) }, icon("folder"), "Open the folder")))),
 
     phone ? null : group("Search on this PC", "Which folders the This PC search looks through. It matches names only and never reads inside your files.",
+      row("Ctrl+Shift+F opens the tab used last", "Files, In text, Commands or On this PC. Off: it opens on In text.", toggleOn("searchLastTab")),
       foldRow("Folders searched", "The index is built once per session, in the background, and kept in memory only",
         () => { const n = (S.pcSearchRoots || []).length, o = outpostList(app).length; return `your own folders and the vault${n ? ` + ${n} added` : ""}${o ? ` + ${o} outpost${o === 1 ? "" : "s"}` : ""}`; },
         () => pcRootsPanel())),

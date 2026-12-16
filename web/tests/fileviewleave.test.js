@@ -36,7 +36,7 @@ test("a view with a held save keeps listening until the save lands, then lets go
   let held = true, written = 0, parks = 0;
   const app = {
     bus, settings: {}, toast() {}, media: { park() { parks++; } },
-    vault: { files: new Map([["a.rtf", { path: "a.rtf", kind: "other", size: 1, mtime: 1 }]]), usedIn: () => [] },
+    vault: { files: new Map([["a.rtf", { path: "a.rtf", kind: "other", size: 1, mtime: 1 }]]), usedIn: () => [], putFile(e) { this.files.set(e.path, e); } },
     host: { assetUrl: (p) => p, writeFile: async (p) => { if (held) throw new Error("os error 32"); written++; return { path: p, mtime: 2, size: 1 }; } },
   };
   const before = [doc.on.size, win.on.size];

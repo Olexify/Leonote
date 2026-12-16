@@ -51,7 +51,9 @@ export function mountTrash(app, { raw }) {
 
   // what Ctrl+Z takes back: one entry per deletion, a deletion being all the
   // things that went together
-  const stack = [];
+  // the last 30 deletions, newest last; kept over a restart when asked (paths only: Leonote's trash still holds the files)
+  const stack = S.trashUndoRemember && Array.isArray(S.trashUndoStack) ? S.trashUndoStack.filter((b) => b && b.mode === "trash" && Array.isArray(b.items)) : [];
+  const keep = () => { if (S.trashUndoRemember) app.setSetting("trashUndoStack", stack.filter((b) => b.mode === "trash").map((b) => ({ mode: b.mode, items: b.items.map(({ path, kind }) => ({ path, kind })) }))); };
 
   /** items: [[path, kind]...]. mode: "trash" | "bin" | "forever" (default: the setting). */
   async function trashItems(items, { mode = modeNow(), quiet = false } = {}) {
@@ -72,6 +74,7 @@ export function mountTrash(app, { raw }) {
     stack.push(batch);
     if (app.fileOps) app.fileOps.push("trash");
     if (stack.length > 30) stack.shift();
+    keep();
     if (!quiet) toast(mode === "bin" ? `Moved ${what} to the Recycle Bin` : (done.length === 1 ? `Moved ${what} to trash · Ctrl+Z in the file list brings it back` : `Moved ${what} to trash · Ctrl+Z in the file list brings them back`),
       { ms: 7000, action: { label: "Undo", run: () => undo(batch) } });
     return done.length;
@@ -87,6 +90,7 @@ export function mountTrash(app, { raw }) {
     if (!batch) return false;
     const i = stack.indexOf(batch);
     if (i >= 0) stack.splice(i, 1);
+    keep();
     if (app.fileOps && app.fileOps.lastIndexOf("trash") >= 0) app.fileOps.splice(app.fileOps.lastIndexOf("trash"), 1);
     let back = 0;
     let lastNote = null;
@@ -111,7 +115,12 @@ export function mountTrash(app, { raw }) {
     if (!back) return false;
     toast(back === 1 ? "Brought back from trash" : `Brought ${back} items back from trash`, { ms: 2600 });
     // the file watcher reports what came back; a lone note is opened again
-    if (lastNote && batch.items.length === 1 && (await waitFor(() => app.vault.notes.has(lastNote)))) app.openNote(lastNote);
+    if (lastNote && batch.items.length === 1 && (await waitFor(() => app.vault.notes.has(lastNote)))) {
+      // opened without taking the keys: they stay with the file list, so the next Ctrl+Z brings back the one before
+      const a = document.activeElement;
+      app.openNote(lastNote, { focus: false });
+      if (a && a.isConnected && document.getElementById("sidebar")?.contains(a)) a.focus({ preventScroll: true });
+    }
     return true;
   }
 
@@ -227,7 +236,7 @@ export function mountTrash(app, { raw }) {
     const close = () => { if (!openBack) return; openBack.remove(); openBack = null; document.removeEventListener("keydown", onKey, true); };
     const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".menu") && document.querySelectorAll(".dlg-back").length === 1) { e.preventDefault(); e.stopPropagation(); close(); } };
     const load = async () => { failed = false; try { items = await app.host.trashList(); } catch (e) { items = []; failed = true; toast("Could not read the trash: " + e, { kind: "error" }); } draw(); };
-    const forget = (path) => { for (const b of [...stack]) { b.items = b.items.filter((x) => x.path !== path); if (!b.items.length) stack.splice(stack.indexOf(b), 1); } };
+    const forget = (path) => { for (const b of [...stack]) { b.items = b.items.filter((x) => x.path !== path); if (!b.items.length) stack.splice(stack.indexOf(b), 1); } keep(); };
     const restore = async (it) => {
       try {
         const r = await app.host.trashRestore({ entry: it.entry });

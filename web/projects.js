@@ -57,7 +57,7 @@ export function taskInProject(t, p, names) {
 export const KINDS = [
   ["boards", "Boards", "grid", /\.(canvas|leopaint|leostudio|excalidraw)$/i],
   ["sources", "Sources", "book", /\.(pdf|epub|docx?|pptx?|xlsx?|html?|txt|csv)$/i],
-  ["media", "Media", "image", /\.(png|jpe?g|gif|webp|svg|avif|mp3|wav|flac|m4a|ogg|opus|mp4|webm|mov|mkv)$/i],
+  ["media", "Media", "image", /\.(png|jpe?g|jfif|gif|webp|svg|bmp|avif|ico|heic|heif|mp3|wav|flac|m4a|ogg|opus|mp4|webm|mov|mkv)$/i],
 ];
 export const kindOf = (path) => (KINDS.find((k) => k[3].test(path)) || ["other"])[0];
 

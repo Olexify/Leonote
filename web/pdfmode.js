@@ -561,7 +561,7 @@ export async function openPdf(host, path, { app, onSaved }) {
     try {
       const out = await compose({ flatten });
       const entry = await app.host.writeFile(path, out);
-      if (entry && entry.path) app.vault.files.set(entry.path, entry);
+      app.vault.putFile(entry);
       onSaved && onSaved(entry);
       // the marks are in the file now; the overlay starts empty again
       annots.reset();
@@ -852,7 +852,7 @@ export async function openPdf(host, path, { app, onSaved }) {
               try {
                 const out = await pending;
                 const entry = await app.host.writeFile(path, out);
-                if (entry && entry.path) app.vault.files.set(entry.path, entry);
+                app.vault.putFile(entry);
                 onSaved && onSaved(entry);
                 toast(`${name} saved · the version before this is in .trash`, { ms: 5000 });
               } catch (e) { toast(`Could not save ${name}: ${(e && e.message) || e}`, { kind: "error" }); }

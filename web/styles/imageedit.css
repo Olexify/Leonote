@@ -105,9 +105,6 @@
 }
 .ie-swatch:hover { transform: scale(1.15); }
 .ie-swatch.is-on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--accent); }
-.ie-custom { display: grid; place-items: center; width: 36px; height: 28px; border-radius: 8px; color: var(--text-3); cursor: pointer; position: relative; }
-.ie-custom:hover { background: var(--hover); color: var(--text); }
-.ie-custom input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 
 /* ── the stage ──────────────────────────────────────────────────────── */
 .ie-stage {

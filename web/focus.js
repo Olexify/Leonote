@@ -13,6 +13,7 @@ export function createPomodoro(app) {
   let running = false;
   let endsAt = 0;
   let remaining = S.data.pomo_work_mins * 60000;
+  let setTo = remaining; // the whole block it was last set to: still that, and nothing of it is spent
   let lastAcc = 0;
   let timer = 0;
   let lastSec = -1;
@@ -70,7 +71,7 @@ export function createPomodoro(app) {
 
   function next(now) {
     phase = phase === "work" ? "break" : "work";
-    remaining = full();
+    remaining = setTo = full();
     endsAt = now + remaining;
     lastAcc = running ? now : 0;
     if (S.data.pomo_alert_enabled) sound(phase === "work" ? "workstart.wav" : "breakstart.wav", S.data.pomo_alert_volume);
@@ -156,7 +157,7 @@ export function createPomodoro(app) {
       const was = api.touched && { phase, remaining: api.remainingMs(), running, everStarted };
       api.pause(true);
       phase = "work";
-      remaining = full();
+      remaining = setTo = full();
       everStarted = false;
       persist();
       app.bus.emit("pomo");
@@ -181,7 +182,7 @@ export function createPomodoro(app) {
       const now = Date.now();
       if (running) accumulate(now);
       next(now);
-      if (!running) { remaining = full(); persist(); }
+      if (!running) { remaining = setTo = full(); persist(); }
     },
 
     /**
@@ -194,6 +195,7 @@ export function createPomodoro(app) {
       const was = app.settings.pomoState;
       if (!was || (was.phase !== "work" && was.phase !== "break")) return;
       phase = was.phase;
+      setTo = full();
       everStarted = !!was.everStarted;
       const now = Date.now();
       if (was.running && was.endsAt > now) {
@@ -220,9 +222,9 @@ export function createPomodoro(app) {
       app.bus.emit("pomo");
     },
 
-    /** Durations changed in settings: an idle, untouched timer picks them up. */
+    /** Durations changed in settings: an idle, untouched timer picks them up. A paused block keeps what is left of it. */
     refresh() {
-      if (!running) { remaining = full(); app.bus.emit("pomo"); }
+      if (!running && remaining === setTo) { remaining = setTo = full(); app.bus.emit("pomo"); }
     },
 
     label() {

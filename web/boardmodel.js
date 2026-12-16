@@ -5,11 +5,11 @@
 // JSON Canvas 1.0: https://jsoncanvas.org/spec/1.0/
 
 import { WIKI_RE, TAG_RE, isTagName, isWebPicture, headingOf } from "./mdparse.js";
+import { PICTURE_RE as IMAGE_RE } from "./util.js";
 
 export const SIDES = ["top", "right", "bottom", "left"];
 export const NORMAL = { top: [0, -1], right: [1, 0], bottom: [0, 1], left: [-1, 0] };
-export const NODE_TYPES = ["text", "file", "link", "group"];
-export const IMAGE_RE = /\.(png|jpe?g|gif|webp|svg|bmp|avif|ico)$/i;
+export { IMAGE_RE };
 
 // sizes new cards get, as [width, height]
 export const SIZES = {

@@ -5423,7 +5423,7 @@ export async function mountSketch(el, text, opts = {}) {
       for (let i = 2; files && files.has(p); i++) p = (dir ? dir + "/" : "") + `${name.slice(0, dot)} ${i}${name.slice(dot)}`;
       const entry = await host.writeFile(p, bytes);
       const v = vault();
-      if (entry && entry.path && v && v.setFiles && v.files) v.setFiles([...[...v.files.values()].filter((f) => f.path !== entry.path), entry]);
+      if (v) v.putFile(entry);
       return (entry && entry.path) || p;
     }
     const a = h("a", { href: URL.createObjectURL(new Blob([bytes], { type: mime })), download: name });

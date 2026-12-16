@@ -1392,7 +1392,7 @@ fn tool_extract(path: &str, entries: &[String], into: &Path, no_dots: bool) -> R
 }
 
 fn sevenz_list(path: &str) -> Result<Vec<ArchiveEntry>, String> {
-    let sz = sevenz_rust::SevenZReader::open(path, sevenz_rust::Password::empty()).map_err(|e| format!("not a 7z archive: {}", e))?;
+    let sz = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty()).map_err(|e| format!("not a 7z archive: {}", e))?;
     Ok(sz.archive().files.iter().map(|f| {
         let modified = if f.has_last_modified_date { let t: std::time::SystemTime = f.last_modified_date().into(); chrono::DateTime::<chrono::Local>::from(t).format("%Y-%m-%d %H:%M").to_string() } else { String::new() };
         ArchiveEntry { name: f.name().to_string(), size: f.size(), packed: 0, dir: f.is_directory(), modified }
@@ -1427,7 +1427,7 @@ fn new_file(dest: &Path) -> io::Result<(PathBuf, File)> {
 }
 
 fn sevenz_extract(path: &str, want: &std::collections::HashSet<String>, root: &Path, no_dots: bool) -> Result<u64, String> {
-    let mut sz = sevenz_rust::SevenZReader::open(path, sevenz_rust::Password::empty()).map_err(|e| format!("not a 7z archive: {}", e))?;
+    let mut sz = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty()).map_err(|e| format!("not a 7z archive: {}", e))?;
     let mut n = 0u64;
     let mut written = 0u64;
     let mut err: Option<String> = None;
@@ -1494,7 +1494,7 @@ pub async fn archive_extract(app: tauri::AppHandle, path: String, entries: Vec<S
     let no_dots = inside || is_under(&target, &state.paths.vault);
     tauri::async_runtime::spawn_blocking(move || extract_now(path, entries, into, no_dots)).await.map_err(|e| e.to_string())?
 }
-fn extract_now(path: String, entries: Vec<String>, into: String, no_dots: bool) -> Result<u64, String> {
+pub(crate) fn extract_now(path: String, entries: Vec<String>, into: String, no_dots: bool) -> Result<u64, String> {
     let root = PathBuf::from(&into);
     if !root.is_absolute() { return Err("the folder must be an absolute path".into()); }
     std::fs::create_dir_all(&root).map_err(|e| format!("create {}: {}", root.display(), e))?;

@@ -313,10 +313,3 @@ export function renderDoc(image, doc, { maxSide = 0, full = false } = {}) {
   out.getContext("2d").drawImage(c, cx, cy, cw, ch, 0, 0, cw, ch);
   return out;
 }
-
-/** `renderDoc` as an object URL, or null when there is nothing to show. */
-export async function renderDocUrl(image, doc, { maxSide = 0, type = "image/png", quality = 0.92 } = {}) {
-  const c = renderDoc(image, doc, { maxSide });
-  const blob = await new Promise((r) => c.toBlob(r, type, quality));
-  return blob ? URL.createObjectURL(blob) : null;
-}

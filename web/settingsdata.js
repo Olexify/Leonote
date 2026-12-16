@@ -190,6 +190,8 @@ export const DEFAULTS = {
   taskAddOptions: true, // the options under the task box while writing one (mine/AI's, priority, due)
   aiTaskGrace: 1, // minutes before a task given to AI reaches agents
   tasksDefaultOwner: "human",
+  trashUndoRemember: false, // the Ctrl+Z list of deletions (the last 30) kept after a restart, paths only
+  trashUndoStack: [],
   pasteUndoTrash: true, // Ctrl+Z right after a paste takes the saved picture to the trash as well
   pictureDelete: "link", // Delete on a picture in a note: "link" (the file stays) or "trash" (the file goes to the trash too)
   pictureDeleteAsk: true, // Delete asks which, each time; off: it does the usual one at once
@@ -236,6 +238,8 @@ export const DEFAULTS = {
   expanded: [],
   recent: [],
   // "This PC" search: extra folders to index, on top of the defaults
+  searchLastTab: true, // Ctrl+Shift+F opens on the tab used last (searchTab)
+  searchTab: "search",
   pcSearchRoots: [],
   // web panels: shortcuts you added yourself; nothing is preconfigured
   webShortcuts: [],
@@ -266,6 +270,7 @@ export const DEFAULTS = {
   deskRemindMins: 0, // eyes and water every so many minutes of a running work block; 0 never
   deskDefaults: {}, // an exercise's numbers made its default (keyOf name -> { reps, dur, w, unit }), over last time's
   deskVoice: true, // a voice says the break and what it asks for (web/voice), and counts a timer's end down
+  deskCardZoom: 1, // how big the break card in the window is (its corner)
   deskPopStay: false, // the desktop break card stays until closed (no running-down line)
   deskPopOut: true, // with Leonote minimized or in the tray, a break shows in a small window at the top right (breakpop.html)
   deskEquipment: [], // of mat, dumbbells, bar, band, kettlebell, barbell, bench

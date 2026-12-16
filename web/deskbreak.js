@@ -204,11 +204,14 @@ export function mountDeskBreaks(app) {
     e.preventDefault();
     const k = keyOf(b.name), has = defs()[k];
     const what = `${b.reps ? b.reps + " ×" : ""}${b.dur ? " " + b.dur + " s" : ""}${b.w ? " " + b.w + " " + (b.unit || "kg") : ""}`.trim();
+    const move = b.kind === "move";
     menu(e.clientX, e.clientY, [
       // what you change is remembered by itself (tweak); this only for numbers that came from elsewhere
-      has && has.reps === (b.reps || 0) && has.dur === (b.dur || 0) && has.w === (b.w || 0) ? null : { label: `Make ${what || "these numbers"} its default`, icon: "check", run: () => { app.setSetting("deskDefaults", { ...defs(), [k]: { reps: b.reps || 0, dur: b.dur || 0, w: b.w || 0, unit: b.unit || "kg" } }); app.toast(`${b.name}: ${what} from now on`, { ms: 2200 }); } },
-      !b.w ? { label: "Add a weight", icon: "plus", run: () => tweak(b.id, "w", 10) } : { label: "No weight", icon: "x", run: () => tweak(b.id, "w", 0) },
-      has ? { label: "Back to last time's numbers", icon: "undo", run: () => { const n = { ...defs() }; delete n[k]; app.setSetting("deskDefaults", n); } } : null,
+      !move || (has && has.reps === (b.reps || 0) && has.dur === (b.dur || 0) && has.w === (b.w || 0)) ? null : { label: `Make ${what || "these numbers"} its default`, icon: "check", run: () => { app.setSetting("deskDefaults", { ...defs(), [k]: { reps: b.reps || 0, dur: b.dur || 0, w: b.w || 0, unit: b.unit || "kg" } }); app.toast(`${b.name}: ${what} from now on`, { ms: 2200 }); } },
+      !move ? null : !b.w ? { label: "Add a weight", icon: "plus", run: () => tweak(b.id, "w", 10) } : { label: "No weight", icon: "x", run: () => tweak(b.id, "w", 0) },
+      move && !b.done ? { label: "Another exercise instead", icon: "shuffle", run: () => swap(b) } : null,
+      { label: "Take it off the list", icon: "x", run: () => takeOff(b) },
+      move && has ? { label: "Back to last time's numbers", icon: "undo", run: () => { const n = { ...defs() }; delete n[k]; app.setSetting("deskDefaults", n); } } : null,
     ]);
   }
   const reward = (d, ids) => {
@@ -224,7 +227,7 @@ export function mountDeskBreaks(app) {
   };
   let data = null;
   const lists = new Set(); // every drawn list of tick boxes: { el, ids() }
-  const paint = () => { popSend(); for (const l of lists) { if (l.temp && !l.el.isConnected && l.seen) lists.delete(l); else { l.seen = l.seen || l.el.isConnected; l.draw(); } } };
+  const paint = () => { popSend(); for (const l of lists) { if (l.temp && !l.el.isConnected && l.seen) lists.delete(l); else { l.seen = l.seen || l.el.isConnected; l.draw(); } } drawTip(); };
   /* Leonote out of sight (minimized, in the tray): the break shows on the desktop too, in a small window at the top
      right (breakpop.html) - Settings: "On the desktop when Leonote is hidden". A tick there is a tick here. */
   let pop = null; // { ids, title, timer }
@@ -254,6 +257,7 @@ export function mountDeskBreaks(app) {
   if (app.host.on) app.host.on("breakpop:cmd", (p) => {
     const c = p && p.cmd;
     if (c === "hello") popSend();
+    else if (c === "place" && pop) app.host.breakPop(true).catch(() => {}); // it changed its height: kept on the screen
     else if (c === "tick" && pop && pop.ids.includes(p.id)) { pop.ticked = true; if (p.done) app.sound("done"); change((d) => { setDone(d, p.id, !!p.done); reward(d, [p.id]); }); }
     // closed by hand: its voice stops at once, and its timer with it (as the in-app card does)
     else if (c === "closed") { if (pop) { clearTimeout(pop.timer); if (timer && pop.ids.includes(timer.id)) stopTimer(); } pop = null; hush(); }
@@ -280,7 +284,10 @@ export function mountDeskBreaks(app) {
   });
   const load = async () => (data = shape(await app.host.fitLoad().catch(() => ({}))));
   // read, change, write: the Workout view holds its own copy and takes the new one from the "fit" message
-  async function change(fn) {
+  // one at a time: two quick clicks would both read the old numbers, and the second would undo the first
+  let changing = Promise.resolve();
+  const change = (fn) => (changing = changing.then(() => changeNow(fn)).catch((e) => console.error(e)));
+  async function changeNow(fn) {
     const d = await load();
     fn(d);
     try { await app.host.fitSave(d); } catch (e) { app.toast("Could not save the break log: " + e, { kind: "error" }); }
@@ -343,11 +350,91 @@ export function mountDeskBreaks(app) {
     tickSound();
     paint();
   }
-  function row(b) {
-    const info = b.kind === "move" ? exerciseInfo(b.name) : null;
+  // another exercise in its place, and off the list: from its row, its hover panel or its right-click menu
+  const swap = (b) => change((d) => { const was = b.name; swapMove(d, b.id, have(), own(), base(), defs()); const now = d.breaks.find((x) => x.id === b.id); if (now && now.name === was) app.toast("No other exercise fits your equipment", { ms: 2500 }); });
+  const takeOff = (b) => {
+    if (timer && timer.id === b.id) stopTimer();
+    let was = null;
+    change((d) => { was = { b: d.breaks.find((x) => x.id === b.id), s: d.sets.find((x) => x.id === b.id) }; removeBreak(d, b.id); });
+    app.toast(`${b.name} taken off`, { ms: 5000, action: { label: "Undo", run: () => change((d) => { if (was && was.b && !d.breaks.some((x) => x.id === b.id)) { d.breaks.push(was.b); if (was.s) d.sets.push(was.s); } }) } });
+  };
+  const cueOf = (b) => { const info = b.kind === "move" ? exerciseInfo(b.name) : null; return b.kind === "eyes" ? (EYES.find((e) => e.name === b.name) || {}).cue : (info && info.cue) || (DAILY_IDEAS.find((m) => m.ex === b.name) || {}).cue; };
+  const clockWord = (b) => (timer && timer.id === b.id ? (timer.up ? "Done" : "Stop") : b.dur ? `Start ${b.dur} s` : "Start");
+  const flip = (key, id) => { const cur = key === "deskBreakKinds" ? kinds() : have(); app.setSetting(key, cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]); };
+  const chips = (key, cur, all) => h("div", { class: "db-chips" }, all.map(([id, label]) => { const c = h("button", { class: "seg" + (cur().includes(id) ? " is-active" : ""), text: label, "aria-pressed": String(cur().includes(id)) }); c.onclick = () => { flip(key, id); c.classList.toggle("is-active", cur().includes(id)); c.setAttribute("aria-pressed", String(cur().includes(id))); }; return c; }));
+  /* The break card's hover panel: how the exercise is done, what you did last time, its numbers, and the equipment the
+     next ones are picked from. It stands beside the card, over everything else; the card waits while it is open. */
+  const hovers = typeof matchMedia === "function" && matchMedia("(hover: hover)").matches;
+  let tip = null, tipT = 0; // { id, el, card }
+  const closeTip = () => { clearTimeout(tipT); if (!tip) return; tip.el.remove(); tip = null; dispatchEvent(new Event("leo:overlay")); };
+  const tipRow = () => tip && [...tip.card.querySelectorAll(".db-row")].find((r) => r.dataset.id === tip.id);
+  const leaveTip = () => {
+    clearTimeout(tipT);
+    tipT = setTimeout(() => {
+      if (!tip) return;
+      const r = tipRow(), a = document.activeElement;
+      if (!tip.el.matches(":hover") && !(r && r.matches(":hover")) && !(tip.el.contains(a) && a.tagName === "INPUT")) closeTip();
+    }, 300);
+  };
+  function openTip(id, card) {
+    if (tip && tip.id === id) return;
+    closeTip();
+    if (!card.isConnected) return;
+    tip = { id, card, el: h("div", { class: "db-tip", role: "dialog", "aria-label": "About this one", onmouseenter: () => clearTimeout(tipT), onmouseleave: leaveTip, onfocusout: leaveTip }) };
+    document.getElementById("overlay-root").append(tip.el);
+    drawTip();
+    dispatchEvent(new Event("leo:overlay")); // a web page under it makes room
+  }
+  function drawTip() {
+    if (!tip || !data) return; // being read again: drawn right after
+    const b = data.breaks.find((x) => x.id === tip.id), r = tipRow();
+    if (!b || !r) return closeTip();
+    const move = b.kind === "move", info = move ? exerciseInfo(b.name) : null, unit = b.unit || "kg";
+    const said = (x) => [x.reps ? `${x.reps} reps` : null, x.dur ? `${x.dur} s` : null, x.w ? `${x.w} ${x.unit || "kg"}` : null].filter(Boolean).join(" · ");
+    const past = move ? data.sets.filter((x) => x.id !== b.id && keyOf(x.ex) === keyOf(b.name)).sort((x, y) => (String(x.t) < String(y.t) ? 1 : -1)) : [];
+    const best = past.reduce((m, x) => ((x.w || 0) - (m.w || 0) || (x.reps || 0) - (m.reps || 0) || (x.dur || 0) - (m.dur || 0)) > 0 ? x : m, past[0] || {});
+    const fact = (label, text) => h("div", { class: "db-tip-fact" }, h("span", { text: label }), h("b", { text }));
+    const step = (label, key, u) => h("div", { class: "db-tip-num" }, h("span", { text: label }), num(b, key, u));
+    const presets = h("div", { class: "db-chips" }), gear = h("div");
+    const paintSets = () => {
+      presets.replaceChildren(...[{ id: "", name: "All", title: "The built-in list" }, ...PRESETS].map((p) => h("button", { class: "seg" + ((S.deskPreset || "") === p.id ? " is-active" : ""), title: p.title, text: p.name, "aria-pressed": String((S.deskPreset || "") === p.id),
+        onclick: () => { app.setSetting("deskPreset", p.id); if (p.id) app.setSetting("deskEquipment", p.have.slice()); paintSets(); } })));
+      gear.replaceChildren(chips("deskEquipment", have, EQUIPMENT));
+    };
+    if (move) paintSets();
+    const glasses = b.kind === "water" ? glassesOn(data, dayKey()) : 0;
+    tip.el.replaceChildren(...[
+      h("div", { class: "db-tip-head" }, h("b", { text: b.name }), info && info.group ? h("small", { text: info.group }) : null),
+      cueOf(b) ? h("p", { text: cueOf(b) }) : null,
+      past.length ? fact("Last time", said(past[0]) || "done") : null,
+      past.length > 1 && said(best) && said(best) !== said(past[0]) ? fact("Best", said(best)) : null,
+      b.kind === "water" ? fact("Today", `${glasses} glass${glasses === 1 ? "" : "es"}`) : null,
+      move && b.reps ? step("Reps", "reps", "reps") : null,
+      move && b.dur ? step("Time", "dur", "s") : null,
+      move ? step("Weight", "w", unit) : null,
+      h("div", { class: "db-tip-acts" },
+        (b.dur || b.reps) && !b.done ? h("button", { class: "btn btn-sm btn-primary", title: b.dur ? "It ticks, and ticks this off when it ends" : "A ticking clock while you do them - press again when done", onclick: () => runTimer(b) }, icon(timer && timer.id === b.id ? (timer.up ? "check" : "pause") : "play"), clockWord(b)) : null,
+        move && !b.done ? h("button", { class: "btn btn-sm", title: "Another exercise instead", onclick: () => swap(b) }, icon("shuffle"), "Another") : null,
+        h("button", { class: "btn btn-sm", title: "Take it off the list", onclick: () => { closeTip(); takeOff(b); } }, icon("x"), "Take off")),
+      move ? h("div", { class: "db-tip-set" }, h("span", { class: "db-label", text: "Next ones from" }), presets, h("span", { class: "db-label", text: "Your equipment" }), gear) : null,
+    ].filter(Boolean));
+    // beside the card, level with its row; with no room on either side, right under the row and over the card
+    const z = parseFloat(getComputedStyle(tip.card).zoom) || 1, c = tip.card.getBoundingClientRect(), at = r.getBoundingClientRect();
+    tip.el.style.setProperty("--z", String(z));
+    const { width: w, height: ht } = tip.el.getBoundingClientRect();
+    const beside = c.left - w - 6 >= 8 ? c.left - w - 6 : c.right + w + 14 <= innerWidth ? c.right + 6 : null;
+    const x = beside ?? Math.max(8, Math.min(at.left, innerWidth - w - 8)), y = Math.max(8, Math.min(beside === null ? at.bottom + 2 : at.top - 8, innerHeight - ht - 8));
+    Object.assign(tip.el.style, { left: x / z + "px", top: y / z + "px" });
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("mousedown", (e) => { if (tip && !tip.el.contains(e.target) && !tip.card.contains(e.target)) closeTip(); }, true);
+    document.addEventListener("keydown", (e) => { if (tip && e.key === "Escape") { e.stopPropagation(); closeTip(); } }, true);
+  }
+  function row(b, inCard) {
+    const tips = inCard && hovers; // its hover panel has the rest of the buttons
     const timing = timer && timer.id === b.id;
-    const cue = b.kind === "eyes" ? (EYES.find((e) => e.name === b.name) || {}).cue : info && info.cue;
-    return h("div", { class: "db-row" + (b.done ? " is-done" : ""), title: cue ? cue + (b.kind === "move" ? " · right-click: add a weight" : "") : b.kind === "move" ? "Right-click: add a weight. Numbers you change are kept for next time" : "", oncontextmenu: b.kind === "move" ? (e) => moveMenu(e, b) : null },
+    const cue = cueOf(b);
+    return h("div", { class: "db-row" + (b.done ? " is-done" : "") + (tips ? " has-tip" : ""), dataset: { id: b.id }, title: tips ? "" : cue ? cue + (b.kind === "move" ? " · right-click: add a weight" : "") : b.kind === "move" ? "Right-click: add a weight. Numbers you change are kept for next time" : "", oncontextmenu: b.kind === "move" || tips ? (e) => { closeTip(); moveMenu(e, b); } : null },
       h("input", { type: "checkbox", checked: !!b.done, "aria-label": b.name, onchange: (e) => { if (timer && timer.id === b.id) stopTimer(); if (e.target.checked) app.sound("done"); change((d) => { setDone(d, b.id, e.target.checked); reward(d, [b.id]); }); } }),
       icon(b.kind === "move" ? "dumbbell" : b.kind === "eyes" ? "eye" : b.kind === "habit" ? "flame" : "drop"),
       h("span", { class: "db-name", text: b.name }),
@@ -358,18 +445,13 @@ export function mountDeskBreaks(app) {
         : b.dur ? (b.kind === "move" ? num(b, "dur", "s") : h("span", { class: "db-sub", text: b.reps ? `× ${b.reps} · ${b.dur} s` : `${b.dur} s` })) : null,
       b.kind === "eyes" && b.reps && !b.dur ? h("span", { class: "db-sub", text: `× ${b.reps}` }) : null,
       (b.dur || b.reps) && !b.done ? h("button", { class: "icon-btn", title: timing ? (timer.up ? "Done - stop and tick it off" : "Stop the timer") : b.dur ? `Start a ${b.dur}-second timer - it ticks, and ticks this off when it ends` : "Start a ticking clock while you do them - press again when done", onclick: () => runTimer(b) }, icon(timing ? (timer.up ? "check" : "pause") : "play")) : null,
-      b.kind === "move" && !b.done ? h("button", { class: "icon-btn", title: "Another exercise instead", onclick: () => change((d) => { const was = b.name; swapMove(d, b.id, have(), own(), base(), defs()); const now = d.breaks.find((x) => x.id === b.id); if (now && now.name === was) app.toast("No other exercise fits your equipment", { ms: 2500 }); }) }, icon("shuffle")) : null,
-      h("button", { class: "icon-btn db-del", title: "Take it off the list", onclick: () => {
-        if (timer && timer.id === b.id) stopTimer();
-        let was = null;
-        change((d) => { was = { b: d.breaks.find((x) => x.id === b.id), s: d.sets.find((x) => x.id === b.id) }; removeBreak(d, b.id); });
-        app.toast(`${b.name} taken off`, { ms: 5000, action: { label: "Undo", run: () => change((d) => { if (was && was.b && !d.breaks.some((x) => x.id === b.id)) { d.breaks.push(was.b); if (was.s) d.sets.push(was.s); } }) } });
-      } }, icon("x")));
+      b.kind === "move" && !b.done && !tips ? h("button", { class: "icon-btn", title: "Another exercise instead", onclick: () => swap(b) }, icon("shuffle")) : null,
+      tips ? null : h("button", { class: "icon-btn db-del", title: "Take it off the list", onclick: () => takeOff(b) }, icon("x")));
   }
   /** A list of tick boxes that keeps itself up to date. pick(data) → the entries to show. */
   function list(pick, { temp, empty } = {}) {
     const el = h("div", { class: "db-list" });
-    const l = { el, temp, draw: () => { if (!data) return void load().then(paint); const rows = pick(data); el.replaceChildren(...(rows.length ? rows.map(row) : empty ? [h("div", { class: "db-empty", text: empty })] : [])); } };
+    const l = { el, temp, draw: () => { if (!data) return void load().then(paint); const rows = pick(data); el.replaceChildren(...(rows.length ? rows.map((b) => row(b, temp)) : empty ? [h("div", { class: "db-empty", text: empty })] : [])); } };
     lists.add(l);
     l.draw();
     return el;
@@ -402,13 +484,14 @@ export function mountDeskBreaks(app) {
     say(...(only ? [] : ["Time for a break."]), ...asked.flatMap((b) => [b.name, ...numbers(b)]));
     const title = only ? "A minute for your eyes" : S.deskBreakAuto === true ? "Break - counted for you, untick what you skip" : "Break - tick what you do";
     // closing the card ends its clock and its voice too
-    const closeCard = () => { if (timer && ids.includes(timer.id)) stopTimer(); hush(); card.close(); };
+    const closeCard = () => { closeTip(); if (timer && ids.includes(timer.id)) stopTimer(); hush(); card.close(); };
     // its gear: the break's own settings on the card, as on the desktop card
     const rows = list((d) => d.breaks.filter((b) => ids.includes(b.id)), { temp: true });
     const prefs = h("div", { class: "db-prefs", hidden: true });
     const logBtn = h("button", { class: "link-btn", text: "Today's log", onclick: () => { closeCard(); app.openView("timer"); } });
     const gear = h("button", { class: "icon-btn db-gear", title: "Break settings", "aria-label": "Break settings", "aria-pressed": "false", onclick: () => {
       const open = prefs.hidden;
+      closeTip();
       prefs.hidden = !open; rows.hidden = open;
       gear.classList.toggle("is-on", open); gear.setAttribute("aria-pressed", String(open));
       logBtn.textContent = open ? "All break settings" : "Today's log";
@@ -431,17 +514,41 @@ export function mountDeskBreaks(app) {
       rows, prefs, logBtn);
     const ms = only ? 60000 : Math.max(60000, (Number(app.stats.data.pomo_break_mins) || 5) * 60000);
     // it stays while one of its timers runs
-    cornerCard(card, { ms, hold: () => !!(timer && ids.includes(timer.id)) });
+    cornerCard(card, { ms, hold: () => !!tip || !!(timer && ids.includes(timer.id)) });
+    if (hovers) {
+      rows.addEventListener("mouseover", (e) => { const r = e.target.closest(".db-row"); clearTimeout(tipT); if (r && !(tip && tip.id === r.dataset.id)) tipT = setTimeout(() => openTip(r.dataset.id, card), 250); });
+      rows.addEventListener("mouseleave", leaveTip);
+    }
+    // its corner: the whole card bigger or smaller, text and all, kept for the next break (the top right stays put)
+    card.style.setProperty("--z", String(Math.min(2, Math.max(0.8, Number(S.deskCardZoom) || 1), (innerWidth - 36) / 370)));
+    const grip = h("div", { class: "db-grip", title: "Drag to resize" });
+    card.append(grip);
+    grip.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      closeTip();
+      const c = card.getBoundingClientRect(), z0 = parseFloat(card.style.getPropertyValue("--z")), ox = e.clientX - c.left, oy = c.bottom - e.clientY;
+      const top = Math.min(2, z0 * (c.right - 8) / c.width, z0 * (innerHeight - c.top - 8) / c.height);
+      grip.setPointerCapture(e.pointerId);
+      const move = (m) => {
+        const k = ((c.right - m.clientX + ox) * c.width + (m.clientY + oy - c.top) * c.height) / (c.width ** 2 + c.height ** 2);
+        card.style.setProperty("--z", String(Math.max(0.8, Math.min(top, z0 * k))));
+      };
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("lostpointercapture", () => { grip.removeEventListener("pointermove", move); app.setSetting("deskCardZoom", Math.round(parseFloat(card.style.getPropertyValue("--z")) * 100) / 100); }, { once: true });
+    });
     // dragged by its head anywhere in the window (it keeps that place while it stays)
     const head = card.querySelector(".db-card-head");
     head.style.cursor = "grab";
     head.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.target.closest("button")) return;
       e.preventDefault();
+      closeTip();
+      const z = parseFloat(getComputedStyle(card).zoom) || 1;
       const [x0, y0] = (card.style.translate || "0px 0px").split(" ").map((v) => parseFloat(v) || 0);
       const sx = e.clientX, sy = e.clientY;
       head.setPointerCapture(e.pointerId);
-      const move = (m) => { card.style.translate = `${x0 + m.clientX - sx}px ${y0 + m.clientY - sy}px`; };
+      const move = (m) => { card.style.translate = `${x0 + (m.clientX - sx) / z}px ${y0 + (m.clientY - sy) / z}px`; };
       const up = () => { head.removeEventListener("pointermove", move); head.removeEventListener("pointerup", up); };
       head.addEventListener("pointermove", move);
       head.addEventListener("pointerup", up);
@@ -462,8 +569,6 @@ export function mountDeskBreaks(app) {
   /** The card on the Timer page: on or off, how, what, the equipment, and today's log. */
   function panel() {
     const sw = (on, set) => { const b = h("button", { class: "switch" + (on() ? " is-on" : ""), role: "switch", "aria-checked": String(on()) }); b.onclick = () => { set(!on()); b.classList.toggle("is-on", on()); b.setAttribute("aria-checked", String(on())); }; return b; };
-    const flip = (key, id) => { const cur = key === "deskBreakKinds" ? kinds() : have(); app.setSetting(key, cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]); };
-    const chips = (key, cur, all) => h("div", { class: "db-chips" }, all.map(([id, label]) => { const c = h("button", { class: "seg" + (cur().includes(id) ? " is-active" : ""), text: label, "aria-pressed": String(cur().includes(id)) }); c.onclick = () => { flip(key, id); c.classList.toggle("is-active", cur().includes(id)); c.setAttribute("aria-pressed", String(cur().includes(id))); }; return c; }));
     const mode = h("div", { class: "segmented is-small" });
     const paintMode = () => mode.replaceChildren(...[[false, "I tick what I did"], [true, "Count it for me"]].map(([v, label]) =>
       h("button", { class: "seg" + ((S.deskBreakAuto === true) === v ? " is-active" : ""), title: v ? "Every break is ticked on trust - untick what you skipped" : "Nothing counts until you tick it", onclick: () => { app.setSetting("deskBreakAuto", v); paintMode(); } }, label)));
@@ -533,5 +638,5 @@ export function mountDeskBreaks(app) {
   }
   // a break with things to do just ended: said once, when breaks are on and speak
   const backToWork = () => { if (S.deskBreaks === true) say("Back to work."); };
-  return { start, panel, tick, backToWork };
+  return { start, panel, tick, backToWork, setMins };
 }

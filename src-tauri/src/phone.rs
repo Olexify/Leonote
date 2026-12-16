@@ -963,6 +963,8 @@ pub fn serve(scheme: &str, uri: &str) -> (u16, &'static str, Vec<u8>) {
         if scheme == "phone" && path.ends_with("/work") {
             // only what a compress job made, in its own folder
             let f = PathBuf::from(q.get("f").cloned().unwrap_or_default());
+            // before it is resolved: looking up \\host\share already makes Windows sign in there
+            if !local_disk_path(&f) { return fail("not a compressed copy".into()); }
             let root = work_root();
             let inside = f.canonicalize().ok().zip(root.canonicalize().ok()).map(|(a, b)| a.starts_with(b)).unwrap_or(false);
             if !inside { return fail("not a compressed copy".into()); }

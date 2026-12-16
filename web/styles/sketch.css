@@ -176,9 +176,6 @@
 }
 .sk-hex:focus { border-color: var(--accent-soft); }
 .sk-hex.is-bad { border-color: var(--danger); }
-.sk-native { width: 30px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; cursor: pointer; }
-.sk-native::-webkit-color-swatch-wrapper { padding: 2px; }
-.sk-native::-webkit-color-swatch { border: 0; border-radius: 5px; }
 .sk-head-pop .sk-row { flex-wrap: nowrap; }
 
 .sk-link-pop { display: flex; align-items: center; gap: 8px; padding: 6px 10px; width: 300px; color: var(--text-3); }
@@ -419,15 +416,6 @@
 /* Which drawing mode this is, and the way to the other one (paintmode.js).
    Deliberately the same chip as Draw's, so the two modes read as one
    feature with two halves rather than two unrelated editors. */
-.sk-mode-badge {
-  display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px 0 8px;
-  flex: none; border: 0; border-radius: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.01em;
-  color: var(--accent); background: var(--accent-wash);
-  transition: background 0.12s;
-}
-.sk-mode-badge:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
-.sk-mode-badge .ico { width: 15px; height: 15px; }
-.sk-toolbar.is-readonly .sk-mode-badge { opacity: 1; }
 
 /* ── measuring: rulers, guides, the Measure tool, exact sizes (sketchrulers.js) ── */
 .sk-ruler { position: absolute; z-index: 3; display: block; touch-action: none; }

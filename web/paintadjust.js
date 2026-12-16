@@ -159,8 +159,6 @@ export function parseHex(hex) {
 // r·m0 + g·m1 + b·m2 + a·m3 + m4, with colours and the offset in 0..1.
 const LR = 0.2126, LG = 0.7152, LB = 0.0722;
 
-export const identityMatrix = () => [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
-
 export function saturationMatrix(s) {
   return [
     LR + (1 - LR) * s, LG - LG * s, LB - LB * s, 0, 0,
@@ -404,7 +402,6 @@ export const FILTERS = [
   { id: "vignette", name: "Vignette", defaults: { amount: 45, size: 60 }, params: [["amount", "Amount", -100, 100, 1, "%"], ["size", "Size", 10, 100, 1, "%"]] },
   { id: "glow", name: "Soft glow", defaults: { amount: 40, radius: 18 }, params: [["amount", "Amount", 0, 100, 1, "%"], ["radius", "Radius", 1, 120, 1, "px"]] },
 ];
-export const FILTER_BY_ID = new Map(FILTERS.map((f) => [f.id, f]));
 
 /** Unsharp mask as SVG: the picture, plus `amount` of what a blur took away. */
 export function sharpenMarkup(amount, radius) {

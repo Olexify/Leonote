@@ -156,8 +156,13 @@ export function createStats(host, initial) {
   const bus = emitter();
   const data = { ...DEFAULTS, ...(initial || {}) };
   if (!data.pomo_daily || typeof data.pomo_daily !== "object") data.pomo_daily = {};
-  const persist = debounce(() => host.saveStats(data).catch((e) => console.warn("stats", e)), 800);
+  // the seconds of a running timer are written every half minute, and with any other change: a write a second, for
+  // hours, kept the disk (and a synced vault) busy. A pause and closing the app write at once (flush).
+  let ticking = null;
+  const save = () => { clearTimeout(ticking); ticking = null; return host.saveStats(data).catch((e) => console.warn("stats", e)); };
+  const persist = debounce(save, 800);
   const changed = () => { persist(); bus.emit("changed"); };
+  const ticked = () => { ticking ??= setTimeout(save, 30000); bus.emit("changed"); };
 
   return {
     bus,
@@ -256,11 +261,11 @@ export function createStats(host, initial) {
         day.work = (day.work || 0) + secs;
         const gained = Math.floor((prev + secs) / 60) - Math.floor(prev / 60);
         if (gained > 0) this.award(gained, "focusMin", gained);
-        else changed();
+        else ticked();
       } else {
         data.pomo_total_break_secs = (data.pomo_total_break_secs || 0) + secs;
         day.break = (day.break || 0) + secs;
-        changed();
+        ticked();
       }
     },
 
@@ -288,7 +293,7 @@ export function createStats(host, initial) {
       changed();
     },
 
-    flush() { persist.flush(); },
+    flush() { persist.flush(); if (ticking) save(); },
   };
 }
 

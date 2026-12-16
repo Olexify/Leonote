@@ -255,24 +255,6 @@
 
 /* ── popovers ────────────────────────────────────────────────────────────── */
 .pt-pop { z-index: 60; padding: 10px; width: 222px; }
-.pt-sv-wrap { position: relative; line-height: 0; }
-.pt-sv { border-radius: 8px; display: block; cursor: crosshair; }
-.pt-sv-dot {
-  position: absolute; left: 0; top: 0; width: 12px; height: 12px; border-radius: 50%;
-  border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); pointer-events: none;
-}
-.pt-hue { margin-top: 8px; border-radius: 7px; display: block; cursor: crosshair; }
-.pt-hex {
-  width: 100%; height: 26px; margin-top: 8px; padding: 0 8px; font: inherit; font-size: 12px;
-  color: var(--text); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 7px;
-  text-transform: lowercase;
-}
-.pt-swatches { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin-top: 8px; }
-.pt-swatch { aspect-ratio: 1; border-radius: 5px; border: 1px solid var(--line-strong); }
-.pt-swatch:hover { transform: scale(1.14); }
-.pt-modeinfo { width: 300px; font-size: 12.5px; color: var(--text-2); line-height: 1.5; }
-.pt-modeinfo h4 { margin: 0 0 6px; font-size: 13px; color: var(--text); }
-.pt-modeinfo p { margin: 0 0 7px; }
 .pt-dim { color: var(--text-4); }
 .pt-warn { color: var(--danger, #e03131); }
 

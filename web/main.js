@@ -3,7 +3,7 @@
 // first frame is painted, so there is never a loading screen to look at.
 
 import { host } from "./host.js";
-import { h, $, debounce, dayKey, addDays, parseDay, basename, dirname, joinPath, safeName, isTyping, emitter, relTime, clamp, resolveMotion, motionOk, motionFull, minutesFor, plainError } from "./util.js";
+import { h, $, debounce, dayKey, addDays, parseDay, basename, dirname, joinPath, safeName, isTyping, emitter, relTime, clamp, resolveMotion, motionOk, motionFull, minutesFor, plainError, PICTURE_RE } from "./util.js";
 import { undo as cmUndo } from "@codemirror/commands";
 import { mountSpaces } from "./spaces.js";
 import * as TG from "./tabgroups.js";
@@ -76,7 +76,7 @@ async function start() {
   const queue = [];
   let handlers = null;
   const route = (name) => (payload) => (handlers ? handlers[name](payload) : queue.push([name, payload]));
-  await Promise.all(["vault:changed", "vault:folders", "vault:files", "tasks:patch", "habits:changed", "app:capture", "app:pomo", "app:command", "app:open-external", "tabweb:key", "tabweb:focus", "extpop:zoom", "extpop:resize", "tabweb:video", "tabweb:fullscreen", "backup:progress", "app:open-youtube", "player:menu", "pw:offer"].map((ev) => host.on(ev, route(ev))));
+  await Promise.all(["vault:changed", "vault:folders", "vault:files", "vault:touched", "tasks:patch", "habits:changed", "app:capture", "app:pomo", "app:command", "app:open-external", "tabweb:key", "tabweb:focus", "extpop:zoom", "extpop:resize", "tabweb:video", "tabweb:fullscreen", "backup:progress", "app:open-youtube", "player:menu", "pw:offer"].map((ev) => host.on(ev, route(ev))));
 
   let boot;
   try {
@@ -315,12 +315,12 @@ async function start() {
         if (S.rightPanel) playOnce($("#rightpanel"));
         app.bus.emit("rightpanel");
         break;
-      case "livePreview": for (const ed of [editor, ...(app.split ? app.split.editors : [])]) if (ed) ed.setLivePreview(S.livePreview); break;
+      case "livePreview": for (const ed of allEditors()) ed.setLivePreview(S.livePreview); break;
       case "floatContain": document.body.classList.toggle("float-contain", !!S.floatContain); break;
       case "codeLineNumbers": document.body.classList.toggle("no-code-numbers", S.codeLineNumbers === false); break;
-      case "spellcheck": for (const ed of [editor, ...(app.split ? app.split.editors : [])]) if (ed) ed.setSpellcheck(S.spellcheck); break;
+      case "spellcheck": for (const ed of allEditors()) ed.setSpellcheck(S.spellcheck); break;
       case "noteYtPreviews":
-      case "linkPreviews": case "videoLinksPlay": case "webPictures": for (const ed of [editor, ...(app.split ? app.split.editors : [])]) if (ed) ed.refresh(); break;
+      case "linkPreviews": case "videoLinksPlay": case "webPictures": for (const ed of allEditors()) ed.refresh(); break;
       case "launchAtLogin":
         host.setAutostart(!!S.launchAtLogin)
           .then((on) => { if (on !== !!S.launchAtLogin) { S.launchAtLogin = on; app.bus.emit("settings", k); } })
@@ -409,6 +409,8 @@ async function start() {
   // global winner: two panes can hold two different notes at once.
   const lastTyped = new Map();
   const roomEds = new Set(), roomFiles = new Set(); // the editors and file views of the Workspace room's windows (app.mountDoc)
+  /** Every open note editor: this window's, the split's and the Workspace room's. */
+  const allEditors = () => [editor, ...(app.split ? app.split.editors : []), ...roomEds].filter(Boolean);
   let split = null;
   let noteOpts = null;
   app.vault.bus.on("structure", () => { noteOpts = null; });
@@ -467,6 +469,7 @@ async function start() {
       { label: "Open in your browser", icon: "outside", run: () => app.openUrl(/^www\./i.test(url) ? "https://" + url : url) },
       "sep",
       { label: "Copy the address", icon: "link", run: () => navigator.clipboard.writeText(url).then(() => toast("Address copied", { ms: 1600 })) },
+      /^(https?:|www\.)/i.test(url) ? { label: "Keep this page as a note", icon: "filePlus", run: () => app.keepPage(url) } : null,
       "sep",
       { el: (() => {
         const wrap = h("div", { class: "menu-segrow" }, h("span", { class: "menu-seglabel", text: "Links open in" }));
@@ -521,6 +524,7 @@ async function start() {
     pictureEdits: (target) => pictureEdits(target, ed().path),
     editedImage: (url) => editedImage(url),
     pictureExtras: (target) => originalRows(target, ed().path),
+    saveWebPicture: (url) => keepWebPicture(url, ed().path),
     picturePath: (target) => { const f = app.vault.resolveFile(target, ed().path); return f ? f.path : ""; },
     // the bar's brush: the picture editor at once, no viewer in between
     editPicture: (target) => { const f = app.vault.resolveFile(target, ed().path); if (f) app.editImage(f.path); else toast("Only pictures in the vault can be drawn on"); },
@@ -636,10 +640,10 @@ async function start() {
     save: async (it, blob) => {
       try {
         const entry = await host.writeFile(it.path, new Uint8Array(await blob.arrayBuffer()));
-        if (entry && entry.path) app.vault.files.set(entry.path, entry);
+        app.vault.putFile(entry);
         imageVersion.set(it.path, Date.now());
         // redraw pictures in the open note with the new pixels
-        for (const ed of [editor, ...(split ? split.editors : [])]) if (ed && ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
+        for (const ed of allEditors()) if (ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
         toast(`Saved ${it.path.slice(it.path.lastIndexOf("/") + 1)}${entry ? ` · ${fmtSize(entry.size)}` : ""}`, { ms: 2200 });
         return assetOf(it.path);
       } catch (err) {
@@ -690,7 +694,7 @@ async function start() {
       url: assetOf(path),
       onFlatten: (out) => {
         if (out === path) imageVersion.set(path, Date.now());
-        for (const ed of [editor, ...(split ? split.editors : [])]) if (ed && ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
+        for (const ed of allEditors()) if (ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
         if (fileView) fileView.refresh();
         if (onFlatten) onFlatten(out);
       },
@@ -721,7 +725,7 @@ async function start() {
         const bytes = new Uint8Array(await f.arrayBuffer());
         const path = await host.importFile(dir ? dir + "/" + name : name, bytes);
         // known at once, so the embed plays without waiting for the watcher
-        app.vault.setFiles([...[...app.vault.files.values()].filter((x) => x.path !== path), { path, size: bytes.length, mtime: Date.now(), kind: "media" }]);
+        app.vault.putFile({ path, size: bytes.length, mtime: Date.now(), kind: "media" });
         const got = path.slice(path.lastIndexOf("/") + 1);
         links.push(`![[${got}]]`);
         saved.push({ path, audio, name: got });
@@ -984,8 +988,7 @@ async function start() {
   /** A picture of the vault, chosen from its pictures by name (each shown small). Resolves its path, or null. */
   function pickVaultPicture(but) {
     return new Promise((resolve) => {
-      const IMG = /\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i;
-      const all = [...app.vault.files.keys()].filter((k) => IMG.test(k) && k !== but && !k.startsWith(".")).sort((a, b) => ((app.vault.files.get(b) || {}).mtime || 0) - ((app.vault.files.get(a) || {}).mtime || 0));
+      const all = [...app.vault.files.keys()].filter((k) => PICTURE_RE.test(k) && k !== but && !k.startsWith(".")).sort((a, b) => ((app.vault.files.get(b) || {}).mtime || 0) - ((app.vault.files.get(a) || {}).mtime || 0));
       const done = (v) => { back.remove(); document.removeEventListener("keydown", onKey, true); resolve(v); };
       const q = h("input", { class: "dlg-input", placeholder: `Find a picture by name - ${all.length} in the vault`, spellcheck: false });
       const grid = h("div", { class: "pick-pics" });
@@ -1062,9 +1065,9 @@ async function start() {
         bytes = new Uint8Array(await out.arrayBuffer());
       }
       const entry = await host.writeFile(path, bytes);
-      if (entry && entry.path) app.vault.files.set(entry.path, entry);
+      app.vault.putFile(entry);
       imageVersion.set(path, Date.now());
-      for (const ed of [editor, ...(split ? split.editors : [])]) if (ed && ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
+      for (const ed of allEditors()) if (ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
       toast(`Replaced “${basename(path)}” everywhere it is shown - the old picture is in the trash`, { ms: 5000 });
     } catch (e) { toast("Could not replace the picture: " + e, { kind: "error" }); }
   }
@@ -1175,19 +1178,71 @@ async function start() {
     for (const it of packed) rememberOriginal(note, dir, it);
     // this paste again, from its originals, at another quality or size: the same files, overwritten (the
     // first overwrite keeps the old one in the trash)
-    const redo = packed.length ? async (quality, maxSide) => {
-      let total = 0;
-      for (const it of packed) {
-        const c = await compressImage(new Blob([it.orig], { type: it.type }), { quality: quality / 100, maxSide, format: "webp" });
-        const entry = await host.writeFile(it.path, c.bytes);
-        if (entry) app.vault.files.set(entry.path, entry);
-        imageVersion.set(it.path, Date.now()); // the note shows the new pixels, not the cached ones
-        total += c.bytes.length;
-      }
-      for (const ed of [editor, ...(split ? split.editors : [])]) if (ed && ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
-      return total;
-    } : null;
+    const redo = packed.length ? recompress(packed) : null;
     savedChip(links.length, before, after, packed.length ? () => keepOriginals(note, dir, packed) : null, redo);
+  }
+
+  // these pictures again, from their originals, at another quality or size: the same files, overwritten (the
+  // first overwrite keeps the old one in the trash)
+  const recompress = (packed) => async (quality, maxSide) => {
+    let total = 0;
+    for (const it of packed) {
+      const c = await compressImage(new Blob([it.orig], { type: it.type }), { quality: quality / 100, maxSide, format: "webp" });
+      const entry = await host.writeFile(it.path, c.bytes);
+      app.vault.putFile(entry);
+      imageVersion.set(it.path, Date.now()); // the note shows the new pixels, not the cached ones
+      total += c.bytes.length;
+    }
+    for (const ed of allEditors()) if (ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
+    return total;
+  };
+  const squeeze = (blob) => compressImage(blob, { quality: clamp(Number(app.settings.imageQuality) || 80, 5, 100) / 100, maxSide: Number(app.settings.imageMaxSide) || 0, format: app.settings.imageFormat || "webp" });
+  // a link to one picture swapped for another, in every open editor of the note, else in the file
+  async function swapLink(note, from, to) {
+    let done = false;
+    for (const ed of allEditors()) {
+      if (!ed || ed.path !== note || !ed.view) continue;
+      const text = ed.view.state.doc.toString();
+      const changes = [];
+      for (let i = text.indexOf(from); i >= 0; i = text.indexOf(from, i + from.length)) changes.push({ from: i, to: i + from.length, insert: to });
+      if (changes.length) { ed.view.dispatch({ changes, userEvent: "input" }); done = true; }
+    }
+    if (!done) { const c = app.vault.get(note)?.content; if (c && c.includes(from)) await app.vault.write(note, c.split(from).join(to)); }
+  }
+  /** Every note's link to picture `from` goes to `to`; `from` is trashed only once nothing shows it any more. */
+  async function followPicture(from, to, note) {
+    await flushAll(); // what is typed but not saved yet has its links moved too
+    await app.vault.relinkFile(from, to);
+    if (app.vault.usedIn(from).length) return toast(`${basename(from)} is still used in a note, so it stays`, { ms: 4000 }), false;
+    try { await app.vault.trashFile(from); } catch { return false; }
+    // Ctrl+Z in the note puts the old link back: its file comes back with it (pasteUndoWatch)
+    recentPastes.push({ note, path: from, name: basename(from), at: Date.now(), gone: true, del: true });
+    return true;
+  }
+  /** Drawings, a crop, colours: kept beside the picture under its name, so a file of another name would show without them. */
+  const pictureHasEdits = async (path) => (await import("./imageeditstore.js")).hasEdits(app, path);
+  /** A picture already in the vault, made smaller on demand: the original goes to the trash and is held in memory for "Keep original". */
+  async function compressOnDemand(f, note) {
+    // two files of one name: a bare ![[name]] elsewhere may mean the other one, so its links can't be moved safely
+    const twin = basename(f.path).toLowerCase();
+    if ([...app.vault.files.keys()].some((p) => p !== f.path && basename(p).toLowerCase() === twin)) return toast("Another file has this name too - rename one of them first", { kind: "error" });
+    if (await pictureHasEdits(f.path)) return toast("This picture has your edits on it (a drawing, a crop or colours), and compressing would lose them", { kind: "error" });
+    const url = resolveImage(f.path, note);
+    let orig, type;
+    try { const b = await (await fetch(url)).blob(); type = b.type || "image/png"; orig = new Uint8Array(await b.arrayBuffer()); } catch (e) { return toast("Could not read the picture: " + e, { kind: "error" }); }
+    const c = await squeeze(new Blob([orig], { type }));
+    if (c.kept) return toast("This picture is already as small as these settings make it", { ms: 2600 });
+    const dir = dirname(f.path);
+    const name = imageName(note, c.ext);
+    const path = dir ? dir + "/" + name : name;
+    try { const list = await host.saveImage(path, c.bytes); if (Array.isArray(list)) app.vault.setFiles(list); } catch (e) { return toast("Could not save the picture: " + e, { kind: "error" }); }
+    const was = basename(f.path);
+    await swapLink(note, `![[${was}`, `![[${name}`);
+    await swapLink(note, `(${f.path.replace(/ /g, "%20")}`, `(${path.replace(/ /g, "%20")}`);
+    const moved = await followPicture(f.path, path, note); // false: the original is still where it was, nothing to bring back
+    const it = { orig, type, path, name, full: was };
+    if (moved) rememberOriginal(note, dir, it);
+    savedChip(1, orig.length, c.bytes.length, moved ? () => keepOriginals(note, dir, [it]) : null, recompress([it]));
   }
 
   /* The pasted originals stay in MEMORY for a while after the chip has gone
@@ -1211,7 +1266,50 @@ async function start() {
       { label: "Show in the file tree", icon: "folder", run: () => app.revealInTree(f.path) },
       { label: "Show in Explorer", icon: "reveal", run: () => app.reveal(f.path) },
     ] : [];
-    return [...where, ...originalOnly(f, from)];
+    // made smaller now, with the image settings; while the original is still held, the row after brings it back
+    const held = f && originals.get(f.path);
+    const squeezeRow = f && /\.(png|jpe?g|webp|bmp|gif)$/i.test(f.path) && !held ? [{ label: "Compress it", icon: "shrink", run: () => compressOnDemand(f, from) }] : [];
+    const setRow = f ? [{ label: "Compression settings…", icon: "settings", run: () => app.openSettings && app.openSettings("Images") }] : [];
+    // a picture on the web: a copy kept in the vault, and the note shows that from then on
+    const web = !f && /^https?:\/\//i.test(target) ? [{ label: "Save a copy in the vault", icon: "save", run: () => keepWebPicture(target, from) }] : [];
+    return [...where, ...web, ...squeezeRow, ...originalOnly(f, from), ...setRow];
+  }
+  async function keepWebPicture(url, note) {
+    if (!note) return;
+    let got;
+    try { got = await host.sourceFetch(/[^\x21-\x7e]/.test(url) ? encodeURI(url) : url); } catch (e) { return toast(`Could not download the picture: ${e}`, { kind: "error" }); }
+    const type = String(got && got.type || "").split(";")[0].trim();
+    if (!got || !got.b64 || !/^image\//.test(type)) return toast("That address did not give a picture", { kind: "error" });
+    const orig = Uint8Array.from(atob(got.b64), (c) => c.charCodeAt(0));
+    // squeezed like a paste: the original is held for "Keep original", the chip offers another quality
+    const c = await squeeze(new Blob([orig], { type }));
+    const dir = attachmentDir(c.kept ? app.mediaDir("imageFolder") : app.mediaDir("compressedImageFolder"), note);
+    const now = Date.now();
+    const name = imageName(note, c.ext, now);
+    const path = dir ? dir + "/" + name : name;
+    try { const list = await host.saveImage(path, c.bytes); if (Array.isArray(list)) app.vault.setFiles(list); }
+    catch (e) { return toast(`Could not save the picture: ${e}`, { kind: "error" }); }
+    // the web picture in the note becomes the saved file; its size stays
+    // (the menu hands over the address decoded, the note may have it encoded)
+    const either = [url, encodeURI(url)].map((u) => u.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    const md = new RegExp("!\\[[^\\]\\n]*\\]\\(<?(?:" + either + ")>?(?:\\s+\"[^\"]*\")?\\)", "g");
+    const local = (m) => { const w = embedWidth(m); return w ? setEmbedWidth(`![[${name}]]`, w) : `![[${name}]]`; };
+    let swapped = false;
+    for (const ed of allEditors()) {
+      if (!ed || ed.path !== note || !ed.view) continue;
+      const text = ed.view.state.doc.toString();
+      const changes = [...text.matchAll(md)].map((m) => ({ from: m.index, to: m.index + m[0].length, insert: local(m[0]) }));
+      if (changes.length) { ed.view.dispatch({ changes, userEvent: "input" }); swapped = true; }
+    }
+    if (!swapped) { // another tab was opened while it downloaded
+      await flushAll();
+      const was = app.vault.get(note)?.content, text = was && was.replace(md, local);
+      if (text && text !== was) await app.vault.write(note, text, {});
+    }
+    if (c.kept) return toast(`Saved as ${name}`, { ms: 2600 });
+    const it = { orig, type, path, name, full: imageName(note, c.origExt, now) };
+    rememberOriginal(note, dir, it);
+    savedChip(1, orig.length, c.bytes.length, () => keepOriginals(note, attachmentDir(app.mediaDir("imageFolder"), note), [it]), recompress([it]));
   }
   function originalOnly(f, from) {
     if (!f || !/\.webp$/i.test(f.path)) return [];
@@ -1222,7 +1320,7 @@ async function start() {
     return [{
       label: fresh ? `Bring back the original (${fmtSize(held.it.orig.length)})` : "Bring back the original from the clipboard",
       icon: "undo",
-      run: () => (fresh ? keepOriginals(held.note, held.dir, [held.it]).then(() => originals.delete(f.path)) : originalFromClipboard(f.path, from)),
+      run: () => (fresh ? keepOriginals(held.note, held.dir, [held.it]).then((n) => { if (n) originals.delete(f.path); }) : originalFromClipboard(f.path, from)),
     }];
   }
   async function originalFromClipboard(path, note) {
@@ -1246,25 +1344,27 @@ async function start() {
     let n = 0;
     for (const it of packed) {
       try {
+        if (await pictureHasEdits(it.path)) { toast("This picture has your edits on it (a drawing, a crop or colours), and the original would show without them", { kind: "error" }); continue; }
         const list = await host.saveImage(dir ? dir + "/" + it.full : it.full, it.orig);
         if (Array.isArray(list)) app.vault.setFiles(list);
-        for (const ed of [editor, ...(split ? split.editors : [])]) {
+        for (const ed of allEditors()) {
           if (!ed || ed.path !== note) continue;
           const text = ed.view.state.doc.toString();
           const from = text.indexOf(`![[${it.name}`);
           if (from >= 0) ed.view.dispatch({ changes: { from: from + 3, to: from + 3 + it.name.length, insert: it.full }, userEvent: "input" });
         }
-        if (!editor.has(note) && !(split && split.editors.some((ed) => ed.has(note)))) {
+        if (!allEditors().some((ed) => ed.has(note))) {
           const c = app.vault.get(note)?.content;
           if (c && c.includes(`![[${it.name}`)) await app.vault.write(note, c.split(`![[${it.name}`).join(`![[${it.full}`));
         }
-        await app.vault.trashFile(it.path).catch(() => {});
+        await followPicture(it.path, dir ? dir + "/" + it.full : it.full, note);
         n++;
       } catch (err) {
         toast("Could not keep the original: " + err, { kind: "error" });
       }
     }
     if (n) toast(n > 1 ? `Kept ${n} originals at full size` : "Kept the original at full size", { ms: 2200 });
+    return n;
   }
 
   // a tiny corner note: how much the compression saved on this paste
@@ -1480,7 +1580,7 @@ async function start() {
     // focus is not evidence, and letting it decide meant that typing in the
     // split and then clicking into the main pane saved the main pane's older
     // copy and pushed it back over what had just been typed.
-    const eds = [editor, ...(split ? split.editors : []), ...roomEds].filter((x) => x && x.has(p));
+    const eds = allEditors().filter((x) => x.has(p));
     const src = pickWriter(eds, p, lastTyped.get(p));
     lastTyped.delete(p);
     // no pane holds it: a write that failed is tried again from the model
@@ -1503,7 +1603,7 @@ async function start() {
   app.replaceInEditors = (path, content) => {
     dirty.delete(path);
     lastTyped.delete(path);
-    for (const ed of [editor, ...(split ? split.editors : []), ...roomEds]) if (ed && ed.has(path)) ed.replace(path, content);
+    for (const ed of allEditors()) if (ed.has(path)) ed.replace(path, content);
     setSaveState();
   };
 
@@ -1516,7 +1616,7 @@ async function start() {
     return mod.openVersions(app, path);
   };
 
-  const refreshLinks = debounce(() => { editor.refresh(); if (split) for (const ed of split.editors) ed.refresh(); }, 150);
+  const refreshLinks = debounce(() => { for (const ed of allEditors()) ed.refresh(); }, 150);
   app.vault.bus.on("structure", refreshLinks);
 
   async function openLink(target, newTab, from = editor.path, place = "") {
@@ -1616,7 +1716,7 @@ async function start() {
   // what may sit in the split view: documents, and files outside the vault
   const canSplit = (l) => isDoc(l) || l.kind === "ext";
   const outpostOf = (p) => { const s = String(p).toLowerCase(); return outpostList(app).find((o) => { const r = String(o.path).replace(/[\\/]+$/, "").toLowerCase(); return s === r || s.startsWith(r + "\\") || s.startsWith(r + "/"); }); };
-  const extIcon = (p) => (/\.(png|jpe?g|gif|webp|svg|bmp|avif)$/i.test(p) ? "image" : /\.(mp3|wav|ogg|m4a|flac|aac|opus|wma)$/i.test(p) ? "music" : /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(p) ? "play" : /\.(md|txt|pdf)$/i.test(p) ? "fileText" : "file");
+  const extIcon = (p) => (PICTURE_RE.test(p) ? "image" : /\.(mp3|wav|ogg|m4a|flac|aac|opus|wma)$/i.test(p) ? "music" : /\.(mp4|mkv|webm|mov|avi|m4v)$/i.test(p) ? "play" : /\.(md|txt|pdf)$/i.test(p) ? "fileText" : "file");
   // files outside the vault: nothing indexes them, so a tab counts as real
   // until a stat says otherwise (at startup, or when the view tries to open it)
   const extGone = new Set();
@@ -2618,7 +2718,7 @@ async function start() {
     hold.ready = -1;
   }
   function clearMarks() {
-    for (const n of tabsEl.querySelectorAll(".is-drop-before, .is-drop-after, .is-drop-into")) n.classList.remove("is-drop-before", "is-drop-after", "is-drop-into");
+    for (const n of tabsEl.querySelectorAll(".is-drop-before, .is-drop-after, .is-drop-into")) n.classList.remove("is-drop-before", "is-drop-after", "is-drop-into", "is-drop-edge");
   }
 
   // a thin insertion line where the drop would land (inside a group or beside it)
@@ -2639,6 +2739,7 @@ async function start() {
       side = "after";
     }
     if (el) el.classList.add("is-drop-" + side);
+    if (el && side === "before" && el.getBoundingClientRect().left - tabsEl.getBoundingClientRect().left < 3) el.classList.add("is-drop-edge");
   }
 
   // While a tab is dragged the browser scrolls whatever scrollable thing lies
@@ -2707,7 +2808,7 @@ async function start() {
   document.addEventListener("drop", (e) => {
     // the tree's row let go anywhere over a note - on its text or the space under it: its link goes in there
     if (fromTree(e.dataTransfer) && overText(e.target)) {
-      const ed = [editor, ...(split ? split.editors : [])].find((x) => x && x.view && (x.view.dom.contains(e.target) || e.target.contains(x.view.dom)));
+      const ed = allEditors().find((x) => x.view && (x.view.dom.contains(e.target) || e.target.contains(x.view.dom)));
       const text = ed && treeDropText(e.dataTransfer);
       if (text) {
         e.preventDefault();
@@ -4222,7 +4323,7 @@ Click to copy the path · right-click for the name`,
   async function writeBoard(path, data) {
     const bytes = new TextEncoder().encode(JSON.stringify(data, null, "\t"));
     const entry = await host.writeFile(path, bytes);
-    if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+    app.vault.putFile(entry);
     return entry;
   }
 
@@ -4253,7 +4354,7 @@ Click to copy the path · right-click for the name`,
     for (let i = 2; app.vault.files.has(path); i++) path = (folder ? folder + "/" : "") + `${base} ${i}.leopaint`;
     try {
       const entry = await host.writeFile(path, new TextEncoder().encode(JSON.stringify(EMPTY_SKETCH(), null, 2)));
-      if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+      app.vault.putFile(entry);
       if (view && ed.path === note) {
         const pos = Math.min(at ?? view.state.selection.main.head, view.state.doc.length);
         const text = `![[${path.slice(path.lastIndexOf("/") + 1)}]]`;
@@ -5258,6 +5359,7 @@ Click to copy the path · right-click for the name`,
   app.trashFile = (path) => app.trashItems([[path, "file"]]);
 
   // where a new note goes when nobody said
+  app.keepPage = (url) => import("./projectroom.js").then((m) => m.keepPage(app, url));
   app.newNoteDir = () => app.settings.newNoteDir === "folder" ? (app.settings.newNoteFolder || "")
     : app.settings.newNoteDir === "work" ? app.workDir("note")
     : app.settings.newNoteDir === "current" && lastNote ? dirname(lastNote)
@@ -5642,7 +5744,7 @@ Click to copy the path · right-click for the name`,
         run: () => {
           dirty.delete(path);
           restore().then(() => {
-            for (const ed of [editor, ...(split ? split.editors : [])]) if (ed && ed.has(path)) ed.replace(path, before);
+            for (const ed of allEditors()) if (ed.has(path)) ed.replace(path, before);
             setSaveState();
           });
         },
@@ -5657,16 +5759,26 @@ Click to copy the path · right-click for the name`,
     if (!show) { crumbTimer = setTimeout(() => { if (crumbEl && !crumbEl.matches(":hover")) { crumbEl.remove(); crumbEl = null; } }, 250); return; }
     crumbTimer = setTimeout(() => {
       const t = cur();
-      if (!t || !isDoc(t) || !t.path.includes("/")) return;
+      if (!t || !isDoc(t)) return;
       const parts = t.path.split("/").slice(0, -1);
       const r = pathEl.getBoundingClientRect();
       crumbEl?.remove();
+      // one solid block: the folders, when the note was made and changed, what a click does (no system tooltip over it)
+      const when = h("div", { class: "sb-crumbs-when" });
       crumbEl = h("div", { class: "sb-crumbs", style: { left: r.left + "px", bottom: innerHeight - r.top + 6 + "px" }, onmouseleave: () => crumbs(false) },
-        // a click opens the folder in the sidebar and the blocks stay (for another, or a double-click); a double-click: Explorer
-        parts.map((name, i) => h("button", { class: "sb-crumb", title: "Click: open this folder in the sidebar · double-click: in Explorer",
-          onclick: () => { app.setSetting("sidebar", true); sidebar.reveal(parts.slice(0, i + 1).join("/"), true); },
-          ondblclick: () => { app.reveal(parts.slice(0, i + 1).join("/")); crumbEl?.remove(); crumbEl = null; } }, icon("folder"), name)));
+        parts.length ? h("div", { class: "sb-crumbs-row" },
+          // a click opens the folder in the sidebar and the blocks stay (for another, or a double-click); a double-click: Explorer
+          parts.map((name, i) => h("button", { class: "sb-crumb", title: "Click: open this folder in the sidebar · double-click: in Explorer",
+            onclick: () => { app.setSetting("sidebar", true); sidebar.reveal(parts.slice(0, i + 1).join("/"), true); },
+            ondblclick: () => { app.reveal(parts.slice(0, i + 1).join("/")); crumbEl?.remove(); crumbEl = null; } }, icon("folder"), name))) : null,
+        when,
+        h("div", { class: "sb-crumbs-hint", text: "Click the path: find it in the sidebar · double-click: show it in Explorer · right-click: more" }));
       document.getElementById("overlay-root").append(crumbEl);
+      const fmt = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+      const n = app.vault.get(t.path);
+      const show = (c, m) => { when.textContent = [c ? `Created ${fmt(c)}` : "", m ? `Modified ${fmt(m)}` : ""].filter(Boolean).join(" · "); };
+      if (n && n.mtime) show(0, n.mtime);
+      Promise.resolve(app.host.noteTimes ? app.host.noteTimes(t.path) : null).then((x) => { if (x && crumbEl && crumbEl.contains(when)) show(x[0], x[1] || (n && n.mtime)); }, () => {});
     }, 600);
   }
 
@@ -5678,7 +5790,7 @@ Click to copy the path · right-click for the name`,
       const cut = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
       pathDir.textContent = cut >= 0 ? p.slice(0, cut + 1) : "";
       pathName.textContent = p.slice(cut + 1);
-      pathEl.title = isDoc(t) ? `${p} · click to find it in the sidebar, double-click to show it in Explorer, right-click for more` : t.kind === "ext" ? `${p} · outside the vault · click to show it in Explorer` : `${p} · click to copy the address, double-click to open it in your browser`;
+      pathEl.title = isDoc(t) ? "" : t.kind === "ext" ? `${p} · outside the vault · click to show it in Explorer` : `${p} · click to copy the address, double-click to open it in your browser`;
     }
     setSaveState();
     if (t && t.kind === "note") {
@@ -5782,7 +5894,7 @@ Click to copy the path · right-click for the name`,
   app.vault.bus.on("removed", ({ path, external }) => {
     // deleted outside Leonote while words typed in it were still to be saved: they are kept, and offered back
     if (external && dirty.has(path)) {
-      const ed = [editor, ...(split ? split.editors : []), ...roomEds].find((x) => x && x.has(path));
+      const ed = allEditors().find((x) => x.has(path));
       const text = ed && ed.content(path);
       if (text != null) {
         host.rescueKeep(path, text).catch(() => {});
@@ -5817,8 +5929,7 @@ Click to copy the path · right-click for the name`,
     // replace. applyExternal is a no-op when the text already matches, which
     // is the case for a pane saving its own typing.
     if (n) {
-      if (editor.has(e.path)) editor.applyExternal(e.path, n.content);
-      for (const ed of [...split.editors, ...roomEds]) if (ed.has(e.path)) ed.applyExternal(e.path, n.content);
+      for (const ed of allEditors()) if (ed.has(e.path)) ed.applyExternal(e.path, n.content);
     }
     if (!e.external) return;
     if (e.path === app.currentPath()) paintTitle();
@@ -5892,6 +6003,13 @@ Click to copy the path · right-click for the name`,
       requestAnimationFrame(() => (app.playerOpenHere ? app.playerOpenHere(url) : app.openUrl(url)));
     },
     "vault:folders": (list) => app.vault.setFolders(list),
+    // only files saved or grown, none come or gone: just those
+    "vault:touched": (list) => {
+      for (const f of list) app.vault.putFile(f);
+      if (list.some((f) => /\.(leocanvas|leopaint|leovector|excalidraw)$/i.test(f.path))) refreshLinks();
+      for (const p of split.panes) if (p.current && p.current.kind === "file" && p.fileView) p.fileView.external();
+      if (cur().kind === "file" && fileView) fileView.external();
+    },
     "vault:files": (list) => {
       app.vault.setFiles(list);
       // a drawing saved: a note that embeds it shows it by its time, and no "structure" says so when only the time changed
@@ -5976,14 +6094,17 @@ Click to copy the path · right-click for the name`,
   }
   // the group of the current tab, or the one the toggle just folded away
   const foldTarget = () => TG.groupOf(groups, active >= 0 ? tabs[active] : null) || groupById(lastFolded);
+  // one step per painted frame: when the app lags, held-key repeats pile up and would keep switching after release
+  let cycling = false;
   const cycle = (d) => {
-    if (!tabs.length) return;
+    if (!tabs.length || cycling) return;
+    cycling = true; requestAnimationFrame(() => { cycling = false; });
     activate(active < 0 ? (d > 0 ? 0 : tabs.length - 1) : (active + d + tabs.length) % tabs.length);
   };
   app.commands = [
     { id: "switcher", name: "Quick switcher", keys: "Ctrl O", icon: "search", run: () => openPalette(app, "switcher") },
     { id: "commands", name: "Command palette", keys: "Ctrl P", icon: "command", run: () => { if (!app.settings.firstStepsPalette) app.setSetting("firstStepsPalette", true); openPalette(app, "commands"); } },
-    { id: "search", name: "Search all notes", keys: "Ctrl Shift F", icon: "search", run: () => openPalette(app, "search") },
+    { id: "search", name: "Search all notes", keys: "Ctrl Shift F", icon: "search", run: () => openPalette(app, "search", { lastTab: true }) },
     { id: "capture", name: "Quick capture", keys: "Ctrl Shift Space", icon: "bolt", run: () => openPalette(app, "capture") },
     { id: "new-note", name: "New note", keys: "Ctrl N", icon: "filePlus", run: () => app.newNote({}) },
     { id: "new-sketch", name: "New sketch", icon: "brush", run: () => newSketch({ anchor: $("#tabs .tab-new") }) },
@@ -6995,7 +7116,7 @@ Click to copy the path · right-click for the name`,
     // the names of the notes in folders left out of indexing (nothing in them is read): links to them stay whole
     if ((app.settings.noIndex || []).length) host.unindexedNames().then((list) => {
       app.vault.setUnindexed(list || []);
-      for (const ed of [editor, ...(app.split ? app.split.editors : [])]) if (ed) ed.refresh();
+      for (const ed of allEditors()) ed.refresh();
     }).catch(() => {});
     if (!boot.hidden) host.win.show();
     // a first start: the short welcome (language, look, three keys), skippable at every step

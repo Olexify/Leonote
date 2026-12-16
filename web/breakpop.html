@@ -9,20 +9,22 @@
 <style>
   html, body { background: transparent !important; margin: 0; height: 100%; overflow: hidden; user-select: none; }
   /* the window is the card: the in-app break card, filling its rounded window */
-  body { display: flex; }
-  #card { flex: 1; width: auto; max-width: none; opacity: 1; box-shadow: none; border-radius: 16px; position: relative; overflow: hidden; align-content: start; }
+  body { display: flex; position: relative; }
+  /* drawn at 320 px wide and zoomed to the window (breakpop.js): the text grows with it, the corners stay the window's own */
+  #card { flex: 1; min-width: 0; width: auto; max-width: none; opacity: 1; box-shadow: none; zoom: var(--z, 1); border-radius: calc(16px / var(--z, 1)); position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  #card > * { flex: none; }
+  #card.is-measured { flex: none; align-self: flex-start; width: 320px; zoom: 1; }
   .db-card-head { cursor: default; }
   .db-card-head b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #list { display: grid; gap: 2px; overflow: auto; min-height: 0; }
+  #list, #prefs { display: grid; gap: 2px; overflow: auto; min-height: 0; flex: 0 1 auto; }
   .db-row { cursor: pointer; }
   .db-row .db-sub { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
-  .bp-foot { justify-self: start; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+  .bp-foot { margin-top: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
   #back { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #back[hidden] { display: none; }
   .bp-mins { cursor: default; }
   .bp-mins .db-name { flex: 1; min-width: 0; }
 
-  #prefs { display: grid; gap: 2px; }
   #prefs[hidden] { display: none; }
   #settings.is-on { color: var(--accent); }
   /* the time it has left, along the bottom edge, as the in-app cards do */
@@ -45,8 +47,8 @@
     <div id="prefs" hidden></div>
     <div class="bp-foot"><button class="btn btn-sm btn-primary" id="back" hidden></button><button class="link-btn" id="open">Open Leonote</button></div>
     <div class="cc-bar" id="clock" hidden><div class="cc-bar-fill" id="clockFill"></div></div>
-    <div class="grip" id="grip"></div>
   </div>
+  <div class="grip" id="grip"></div>
   <script type="module" src="breakpop.js"></script>
 </body>
 </html>

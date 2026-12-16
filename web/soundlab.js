@@ -52,7 +52,7 @@ export function soundEngine(app, M) {
   const save = debounce(async () => {
     try {
       const entry = await app.host.writeFile(file(), new TextEncoder().encode(JSON.stringify(cfg, null, 1)));
-      if (entry && entry.path && app.vault.setFiles) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+      app.vault.putFile(entry);
     } catch (e) { console.warn("sound config", e); }
   }, 900);
 

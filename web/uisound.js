@@ -93,5 +93,3 @@ export function playSound(name, volume = 0.35) {
     idle = setTimeout(() => { if (ac && ac.state === "running") ac.suspend().catch(() => {}); }, 4000);
   } catch {}
 }
-
-export const SOUND_NAMES = Object.keys(SOUNDS);

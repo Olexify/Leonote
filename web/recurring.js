@@ -17,7 +17,6 @@ export const REC_CATCHUP = ["collapse", "all", "skip"];
 export const REC_MAX_SPAWN = 10;   // hard cap on tasks spawned per rule per catch-up
 export const REC_SCAN_DAYS = 366;  // never look further back than this when catching up
 export const REC_WD_SHORT = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]; // 0 = Monday
-export const REC_TICK_MS = 60000;
 
 const WD_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const MON_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

@@ -147,6 +147,12 @@ pub struct Echo {
 }
 
 impl Echo {
+    /// The entries a fresh listing changes when the files themselves are the same ones; None when some came or went.
+    pub fn touched(&self, files: &[vault::FileEntry]) -> Option<Vec<vault::FileEntry>> {
+        if files.len() != self.files.len() || files.iter().zip(&self.files).any(|(a, b)| a.path != b.path) { return None; }
+        Some(files.iter().zip(&self.files).filter(|(a, b)| a != b).map(|(a, _)| a.clone()).collect())
+    }
+
     /// Adopt a fresh file listing; true when it differs from the known one.
     pub fn set_files(&mut self, files: Vec<vault::FileEntry>) -> bool {
         if files == self.files {
@@ -471,7 +477,14 @@ fn process(app: &AppHandle, t: &Targets, batch: Batch) {
             echo.folders = tree.folders;
             let _ = app.emit("vault:folders", &echo.folders);
         }
-        if echo.set_files(tree.files) {
+        let touched = echo.touched(&tree.files);
+        if !echo.set_files(tree.files) {
+            // nothing new
+        } else if let Some(t) = touched {
+            // a drawing or any file saved: only its entry, not the whole list (thousands of them) for the page to read again
+            crate::trace(&format!("watch: vault:touched ({} files)", t.len()));
+            let _ = app.emit("vault:touched", &t);
+        } else {
             crate::trace(&format!("watch: vault:files ({} files)", echo.files.len()));
             let _ = app.emit("vault:files", &echo.files);
         }

@@ -207,6 +207,18 @@ test("a file list redraws only when a file came or went, also one first put in t
   assert.equal(drawn, 2);
 });
 
+test("one saved file: its entry changes without a redraw, a new one is found by name and redraws", () => {
+  const v = createVault({});
+  v.setFiles([{ path: "a.png", size: 1 }], true);
+  let drawn = 0;
+  v.bus.on("structure", () => drawn++);
+  v.putFile({ path: "a.png", size: 2 });
+  assert.deepEqual([v.files.get("a.png").size, drawn], [2, 0]);
+  v.putFile({ path: "Pics/b.png", size: 3 });
+  assert.deepEqual([v.resolveFile("b.png").size, v.files.size, drawn], [3, 2, 1]);
+  v.putFile(null);
+});
+
 test("a link with a folder finds the note by its name and no other", () => {
   const v = createVault({});
   v.load({ notes: [{ path: "x/Note.md", content: "" }, { path: "y/deep/Note.md", content: "" }] });
@@ -318,4 +330,15 @@ test("conflict copies from sync tools are recognised, ordinary names are not", a
   const { syncCopy } = await import("../synccopy.js");
   for (const p of ["Plan (conflicted copy 2026-12-01).md", "a/Plan (Oleks's conflicted copy 2026-12-01).md", "Plan.sync-conflict-20261201-101500-ABCDEFG.md", "Plan-DESKTOP-4F2K9QZ.md", "Notes/Plan (from Drive 2026-11-18 1405).md", "Plan (from Drive 2026-11-18 1405 2).md"]) assert.ok(syncCopy(p), p);
   for (const p of ["Plan.md", "Desktop setup.md", "Copy of plan.md", "Plan (1).md", "conflicted/Plan.md", "Laptop-review.md"]) assert.ok(!syncCopy(p), p);
+});
+
+test("every picture the Rust side calls one is a picture here too, and the board reads the same list", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { PICTURE_RE } = await import("../util.js");
+  const { IMAGE_RE } = await import("../boardmodel.js");
+  const { kindOf } = await import("../projects.js");
+  const rust = readFileSync(new URL("../../src-tauri/src/vault.rs", import.meta.url), "utf8").match(/^\s*(.*?) => "image",/m)[1].match(/\w+/g);
+  assert.equal(IMAGE_RE, PICTURE_RE);
+  assert.deepEqual(rust.filter((e) => !PICTURE_RE.test("a." + e)), ["heic", "heif"], "the browser engine cannot draw these two");
+  assert.deepEqual(rust.filter((e) => kindOf("a." + e) !== "media"), []);
 });

@@ -14,6 +14,8 @@ const holes = (s) => [...s.matchAll(/\{(\d+)\}/g)].map((m) => m[1]);
 /** A translation may drop an English plural ending ({k} filled with "" or "s"), never add a placeholder. */
 function fits(en, tr) {
   const a = new Set(holes(en)), b = holes(tr);
+  // forms by number, "{0|one:..|other:..}": of a placeholder the English has, with an "other" to fall back on
+  if ([...tr.matchAll(/\{(\d+)\|([^{}]*)\}/g)].some((m) => !a.has(m[1]) || !/(^|\|)other:/.test(m[2])) || /\{\d+\|[^}]*\{/.test(tr)) return false;
   return b.every((k) => a.has(k)) && [...a].filter((k) => !b.includes(k)).every((k) => new RegExp(`[a-z]\{${k}\}`).test(en));
 }
 let bad = 0, n = 0;

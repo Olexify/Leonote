@@ -32,7 +32,7 @@
     var p = look(pattern) || pattern;
     // a translation can choose a word by the number: "{0} {0|one:Tag|other:Tage}" (forms named as Intl.PluralRules names them)
     p = p.replace(/\{(\d+)\|([^{}]*)\}/g, function (m, i, body) {
-      var forms = {}, n = Number(parts[i]);
+      var forms = {}, n = parts[i] === "" ? 1 : Number(parts[i]); // "" is an English plural ending left off: one
       body.split("|").forEach(function (f) { var j = f.indexOf(":"); if (j > 0) forms[f.slice(0, j)] = f.slice(j + 1); });
       var cat = "other";
       try { if (isFinite(n)) cat = new Intl.PluralRules(code === "pt" ? "pt-BR" : code).select(n); } catch (e) {}

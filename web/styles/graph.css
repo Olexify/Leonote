@@ -647,7 +647,6 @@
 .gx-tip-lx { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--text-4); } .gx-tip-lx:hover { background: var(--hover); color: var(--danger, #e5484d); } .gx-tip-lx .ico { width: 11px; height: 11px; }
 .gx-tip-links .gx-chip { align-self: flex-start; margin-top: 4px; }
 .gx-tag.is-add { color: var(--text-3); background: transparent; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; } .gx-tag.is-add:hover { color: var(--accent); }
-.gx-tag-input { width: 90px; height: 20px; padding: 0 7px; border-radius: 9px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); font: inherit; font-size: 11px; outline: none; }
 /* why a search result matched: marked letters, a tag, a line of its text */
 .gx-result mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); border-radius: 2px; padding: 0 1px; }
 .gx-result-tag { margin-left: auto; flex: none; font-size: 11px; padding: 0 6px; border-radius: 8px; color: var(--accent); background: var(--accent-wash); max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -551,3 +551,34 @@ fn a_restore_can_be_undone_and_the_undo_undone() {
     undo_restore(&b.it, &b.settings, &Mutex::new(()), &Mutex::new(()), "2026-12-13 040100").expect("redo");
     assert_eq!(read(&b.it.habits), "A-habits");
 }
+
+/// A solid 7z (its files packed as one stream): one file asked for comes out whole though the ones before it are
+/// skipped, and a hidden folder is left in the archive.
+#[test]
+fn one_file_of_a_solid_7z_comes_out_whole() {
+    use base64::Engine;
+    let root = std::env::temp_dir().join(format!("leonote-7z-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let arc = root.join("t.7z");
+    std::fs::write(&arc, base64::engine::general_purpose::STANDARD.decode("N3q8ryccAASGTqlHvgAAAAAAAAAiAAAAAAAAALwte0bgADUALV0ANBvs1me2eltRe0Nv87HbTIfvIITEkFURdDgnxjiiJOIcYYaNQZmRnTaX9VQAAAAAgTMHrg/RTICooJCgd17FQBiO5hyZVWQ8VHe/qfglBTKzSEQAsBMwH1sYGnOMCfF2cXMTOY+McemugKwXGhkayKVM3OqLTOQ80tGSym0yjUkkl6NpkmYNg3rTd/hZcBk3stFsF7Yef6ut8w3I8W3uBAeCAuTNwZQRkYDvE39b/RsMtzg4wAAAFwY1AQmAiQAHCwEAASMDAQEFXQAQAAAMgNIKARILHo8AAA==").unwrap()).unwrap();
+    let unpack = |want: &[&str], into: &str| extract_now(arc.to_string_lossy().into(), want.iter().map(|s| s.to_string()).collect(), root.join(into).to_string_lossy().into(), true);
+    assert_eq!(unpack(&["sub/b.txt"], "one"), Ok(1));
+    assert_eq!(std::fs::read_to_string(root.join("one/sub/b.txt")).unwrap(), "second file, the wanted one\n");
+    assert!(!root.join("one/a.txt").exists());
+    assert_eq!(unpack(&[], "all"), Ok(2));
+    assert_eq!(std::fs::read_to_string(root.join("all/a.txt")).unwrap(), "first file first file\n");
+    assert!(!root.join("all/.git").exists());
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
+/// What an earlier version sealed (age 0.12.1) still opens: backups and the passwords file are years old by then.
+#[test]
+fn a_file_sealed_by_an_older_version_opens() {
+    use base64::Engine;
+    use std::io::Read;
+    let sealed = base64::engine::general_purpose::STANDARD.decode("YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IHNjcnlwdCBhNHFDVUhZbFBjVkZqZFlPQmFzVDdRIDEwClZJOFJTUVJOeVdBS0NsTTBmdDVtTzNLU05Hbnd1UFN0RmJYaFkvTnpyaDAKLS0tIDNubXN4WkdNa2RhN1Y2Vm43V0xrcVgxdGV2dVZiSnlmaExnR0ordlZmMUUKhxOrm2hIIm/x+sm80Ec5LJG+RoOFSBzHGYq3v/X2DtJA/XLmxQ==").unwrap();
+    let id = age::scrypt::Identity::new(PW.to_string().into());
+    let mut plain = Vec::new();
+    age::Decryptor::new(&sealed[..]).unwrap().decrypt(std::iter::once(&id as &dyn age::Identity)).unwrap().read_to_end(&mut plain).unwrap();
+    assert_eq!(plain, [0, 7, 14, 21, 28]);
+}

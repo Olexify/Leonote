@@ -171,7 +171,6 @@
 /* the add-ons' buttons in the bar */
 .wt-exts { display: flex; align-items: center; gap: 2px; }
 .wt-exts:empty { display: none; }
-.wt-ext-ico { width: 16px; height: 16px; object-fit: contain; }
 
 .wt-install { height: 24px; margin-right: 2px; }
 .wt-ext-row { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 280px; padding: 6px 8px; border-radius: 8px; cursor: default; }

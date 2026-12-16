@@ -12,7 +12,6 @@ import { record, transcribe, speechOf, missingKey } from "./speech.js";
 const SR = () => window.SpeechRecognition || window.webkitSpeechRecognition;
 // in the app Windows listens (Windows.Media.SpeechRecognition through voice_listen); the page's own recogniser is for the browser mock
 const native = () => !!(window.leonote && window.leonote.host && window.leonote.host.real);
-export const hasVoice = () => native() || !!SR();
 
 /**
  * `onText(said)` gets the transcript. Returns the button (a `.voice-btn`,

@@ -268,7 +268,9 @@ export function mountRightPanel(app, el) {
   }, 2500);
   vault.bus.on("changed", (e) => {
     if (e.linksChanged || e.path !== app.currentPath()) forget();
-    if (e.linksChanged) { afterPause.cancel(); soon(); }
+    // a link or tag being typed changes at every save: that waits for the pause too (below)
+    const typing = e.local && e.path === app.currentPath() && document.activeElement && document.activeElement.closest(".cm-editor");
+    if (e.linksChanged && !typing) { afterPause.cancel(); soon(); }
     else if (e.path === app.currentPath()) {
       // the outline is cheap, and its clicks need the lines as they are now
       const n = vault.get(e.path), body = !el.hidden && n && el.querySelector('.rp-sec[data-id="outline"] .rp-body');

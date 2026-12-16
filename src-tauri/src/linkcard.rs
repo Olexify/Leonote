@@ -98,8 +98,25 @@ fn oembed_url(url: &str) -> Result<String, String> {
     tauri::Url::parse_with_params("https://www.youtube.com/oembed", &[("url", url), ("format", "json")]).map(|u| u.to_string()).map_err(|e| e.to_string())
 }
 
+/// What YouTube's official oEmbed says about a link; null when it says nothing.
+fn oembed(url: &str, lang: &str) -> Value {
+    oembed_url(url).and_then(|o| crate::webext::fetch_public(&o, 64 << 10, lang)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// A YouTube link as a source: only its title, from oEmbed - no page of YouTube's is read.
+fn youtube_source(url: &str, info: &Value) -> Value {
+    let t = info["title"].as_str().unwrap_or("").replace('&', "&amp;").replace('<', "&lt;");
+    json!({ "url": url, "type": "text/html", "text": format!("<title>{t}</title>") })
+}
+
 #[cfg(test)]
 mod host_tests {
+    #[test]
+    fn a_youtube_source_is_its_title_only() {
+        let v = super::youtube_source("https://youtu.be/a", &serde_json::json!({ "title": "A <b> & c", "thumbnail_url": "https://i.ytimg.com/x.jpg" }));
+        assert_eq!(v["text"], "<title>A &lt;b> &amp; c</title>");
+        assert_eq!(super::youtube_source("https://youtu.be/a", &serde_json::Value::Null)["text"], "<title></title>");
+    }
     #[test]
     fn a_youtube_link_is_known_by_its_real_host() {
         for yes in ["https://www.youtube.com/watch?v=abc", "https://YouTube.com/@x", "https://music.youtube.com/playlist?list=PL1", "https://youtu.be/abc", "https://www.youtube-nocookie.com/embed/abc", "https://evil.example@youtube.com/"] { assert!(super::is_youtube(yes), "{yes}"); }
@@ -127,7 +144,7 @@ pub async fn link_preview(url: String, lang: Option<String>) -> Result<Value, St
     let lang: String = lang.unwrap_or_default().chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | ',' | ';' | '=' | '.' | ' ')).take(100).collect();
     // no page of YouTube's is read: what a card shows comes from YouTube's official oEmbed
     if is_youtube(&u) {
-        let j: Value = oembed_url(&u).and_then(|o| crate::webext::fetch_public(&o, 64 << 10, &lang)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let j = oembed(&u, &lang);
         return Ok(json!({ "title": j["title"].as_str().unwrap_or(""), "description": "", "image": j["thumbnail_url"].as_str().unwrap_or(""), "site": "YouTube" }));
     }
     // every address it connects to, redirects included, is checked again once the name is looked up
@@ -192,6 +209,7 @@ pub async fn source_fetch(app: tauri::AppHandle, url: String) -> Result<Value, S
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine;
         use std::io::Read;
+        if is_youtube(&u) { return Ok(youtube_source(&u, &oembed(&u, ""))); }
         // a page on the internet may not redirect into this computer or the local network; a local address pasted on purpose still opens
         let agent = if public_host(&u) { crate::webext::public_agent() } else {
             crate::net::builder()
@@ -205,10 +223,13 @@ pub async fn source_fetch(app: tauri::AppHandle, url: String) -> Result<Value, S
             .call()
             .map_err(|e| format!("Could not download it: {}", e))?;
         let final_url = resp.get_url().to_string();
+        // a short link that led there
+        if is_youtube(&final_url) { return Ok(youtube_source(&final_url, &oembed(&final_url, ""))); }
         let kind = resp.content_type().to_ascii_lowercase();
         let mut bytes = Vec::new();
         resp.into_reader().take(40 << 20).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-        let text = kind.starts_with("text/") || kind.contains("html") || kind.contains("xml") || kind.contains("json");
+        // an SVG says "xml" too, and is a picture
+        let text = !kind.starts_with("image/") && (kind.starts_with("text/") || kind.contains("html") || kind.contains("xml") || kind.contains("json"));
         Ok(if text {
             json!({ "url": final_url, "type": kind, "text": String::from_utf8_lossy(&bytes) })
         } else {

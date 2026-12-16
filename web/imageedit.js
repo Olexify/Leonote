@@ -1355,7 +1355,7 @@ export async function openImageEditor(app, { path, url, onFlatten } = {}) {
     try {
       const bytes = await renderBytes();
       const entry = await app.host.writeFile(path, bytes);
-      if (entry && entry.path) app.vault.files.set(entry.path, entry);
+      app.vault.putFile(entry);
       const cropped = !!doc.crop;
       // the file has the cropped size now: a stored crop would cut it a second time
       if (cropped) { doc.crop = null; persistSoon.cancel?.(); await saveDoc(app, path, doc); }

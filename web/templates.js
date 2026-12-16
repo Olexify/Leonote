@@ -56,9 +56,6 @@ export function expandTemplate(text, ctx = {}) {
   return { text: out, cursor };
 }
 
-/** Does this template want to say where the caret goes? */
-export const hasCursor = (text) => /\{\{\s*cursor\s*\}\}/i.test(String(text));
-
 /** The .md notes directly inside `folder`, by title. `notes` is vault.notes. */
 export function templatesIn(notes, folder) {
   const dir = String(folder || "").replace(/^\/+|\/+$/g, "");

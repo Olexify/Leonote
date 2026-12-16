@@ -11,6 +11,7 @@ import { folderLook, groundOf, customizeFolder, extColor } from "./treestyle.js"
 import { vaultPanel } from "./vaults.js";
 import { mountOutposts, droppedFiles } from "./outposts.js";
 import { rankOf, rankColor } from "./stats.js";
+import { mountLevelCard } from "./levelcard.js";
 import { openSizes } from "./sizes.js";
 
 // settings that change how the tree is drawn
@@ -73,8 +74,10 @@ export function mountSidebar(app, el) {
   const rootName = h("span", { class: "sb-root-name", text: vaultName() });
   // quick filter: narrows the tree to matching names, folders open themselves
   let filterQ = "";
+  // folders folded or opened by hand in these results (path -> open); the full tree's own folds stay as they were
+  const filterFold = new Map();
   const filterInput = h("input", { class: "sb-filter-input", placeholder: "Filter files…", spellcheck: "false",
-    oninput: () => { filterQ = filterInput.value.trim().toLowerCase(); schedule(); outposts.setFilter(filterQ); },
+    oninput: () => { filterFold.clear(); tree.classList.remove("shows-cursor"); filterQ = filterInput.value.trim().toLowerCase(); schedule(); outposts.setFilter(filterQ); },
     onkeydown: (e) => {
       if (e.key === "Escape") { e.stopPropagation(); closeFilter(); }
       if (e.key === "Enter") { const r = tree.querySelector(".tree-row.is-note, .tree-row.is-file"); if (r) r.click(); }
@@ -102,6 +105,8 @@ export function mountSidebar(app, el) {
     filterPick = "";
     if (!filterQ) return;
     filterQ = "";
+    tree.classList.remove("shows-cursor");
+    filterFold.clear();
     outposts.setFilter("");
     renderTree();
     if (go && (vault.notes.has(go) || vault.files.has(go) || vault.folders.has(go))) { reveal(go); tree.focus({ preventScroll: true }); }
@@ -125,33 +130,12 @@ export function mountSidebar(app, el) {
   const outposts = mountOutposts(app, { section, act });
 
   const levelChip = h("button", { class: "sb-level", onclick: () => app.openLevels(),
-    oncontextmenu: (e) => { e.preventDefault(); levelCard(false); menu(e.clientX, e.clientY, [
+    oncontextmenu: (e) => { e.preventDefault(); levelCard.close(); menu(e.clientX, e.clientY, [
       { label: "Levels, ranks and badges", icon: "star", run: () => app.openLevels() },
       // only the rank's icon: the level and its bar stay (the whole badge: Settings › Notices › Level badge)
       { label: app.settings.showRankIcon === false ? "Show the rank icon" : "Hide the rank icon", icon: "eye", run: () => app.setSetting("showRankIcon", app.settings.showRankIcon === false) },
     ]); } });
-  // hovering the badge: a card with the rank, the way to the next level and the next rank
-  let cardEl = null, cardTimer = 0;
-  const levelCard = (show) => {
-    clearTimeout(cardTimer);
-    if (!show) { if (cardEl) { cardEl.remove(); cardEl = null; } return; }
-    cardTimer = setTimeout(() => {
-      const p = app.stats.progress(), r = rankOf(p.level), c = rankColor(p.level);
-      const st = app.stats.streak ? app.stats.streak() : { count: 0 };
-      const box = levelChip.getBoundingClientRect();
-      cardEl?.remove();
-      cardEl = h("div", { class: "sb-level-card", style: { "--rc": c, left: Math.max(8, box.left) + "px", bottom: innerHeight - box.top + 8 + "px" } },
-        h("div", { class: "sb-lc-head" }, h("span", { class: "sb-lc-ico" }, icon(r.icon)),
-          h("div", {}, h("div", { class: "sb-lc-rank", text: r.name }), h("div", { class: "sb-lc-sub", text: `Level ${p.level} · ${app.stats.xp.toLocaleString()} XP` }))),
-        h("div", { class: "sb-lc-bar" }, h("span", { style: { width: `${Math.round((p.into / p.span) * 100)}%` } })),
-        h("div", { class: "sb-lc-line", text: `${(p.span - p.into).toLocaleString()} XP to level ${p.level + 1}` }),
-        r.next ? h("div", { class: "sb-lc-line", text: `Next rank: ${r.next.name} at level ${r.next.level}` }) : null,
-        st.count > 1 ? h("div", { class: "sb-lc-line", text: `${st.count} days in a row` }) : null);
-      document.getElementById("overlay-root").append(cardEl);
-    }, 250);
-  };
-  levelChip.addEventListener("mouseenter", () => levelCard(true));
-  levelChip.addEventListener("mouseleave", () => levelCard(false));
+  const levelCard = mountLevelCard(app, levelChip); // hovering the badge
   app.bus.on("settings", (k) => { if (k === "showLevel" || k === "showRankIcon") renderLevel(); });
 
   // One click lists the vaults, two opens this one in the file manager, so the
@@ -624,12 +608,12 @@ export function mountSidebar(app, el) {
       }
     }
     tree.classList.toggle("is-filtered", !!words);
-    const walk = (dir, depth, inherited) => {
+    const walk = (dir, depth, inherited, only = keep) => {
       const k = kids.get(dir);
       if (!k) return;
-      const fs = [...k.folders].filter((f) => !keep || keep.has(f)).sort((a, b) => naturalCompare(basename(a), basename(b)));
+      const fs = [...k.folders].filter((f) => !only || only.has(f)).sort((a, b) => naturalCompare(basename(a), basename(b)));
       for (const f of fs) {
-        const open = expanded.has(f) || (!!via && via.has(f));
+        const open = via ? filterFold.get(f) ?? via.has(f) : expanded.has(f);
         const own = styles[f];
         const count = S.treeCounts !== false ? countNotes(kids, f) : 0;
         const row = h("div", { class: "tree-row is-folder" + (open ? " is-open" : ""), dataset: { path: f, kind: "folder" }, draggable: true, style: { paddingLeft: base + depth * step + "px", "--d": depth } },
@@ -644,7 +628,8 @@ export function mountSidebar(app, el) {
         // a coloured folder hands its colour down, one fading step per level
         const pass = own && own.color ? (own.inherit === true ? { style: own, depth: 1 } : null)
           : inherited ? { style: inherited.style, depth: inherited.depth + 1 } : null;
-        if (open) walk(f, depth + 1, pass);
+        // a folder found by its own name, opened by hand: all that is in it, as nothing in it matches
+        if (open) walk(f, depth + 1, pass, via && !via.has(f) ? null : only);
       }
       // notes and other files sorted together by name, like Obsidian
       // an extension is either a tag at the right edge or part of the name
@@ -656,8 +641,8 @@ export function mountSidebar(app, el) {
         return tagged ? { name: base, tag: e } : { name: full, tag: "" };
       };
       const items = [
-        ...(keep ? k.notes.filter((n) => keep.has(n.path)) : k.notes).map((n) => ({ n, ...named(n.path, n.title, ext === "all") })),
-        ...(keep ? k.files.filter((f) => keep.has(f.path)) : k.files).map((f) => {
+        ...(only ? k.notes.filter((n) => only.has(n.path)) : k.notes).map((n) => ({ n, ...named(n.path, n.title, ext === "all") })),
+        ...(only ? k.files.filter((f) => only.has(f.path)) : k.files).map((f) => {
           const full = f.path.slice(f.path.lastIndexOf("/") + 1);
           const dot = full.lastIndexOf(".");
           return { f, ...named(f.path, dot > 0 ? full.slice(0, dot) : full, ext !== "none") };
@@ -960,7 +945,9 @@ export function mountSidebar(app, el) {
     return true;
   }
 
+  const isOpen = (path) => [...tree.children].some((r) => r.dataset.path === path && r.classList.contains("is-open"));
   function toggleFolder(path, force) {
+    if (filterQ) { filterFold.set(path, force ?? !isOpen(path)); renderTree(); return; }
     const open = force ?? !expanded.has(path);
     const closing = [];
     if (open && app.settings.treeAccordion) {
@@ -1075,7 +1062,7 @@ export function mountSidebar(app, el) {
     // creating the folder queued a redraw for the next frame, which would
     // rebuild the row out from under the rename box; open it after that
     await new Promise((r) => requestAnimationFrame(r));
-    startRename(path, "folder");
+    startRename(path, "folder", true);
   }
 
   /** A new folder where this one is, with this one moved inside it - then named. */
@@ -1093,7 +1080,7 @@ export function mountSidebar(app, el) {
     startRename(np, "folder");
   }
 
-  function startRename(path, kind) {
+  function startRename(path, kind, fresh) {
     const row = [...el.querySelectorAll(".tree-row")].find((r) => r.dataset.path === path && r.dataset.kind === kind);
     if (!row) return;
     row.scrollIntoView({ block: "nearest" });
@@ -1121,6 +1108,14 @@ export function mountSidebar(app, el) {
     // the note's title, if it is open, lights up with it and follows what is typed
     mirror(input.value);
     input.addEventListener("input", () => mirror(input.value));
+    // Ctrl+Z in the name box stays here (it never undoes the note behind); on a folder just made and not yet
+    // renamed, with nothing typed, it takes the making back
+    const madeAs = input.value;
+    input.addEventListener("keydown", (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyZ") return;
+      e.stopPropagation();
+      if (fresh && input.value === madeAs) { e.preventDefault(); input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); app.trashFolder(path); }
+    });
     // the name comes up selected, and pressing on selected text drags it: let go of the selection first, so a
     // press-and-move here always selects a piece of the name
     input.addEventListener("mousedown", () => { if (input.selectionStart !== input.selectionEnd) input.setSelectionRange(input.selectionEnd, input.selectionEnd); });
@@ -1223,14 +1218,19 @@ export function mountSidebar(app, el) {
   // A redraw between the press and the release (a fold finishing, a file saved) replaces the pressed
   // row, and the browser then sends no click at all: the release over the same row stands in for it
   let pressed = null;
-  el.addEventListener("mousedown", (e) => { const r = e.button === 0 && rowOf(e); pressed = r && r.dataset.path ? { el: r, path: r.dataset.path } : null; }, true);
+  // in the filter's results a folder's arrow folds and highlights the folder; the filter and the typing stay
+  const onFilterCaret = (e, row) => {
+    const c = filterQ && row && row.dataset.kind === "folder" && row.closest(".tree") && row.querySelector(".tree-caret");
+    return !!c && Math.abs(e.clientX - (c.getBoundingClientRect().left + c.getBoundingClientRect().right) / 2) <= 12;
+  };
+  el.addEventListener("mousedown", (e) => { const r = e.button === 0 && rowOf(e); if (onFilterCaret(e, r)) e.preventDefault(); pressed = r && r.dataset.path ? { el: r, path: r.dataset.path } : null; }, true);
   el.addEventListener("mouseup", (e) => {
     const p = pressed;
     pressed = null;
     if (!p || e.button !== 0 || p.el.isConnected) return;
     const r = rowOf(e);
     if (!r || r.dataset.path !== p.path) return;
-    onRowClick({ target: r, detail: e.detail, timeStamp: e.timeStamp, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, preventDefault: () => {} });
+    onRowClick({ target: r, clientX: e.clientX, detail: e.detail, timeStamp: e.timeStamp, shiftKey: e.shiftKey, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, preventDefault: () => {} });
   });
   el.addEventListener("click", (e) => onRowClick(e));
   function onRowClick(e) {
@@ -1241,6 +1241,15 @@ export function mountSidebar(app, el) {
       getSelection().removeAllRanges();
       pickRows(row, e.shiftKey, e.ctrlKey || e.metaKey);
       tree.focus({ preventScroll: true });
+      return;
+    }
+    if (onFilterCaret(e, row)) {
+      clearPicked();
+      armed = null; // Delete never takes a row other than the one highlighted
+      cursor = row.dataset.path;
+      tree.classList.add("shows-cursor"); // the typing keeps the focus, and the highlight shows without it
+      toggleFolder(cursor);
+      markCursor();
       return;
     }
     clearPicked();
@@ -1555,7 +1564,14 @@ export function mountSidebar(app, el) {
     const last = rows.map((r, i) => (gone.has(r.dataset.path) ? i : -1)).filter((i) => i >= 0).pop();
     let next = null;
     if (last != null) {
-      next = rows.slice(last + 1).find((r) => !gone.has(r.dataset.path) && !r.dataset.path.split("/").some((_, k, a) => gone.has(a.slice(0, k + 1).join("/")))) || rows.slice(0, last).reverse().find((r) => !gone.has(r.dataset.path));
+      // stay in the same folder: the next one there, else the one before; with the folder emptied, the folder itself;
+      // only at the top of the vault does it fall through to whatever row comes next
+      const under = (r) => r.dataset.path.split("/").some((_, k, a) => gone.has(a.slice(0, k + 1).join("/")));
+      const dir = dirname(rows[last].dataset.path);
+      const sib = (r) => !gone.has(r.dataset.path) && !under(r) && dirname(r.dataset.path) === dir;
+      next = rows.slice(last + 1).find(sib) || rows.slice(0, last).reverse().find(sib)
+        || (dir && rows.find((r) => r.dataset.path === dir && r.dataset.kind === "folder"))
+        || rows.slice(last + 1).find((r) => !gone.has(r.dataset.path) && !under(r)) || rows.slice(0, last).reverse().find((r) => !gone.has(r.dataset.path));
     }
     const n = await app.trashAsk(items, opts);
     if (!n) return;
@@ -1615,13 +1631,13 @@ export function mountSidebar(app, el) {
       case "End": go(rows.length - 1); return true;
       case "ArrowRight":
         if (row && row.dataset.kind === "folder") {
-          if (!expanded.has(cursor)) toggleFolder(cursor, true);
+          if (!isOpen(cursor)) toggleFolder(cursor, true);
           else go(i + 1);
         }
         return true;
       case "ArrowLeft": {
         if (!row) return true;
-        if (row.dataset.kind === "folder" && expanded.has(cursor)) { toggleFolder(cursor, false); return true; }
+        if (row.dataset.kind === "folder" && isOpen(cursor)) { toggleFolder(cursor, false); return true; }
         const up = dirname(cursor);
         const j = rows.findIndex((r) => r.dataset.path === up);
         if (up && j >= 0) go(j);
@@ -1885,7 +1901,7 @@ export function mountSidebar(app, el) {
   vault.bus.on("renamed", itemRenamed);
   vault.bus.on("fileRenamed", itemRenamed);
   app.bus.on("habits", renderNav);
-  app.bus.on("pomo", renderNav);
+  app.bus.on("pomo", () => { const t = navEls.get("timer"); if (t) t.badge.textContent = String(t.it.badge()); }); // every second while it runs
   const renderLevel = () => {
     const p = app.stats.progress();
     levelChip.hidden = app.settings.showLevel === false;

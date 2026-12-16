@@ -1013,6 +1013,15 @@ class ImageWidget extends WidgetType {
       b.append(icon(ic));
       bar.append(b);
     }
+    // a picture on the web: one more button, to keep a copy in the vault
+    if (/^https?:\/\//i.test(this.src) && this.opts.saveWebPicture) {
+      const b = document.createElement("button");
+      b.className = "cm-img-btn";
+      b.dataset.a = "keep";
+      b.title = "Save a copy in the vault";
+      b.append(icon("save"));
+      bar.append(b);
+    }
     // eight handles, corners and edge centres; the picture keeps its shape, so
     // every one of them comes down to a new width
     const grips = ["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((dir) => {
@@ -1082,6 +1091,7 @@ class ImageWidget extends WidgetType {
       switch (b.dataset.a) {
         case "size": { const at = b.getBoundingClientRect(); openMenu(at.left, at.bottom + 4); return; }
         case "open": if (this.opts.onImageOpen) this.opts.onImageOpen(view, r.from); return;
+        case "keep": this.opts.saveWebPicture(this.src); return;
         case "sideLeft": case "sideRight": case "sideNone": {
           const next = b.dataset.a === "sideLeft" ? "left" : b.dataset.a === "sideRight" ? "right" : "";
           const text = setEmbedSide(r.text, next);
@@ -1181,6 +1191,7 @@ class ImageWidget extends WidgetType {
 // A YouTube link on its own line (or ![](youtube link)): a thumbnail with a
 // play button; the real player (an iframe) only loads when clicked. "Play in
 // Leonote" hands it to the app's player queue.
+const NO_CARD = "<!-- no card -->";
 const ytTitles = new Map(); // id -> title | promise
 const YT_LINE = /^\s*<?(https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)\/\S+?)>?\s*$/i;
 const svgIcon = (d) => {
@@ -1189,10 +1200,79 @@ const svgIcon = (d) => {
   s.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
   return s;
 };
+const ytBtn = (a, label, ic, tip) => {
+  const b = document.createElement("button");
+  b.className = "cm-yt-btn";
+  b.dataset.a = a;
+  if (tip) b.title = tip;
+  b.append(icon(ic), document.createElement("span"));
+  b.lastChild.textContent = label;
+  return b;
+};
+const ytButtons = () => [ytBtn("app", "Play in Leonote", "music"), ytBtn("queue", "Add to queue", "plus"), ytBtn("open", "Open original", "globe")];
+const ytAct = (a, id, start, opts) => {
+  if (a === "open") { if (opts.openUrl) opts.openUrl(`https://www.youtube.com/watch?v=${id}${start ? "&t=" + start : ""}`); }
+  else document.dispatchEvent(new CustomEvent("leonote:youtube", { detail: { id, start, queue: a === "queue" } }));
+};
+/** A line that is only a video's link, bare or titled, with or without the no-card mark: { url, title, hidden, from, to }, else null. */
+const YT_EDIT = /^(\s*)(?:<?(https?:\/\/[^\s<>()]+)>?|\[([^\]\n]*)\]\((https?:\/\/[^\s()]+)\))(\s*<!-- no card -->)?\s*$/i;
+export function videoLine(text) {
+  const m = text.indexOf("youtu") >= 0 && YT_EDIT.exec(text);
+  const url = m && (m[2] || m[4]);
+  const yt = url && parseYouTube(url);
+  if (!yt || !yt.id) return null;
+  return { id: yt.id, start: yt.start || 0, url, title: m[3], hidden: !!m[5], from: m[1].length, to: text.trimEnd().length - (m[5] ? m[5].length : 0) };
+}
+// the card's buttons under its link while the link is being edited
+class YouTubeEditBar extends WidgetType {
+  constructor(v, opts) { super(); this.v = v; this.opts = opts; }
+  eq(o) { const a = this.v, b = o.v; return a.id === b.id && a.start === b.start && a.hidden === b.hidden && (a.title == null) === (b.title == null); }
+  toDOM(view) {
+    const v = this.v;
+    const bar = document.createElement("span");
+    bar.className = "cm-yt-bar cm-yt-edit";
+    bar.append(...ytButtons(),
+      v.title == null ? ytBtn("title", "Add title", "edit", "Put the video's title on the link") : ytBtn("bare", "Remove title", "edit", "Leave only the address"),
+      v.hidden ? ytBtn("show", "Show card", "eye", "Show the video's card here again") : ytBtn("hide", "Hide card", "x", "Keep it as a plain link"));
+    bar.addEventListener("mousedown", (e) => e.preventDefault()); // the caret stays in the link
+    bar.addEventListener("click", async (e) => {
+      e.preventDefault();
+      const a = e.target.closest("[data-a]")?.dataset.a;
+      if (!a) return;
+      // the line as it is now: what is typed since the bar was drawn counts
+      const now = () => { if (!bar.isConnected) return null; const line = view.state.doc.lineAt(view.posAtDOM(bar)); const at = videoLine(line.text); return at && { line, at }; };
+      const hit = now();
+      if (!hit) return;
+      const { line, at } = hit;
+      const put = (from, to, insert, more) => view.dispatch({ changes: { from: line.from + from, to: line.from + to, insert }, userEvent: "input", ...more });
+      if (a === "hide") return put(at.to, at.to, " " + NO_CARD);
+      if (a === "bare") return put(at.from, at.to, at.url);
+      if (a === "show") {
+        // the card comes when the caret leaves the link, so it goes to the next line (or the one before)
+        const doc = view.state.doc;
+        const cut = line.text.length - at.to;
+        const anchor = line.number < doc.lines ? line.to - cut + 1 : line.number > 1 ? line.from - 1 : null;
+        return put(at.to, line.text.length, "", anchor == null ? {} : { selection: { anchor } });
+      }
+      if (a === "title") {
+        const known = ytTitles.get(at.id);
+        const got = (await known) || (await ytTitle(at.id).then((r) => (r ? r.title : ""), () => ""));
+        const name = String(got || "").replace(/\[/g, "(").replace(/\]/g, ")").replace(/\s+/g, " ").trim();
+        const still = now(); // the title took a moment: only the same untouched link gets it
+        if (!name || !still || still.at.url !== at.url || still.at.title != null) { if (!name && this.opts.toast) this.opts.toast("Could not get this video's title", { ms: 2600 }); return; }
+        ytTitles.set(at.id, got);
+        return view.dispatch({ changes: { from: still.line.from + still.at.from, to: still.line.from + still.at.to, insert: `[${name}](${at.url})` }, userEvent: "input" });
+      }
+      ytAct(a, at.id, at.start, this.opts);
+    });
+    return bar;
+  }
+  ignoreEvent() { return true; }
+}
 class YouTubeWidget extends WidgetType {
   constructor(id, start, opts) { super(); this.id = id; this.start = start || 0; this.opts = opts; this.pics = !opts.ytPreviews || opts.ytPreviews(); }
   eq(o) { return o.id === this.id && o.start === this.start && o.pics === this.pics; }
-  toDOM() {
+  toDOM(view) {
     const { id, start, pics } = this;
     const wrap = document.createElement("span");
     wrap.className = "cm-yt";
@@ -1224,30 +1304,28 @@ class YouTubeWidget extends WidgetType {
 
     const bar = document.createElement("span");
     bar.className = "cm-yt-bar";
-    const btn = (a, label, ic) => {
-      const b = document.createElement("button");
-      b.className = "cm-yt-btn";
-      b.dataset.a = a;
-      b.title = label;
-      b.append(ic, document.createElement("span"));
-      b.lastChild.textContent = label;
-      return b;
-    };
-    bar.append(
-      btn("app", "Play in Leonote", icon("music")),
-      btn("queue", "Add to queue", icon("plus")),
-      btn("open", "Open original", icon("globe")));
+    bar.append(...ytButtons(), ytBtn("hide", "Hide card", "x", "Show it as a plain link - click into the link for Show card, or delete " + NO_CARD));
     wrap.append(frame, bar);
 
-    const send = (queue) => document.dispatchEvent(new CustomEvent("leonote:youtube", { detail: { id, start, queue } }));
+    // Leonote's own menu, as on the link itself: the browser's knew only the preview picture, and copied its address
+    wrap.addEventListener("contextmenu", (e) => {
+      if (!this.opts.linkMenu) return;
+      e.preventDefault(); e.stopPropagation();
+      const line = view.state.doc.lineAt(view.posAtDOM(wrap));
+      const v = videoLine(line.text); // null for ![](address): the same menu, without the rows that rewrite the link
+      const from = v && line.from + v.from, to = v && line.from + v.to;
+      this.opts.linkMenu(v ? v.url : `https://www.youtube.com/watch?v=${id}`, e.clientX, e.clientY, v && { view, from, to, text: view.state.sliceDoc(from, to), title: v.title ?? null, url: v.url });
+    });
     const stopInline = () => { const f = frame.querySelector("iframe"); if (f) { f.remove(); frame.classList.remove("is-live"); } };
     wrap.addEventListener("mousedown", (e) => { if (e.button === 0) e.preventDefault(); });
     wrap.addEventListener("click", (e) => {
       e.preventDefault();
       const b = e.target.closest("[data-a]");
       if (b) {
-        if (b.dataset.a === "open") this.opts.openUrl && this.opts.openUrl(`https://www.youtube.com/watch?v=${id}${start ? "&t=" + start : ""}`);
-        else { if (b.dataset.a === "app") stopInline(); send(b.dataset.a === "queue"); }
+        // a mark after the link: the line is no longer just the link, so it stays a link
+        if (b.dataset.a === "hide") { const end = view.state.doc.lineAt(view.posAtDOM(wrap)).to; view.dispatch({ changes: { from: end, insert: " " + NO_CARD }, userEvent: "input" }); return; }
+        if (b.dataset.a === "app") stopInline();
+        ytAct(b.dataset.a, id, start, this.opts);
         return;
       }
       if (frame.classList.contains("is-live") || !e.target.closest(".cm-yt-frame")) return;
@@ -1583,6 +1661,7 @@ function build(view, opts) {
             if (/youtu/i.test(src)) {
               const yt = parseYouTube(src);
               if (yt && yt.id) {
+                if (doc.lineAt(ref.from).text.trimEnd().endsWith(NO_CARD)) return false; // "Hide card": the text as written
                 if (!touches(ref.from, ref.to)) deco.push(Decoration.replace({ widget: new YouTubeWidget(yt.id, yt.start, opts) }).range(ref.from, ref.to));
                 return false;
               }
@@ -1631,6 +1710,12 @@ function build(view, opts) {
       if (text.indexOf("![") >= 0 && PICTURE_LINE.test(text) && !/\|\s*(?:left|right)\s*[|\]]/i.test(text)) {
         const n = (text.match(/!\[/g) || []).length;
         deco.push(Decoration.line({ class: "cm-picture-line", attributes: { "data-pics": String(Math.min(n, 6)) } }).range(line.from));
+      }
+
+      // its link being edited: the card's buttons under it
+      if (text.indexOf("youtu") >= 0 && touches(line.from, line.to) && (!opts.videoLinks || opts.videoLinks())) {
+        const v = videoLine(text);
+        if (v && !inCode(line.from, line.to)) deco.push(Decoration.widget({ widget: new YouTubeEditBar(v, opts), side: 1 }).range(line.to));
       }
 
       // a line that is just a YouTube link: the lite embed (unless video links are switched to show as links)

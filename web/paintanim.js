@@ -316,7 +316,7 @@ export function mountAnim(ed) {
     for (let i = 2; app.vault.files.has(out); i++) out = `${stem} ${i}.${ext}`;
     try {
       const entry = await app.host.writeFile(out, bytes);
-      if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+      app.vault.putFile(entry);
       const secs = (loops * order.length) / fps;
       toast(`Saved ${out.slice(out.lastIndexOf("/") + 1)} · ${w} × ${hh} · ${secs.toFixed(1)} s${ext === "webm" ? " (WebM - this window could not make MP4)" : ""}`, { ms: 6000, action: { label: "Show", run: () => app.reveal && app.reveal(out) } });
     } catch (e) {
@@ -382,7 +382,7 @@ export function mountAnim(ed) {
         await app.host.videoExportFrame(id, new Uint8Array(await blob.arrayBuffer()));
       }
       const rel = await app.host.videoExportEnd(id, out);
-      app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== rel), { path: rel, size: 0, mtime: Date.now(), kind: "image" }]);
+      app.vault.putFile({ path: rel, size: 0, mtime: Date.now(), kind: "image" });
       toast(`Saved ${rel.slice(rel.lastIndexOf("/") + 1)} · ${w} × ${hh}`, { ms: 6000, action: { label: "Open", run: () => app.openFile(rel, { newTab: true }) } });
     } catch (e) {
       if (id) app.host.videoExportCancel(id).catch(() => {});
@@ -464,7 +464,7 @@ export function mountAnim(ed) {
         const c = solo(i, 1, { background: true, shared: true });
         const blob = await new Promise((r) => c.toBlob(r, "image/png"));
         const entry = await app.host.writeFile(`${dir}/${name} ${String(i + 1).padStart(3, "0")}.png`, new Uint8Array(await blob.arrayBuffer()));
-        if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+        app.vault.putFile(entry);
       }
       if (note) note();
       toast(`${fs.length} frames saved in ${dir.slice(dir.lastIndexOf("/") + 1)}`, { ms: 4000 });

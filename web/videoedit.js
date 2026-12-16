@@ -279,7 +279,7 @@ export async function newVideo(app, { dir = null, name = "", clips = [], format 
   let out = stem + ".leovideo";
   for (let i = 2; app.vault.files.has(out); i++) out = `${stem} ${i}.leovideo`;
   const entry = await app.host.writeFile(out, new TextEncoder().encode(JSON.stringify(p, null, 1)));
-  if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((x) => x.path !== entry.path), entry]);
+  app.vault.putFile(entry);
   app.openFile(out, { newTab: true });
   return out;
 }
@@ -1034,7 +1034,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
       if (job.stop) throw new Error("stopped"); // cancelled during the last frame
       say("ffmpeg is finishing it…");
       const { path: rel, size } = await app.host.videoExportEnd(id, out);
-      app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== rel), { path: rel, size, mtime: Date.now(), kind: "media" }]);
+      app.vault.putFile({ path: rel, size, mtime: Date.now(), kind: "media" });
       saved(rel, size, `${canvas.width} × ${canvas.height} · ${fps} fps`);
       sayGaps(gaps);
     } catch (e) {
@@ -1103,7 +1103,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
     for (let i = 2; app.vault.files.has(out); i++) out = `${stem} ${i}.${r.ext}`;
     try {
       const entry = await app.host.writeFile(out, bytes);
-      if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+      app.vault.putFile(entry);
       saved(out, bytes.length, `${Math.round(proj.width * (proj.exportScale || 1))} × ${Math.round(proj.height * (proj.exportScale || 1))}${r.ext === "webm" ? " (WebM - this window could not make MP4)" : ""}`);
       sayGaps(gaps);
     } catch (e) { toast("Could not save the video: " + (e && e.message ? e.message : e), { kind: "error" }); }
@@ -1438,7 +1438,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
     for (let i = 2; app.vault.files.has(out); i++) out = `${stem} sound ${i}.wav`;
     try {
       const entry = await app.host.writeFile(out, bytes);
-      if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+      app.vault.putFile(entry);
       toast(`Saved ${base(out)} · ${fmtT(end())}`, { ms: 4000, action: { label: "Open", run: () => app.openFile(out, { newTab: true }) } });
     } catch (e) { toast("Could not save the sound: " + (e && e.message ? e.message : e), { kind: "error" }); }
   }
@@ -1453,7 +1453,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
     for (let i = 2; app.vault.files.has(out); i++) out = `${stem} ${at} ${i}.png`;
     try {
       const entry = await app.host.writeFile(out, new Uint8Array(await blob.arrayBuffer()));
-      if (entry && entry.path) app.vault.setFiles([...[...app.vault.files.values()].filter((f) => f.path !== entry.path), entry]);
+      app.vault.putFile(entry);
       toast(`Saved ${base(out)} · ${proj.width} × ${proj.height}`, { ms: 4000, action: { label: "Open", run: () => app.openFile(out, { newTab: true }) } });
     } catch (e) { toast("Could not save the frame: " + (e && e.message ? e.message : e), { kind: "error" }); }
   }
@@ -1662,7 +1662,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
     if (have) return have.path;
     const name = f.name.replace(/[\\/:*?"<>|]+/g, " ");
     const p = await app.host.importFile((dir || poolDir()) + "/" + name, new Uint8Array(await f.arrayBuffer()));
-    app.vault.setFiles([...[...app.vault.files.values()].filter((x) => x.path !== p), { path: p, size: f.size, mtime: Date.now(), kind: kindOfPath(p) === "audio" || kindOfPath(p) === "video" ? "media" : "image" }]);
+    app.vault.putFile({ path: p, size: f.size, mtime: Date.now(), kind: kindOfPath(p) === "audio" || kindOfPath(p) === "video" ? "media" : "image" });
     return p;
   }
   const lib = mountLibrary(app, { kindOf: kindOfPath, mediaRe: MEDIA_RE, poolDir, onAdd: (p, piece) => addFile(p, t, piece), onPreview: () => { if (playing) pause(); }, importInto: importDropped, onFold: () => toggleLib() });

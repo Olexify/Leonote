@@ -201,15 +201,6 @@
 
 .pv-eq { padding: 10px 12px 12px; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); animation: pv-in .16s var(--ease); }
 .pv-eq[hidden] { display: none; }
-.pv-eq-head { display: flex; align-items: center; margin-bottom: 8px; }
-.pv-eq-title { font-weight: 600; color: var(--text); }
-.pv-eq-presets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
-.pv-eq-presets .chip-btn { height: 22px; padding: 0 8px; font-size: 11.5px; }
-.pv-eq-bands { display: flex; justify-content: space-between; gap: 6px; }
-.pv-eq-band { display: flex; flex-direction: column; align-items: center; gap: 4px; flex: 1; }
-.pv-eq-range { writing-mode: vertical-lr; direction: rtl; width: 18px; height: 86px; accent-color: var(--accent); cursor: pointer; }
-.pv-eq-val { font-size: 10.5px; color: var(--text-3); font-variant-numeric: tabular-nums; min-height: 14px; }
-.pv-eq-hz { font-size: 10.5px; color: var(--text-4); }
 
 .pv-viz { width: 100%; height: 44px; flex: none; display: block; }
 .pv-viz[hidden] { display: none; }
@@ -363,6 +354,8 @@ body.yt-by-rules .pv:not(.is-theater):not(.is-vfloat) .pv-stage.is-yt { min-heig
 .cm-yt-frame.is-live .cm-yt-play, .cm-yt-frame.is-live .cm-yt-title { display: none; }
 .cm-yt-bar { display: flex; gap: 4px; flex-wrap: wrap; opacity: .75; transition: opacity .15s; }
 .cm-yt:hover .cm-yt-bar { opacity: 1; }
+.cm-yt-edit { display: inline-flex; width: 100%; margin: 4px 0 2px -9px; line-height: normal; vertical-align: top; user-select: none; }
+.cm-yt-edit:hover { opacity: 1; }
 .cm-yt-btn { height: 26px; padding: 0 9px; gap: 6px; border-radius: 7px; font: 500 12px var(--font); color: var(--text-3); }
 .cm-yt-btn .ico { width: 13px; height: 13px; }
 .cm-yt-btn:hover { background: var(--hover); color: var(--text); }
@@ -460,7 +453,6 @@ body:has(#app.is-playerfull) .yt-layer { animation: pv-fsin .38s var(--ease); }
 .pv-tools .pv-foldall .ico { width: 13px; height: 13px; }
 .pv-tools .chip-btn:disabled { opacity: .5; }
 .pv-note { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 6px 10px; padding: 7px 11px; border-radius: 9px; background: var(--hover); color: var(--text-3); font-size: 12.5px; }
-.pv-dir { margin-left: 2px; color: var(--text-4); font-size: 11px; }
 .pv-source .ico { width: 13px; height: 13px; }
 .pv-listmore { flex: none; }
 
@@ -512,49 +504,12 @@ body:has(#app.is-playerfull) .yt-layer { animation: pv-fsin .38s var(--ease); }
 }
 
 /* ── sources the user added, and imported lists ──────────────────────── */
-.pv-onlinebar { display: flex; gap: 6px; padding: 10px 6px 4px; }
 .pv-srcs { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 18px 6px 8px; padding-top: 12px; border-top: 1px solid var(--line); }
-.pv-srcs-label { color: var(--text-4); font-size: 12px; margin-right: 2px; }
 .pv-srcchip { height: 28px; padding: 0 10px; gap: 7px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text-2); font-size: 12.5px; }
 .pv-srcchip:hover { background: var(--hover); color: var(--text); }
 .pv-srcchip .ico { width: 12px; height: 12px; color: var(--text-4); }
 .pv-srcchip.is-api { border-color: var(--accent-soft); color: var(--accent); }
 .pv-srcchip.is-add { width: 28px; padding: 0; justify-content: center; }
-.pv-srcdot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.pv-srcdot.is-big { width: 12px; height: 12px; }
-
-.pv-panel { margin: 8px 4px 16px; padding: 12px 14px 14px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); animation: pv-in .16s var(--ease); }
-.pv-panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.pv-panel-title { margin: 0; font-size: 15px; font-weight: 650; letter-spacing: -.01em; }
-.pv-panel .pv-hint { margin: 6px 0 12px; line-height: 1.55; }
-.pv-panel code { font: 12px var(--mono); background: var(--hover); padding: 1px 5px; border-radius: 5px; }
-.pv-in { display: block; width: 100%; height: 32px; margin: 6px 0; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--text); outline: none; }
-.pv-in:focus { border-color: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-wash); }
-.pv-in[hidden] { display: none; }
-.pv-srclist { display: flex; flex-direction: column; margin-bottom: 10px; }
-.pv-srcrow { display: flex; align-items: center; gap: 12px; padding: 8px 6px; border-radius: 10px; }
-.pv-srcrow + .pv-srcrow { border-top: 1px solid var(--line); }
-.pv-srcrow:hover { background: var(--hover); }
-.pv-srcform { padding: 10px 12px 12px; border-radius: 12px; background: var(--hover); }
-.pv-srcform-title { font-weight: 600; margin-bottom: 8px; }
-.pv-srckinds { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
-.pv-srckinds .chip-btn { height: 26px; font-size: 12px; }
-.pv-srcform-acts { display: flex; gap: 6px; margin-top: 10px; }
-.pv-srcerr { color: var(--danger); font-size: 12.5px; margin: 6px 0 0; }
-.pv-srcerr[hidden] { display: none; }
-
-.pv-apihits { margin: 6px 4px 12px; }
-.pv-apihits.is-error .pv-apihead { color: var(--danger); }
-.pv-apihead { display: flex; align-items: center; gap: 8px; color: var(--text-3); font-size: 12.5px; padding: 6px 4px; }
-.pv-ythit-dur { position: absolute; right: 6px; bottom: 6px; padding: 1px 5px; border-radius: 5px; background: rgba(0,0,0,.75); color: #fff; font-size: 11px; font-variant-numeric: tabular-nums; }
-
-.pv-imp { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--hover); }
-.pv-imp + .pv-imp { margin-top: 10px; }
-.pv-imp-head { display: flex; align-items: center; gap: 8px; }
-.pv-imp-lists { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
-.pv-imp-row { display: flex; align-items: center; gap: 10px; }
-.pv-imp-row .pv-in { margin: 0; }
-.pv-imp-cover { width: 34px; height: 34px; flex: none; border-radius: 7px; background-size: cover; background-position: center; }
 
 .pv-imported { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin: 0 6px 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent-wash); }
 .pv-imported-count { font-weight: 600; color: var(--text); }
@@ -569,12 +524,6 @@ body:has(#app.is-playerfull) .yt-layer { animation: pv-fsin .38s var(--ease); }
 .pv-row.is-unmatched:hover .pv-unmatched-acts, .pv-row.is-unmatched:focus-within .pv-unmatched-acts { display: flex; }
 
 /* the "set up YouTube search" card, and the Online bar's one-line note */
-.pv-panel.is-key { background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-soft); }
-.pv-key-lines { display: flex; flex-direction: column; gap: 4px; margin: 4px 0 12px; color: var(--text-2); font-size: 13px; line-height: 1.5; }
-.pv-key-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.pv-key-row + .pv-key-row { margin-top: 10px; }
-.pv-key-row .pv-in { flex: 1; min-width: 200px; margin: 0; }
-.pv-onlinenote { color: var(--text-4); font-size: 12px; }
 .pv-suggest.is-site .pv-sg-thumb { color: #fff; }
 .pv-suggest.is-site .pv-sg-acts { flex-wrap: wrap; }
 
@@ -687,14 +636,8 @@ body:has(#app.is-playerfull) .yt-layer { z-index: 60; }
 .pv-browser .wt-bar, .pv-browser .wt-storebar { display: none; }
 .pv-bnav { display: inline-flex; gap: 2px; }
 .pv-bnav .icon-btn { width: 26px; height: 26px; }
-.pv-bwhere { max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pv-engine { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 5px; color: inherit; }
-.pv-engine.is-pick { cursor: pointer; }
-.pv-engine.is-pick:hover { background: var(--bg-3); color: var(--text); }
-.pv-engine .ico { width: 15px; height: 15px; }
 
 /* the browser's toolbar under the search box: one piece with it, the tabs inside */
-.pv-onlinebar.is-open { align-items: center; margin: -2px 0 0; padding: 6px 6px 6px; border-radius: 0 0 10px 10px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line); }
 .pv-bstrip { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; flex: 1 1 auto; }
 .pv-btab { display: inline-flex; align-items: center; height: 26px; max-width: 200px; border-radius: 7px; color: var(--text-3); background: var(--hover); }
 .pv-btab.is-on { color: var(--text); background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-strong); }
@@ -745,7 +688,7 @@ body:has(#app.is-playerfull) .yt-layer { z-index: 60; }
 .pv.is-theater .pv-t { color: rgba(255,255,255,.85); font-variant-numeric: tabular-nums; }
 .pv.is-theater .pv-tb, .pv.is-theater .pv-transport .icon-btn, .pv.is-theater .pv-extras .icon-btn { color: #fff; }
 .pv.is-theater .pv-tb.is-on { color: var(--accent); }
-.pv.is-theater .pv-playbtn, .pv.is-theater .pv-transport > button.is-main { background: #fff; color: #000; }
+.pv.is-theater .pv-transport > button.is-main { background: #fff; color: #000; }
 .pv.is-theater .pv-ctrls, .pv.is-theater .pv-n-meta { transition: opacity .25s; }
 /* the middle flash */
 .pv-flash { position: absolute; left: 50%; top: 50%; z-index: 3; width: 84px; height: 84px; margin: -42px 0 0 -42px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; background: rgba(0,0,0,.55); pointer-events: none; opacity: 0; }
@@ -763,18 +706,11 @@ body:has(#app.is-playerfull) .yt-layer { z-index: 60; }
 .pv-ytcard.is-dragging { opacity: 0.4; }
 
 /* playlists folded above the Online tiles */
-.pv-folds { display: flex; flex-direction: column; gap: 4px; margin: 0 0 14px; }
 .pv-folds-head { display: flex; align-items: center; gap: 12px; padding: 2px 4px 6px; }
 .pv-folds-title { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
 .pv-fold { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
-.pv-fold-head { display: flex; align-items: center; gap: 8px; padding: 6px 10px; cursor: pointer; border-radius: 12px; min-height: 36px; }
-.pv-fold-head:hover { background: var(--hover); }
-.pv-fold-head.is-drop { box-shadow: inset 0 0 0 2px var(--accent); }
 .pv-fold-caret { width: 14px; height: 14px; color: var(--text-3); flex: none; }
-.pv-fold-name { font-weight: 600; font-size: 14px; }
 .pv-fold-n { color: var(--text-4); font-size: 12px; }
-.pv-fold-head .icon-btn { opacity: 0; }
-.pv-fold-head:hover .icon-btn { opacity: 1; }
 .pv-fold.is-open > .pv-ytgrid { padding: 4px 10px 12px; }
 .pv-fold-empty { color: var(--text-3); font-size: 13px; padding: 4px 12px 12px; }
 
@@ -829,17 +765,12 @@ body:has(#app.is-playerfull) .yt-layer { z-index: 60; }
 
 /* docked browser: no band of tiles above it (the list's own top padding), and less air under the grip */
 .pv-list > .pv-browser-wrap { top: -4px; margin-bottom: 4px; }
-.pv-browser-wrap + .pv-folds { margin-top: 0; }
 .pv-folds-head { padding: 0 4px 2px; }
-.pv-folds { margin-bottom: 4px; }
-.pv-folds + .pv-ytgrid { padding-top: 4px; }
 
 /* ── the Sound panel ─────────────────────────────────────────────────── */
 .pv-eq.sl { display: flex; flex-direction: column; max-height: min(62vh, 640px); padding: 0; overflow: hidden; }
 .sl-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px 12px; border-bottom: 1px solid var(--line); }
 .sl-head > .ico { width: 15px; height: 15px; color: var(--accent); }
-.sl-view { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; font-size: 13px; color: var(--text); }
-.sl-view .ico { width: 13px; height: 13px; opacity: .7; }
 /* no scrollbar-width here: it would swap the app's slim scrollbar for the system's, arrows and all */
 .sl-body { overflow-y: auto; overscroll-behavior: contain; }
 /* blocks: stacked, each folding */
@@ -850,10 +781,7 @@ body:has(#app.is-playerfull) .yt-layer { z-index: 60; }
 .sl-group-head .icon-btn { width: 20px; height: 20px; opacity: 0; }
 .sl-group-head:hover .icon-btn { opacity: 1; }
 .sl-group-head .icon-btn .ico { width: 11px; height: 11px; }
-.sl-view { min-width: 0; overflow: hidden; }
 .sl-view-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; color: inherit; text-align: left; }
-.sl-view-pick { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 22px; flex: none; border-radius: 5px; color: var(--text-3); }
-.sl-view-pick:hover { background: var(--hover); color: var(--text); }
 .sl-fold { display: inline-flex; flex: none; color: var(--accent); }
 .sl-fold .ico { width: 15px; height: 15px; }
 .sl-body[hidden] { display: none; }

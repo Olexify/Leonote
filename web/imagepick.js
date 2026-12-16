@@ -12,12 +12,12 @@ import { EditorView, ViewPlugin, keymap } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { confirmDialog } from "./ui.js";
 
-/** The message after a link left a note offers Delete too: asked once more, then the file goes to the trash (Leonote's own, so it can come back). */
+/** The message after a link left a note offers the trash too: asked once more, then the file goes to the trash (Leonote's own, so it can come back). */
 export function deleteAction(paths, trash) {
   paths = [...new Set(paths.filter(Boolean))];
   if (!paths.length || !trash) return null;
   const one = paths.length === 1;
-  return { label: "Delete", run: async () => {
+  return { label: "Move to trash", run: async () => {
     const ok = await confirmDialog(one ? "Delete the file too?" : `Delete ${paths.length} files too?`, (one ? `${one ? "It goes" : "They go"} to the trash, where it can be brought back from.` : `${one ? "It goes" : "They go"} to the trash, where they can be brought back from.`), { ok: "Move to trash", danger: true });
     if (ok) trash(paths);
   } };
@@ -213,6 +213,21 @@ function deletePicked(view, opts) {
   });
   return true;
 }
+/** Text selected over pictures and nothing else (dragged across them): where each starts, or null. */
+export function picturesOnly(state) {
+  const r = state.selection.main;
+  if (r.empty || state.selection.ranges.length > 1) return null;
+  const text = state.sliceDoc(r.from, r.to);
+  const at = [...text.matchAll(EMBED_G)].map((m) => r.from + m.index);
+  return at.length && !text.replace(EMBED_G, "").trim() ? at : null;
+}
+/** Delete on such a selection asks what Delete on picked pictures asks. Other text in it: deleted at once, as any text. */
+function deleteSelected(view, opts) {
+  const at = picturesOnly(view.state);
+  if (!at || !at.some((p) => opts.picturePath && opts.picturePath(targetOf(embedAt(view.state.doc, p))))) return false;
+  view.dispatch({ effects: setPick.of(at) });
+  return deletePicked(view, opts);
+}
 /** Shift+Delete: the files deleted for good - asked twice - and their links out of the note. */
 function foreverPicked(view, opts) {
   const paths = pickedPaths(view, opts);
@@ -352,8 +367,8 @@ export function imagePicking(opts) {
       { key: "Escape", run: clearPick },
       { key: "Enter", run: when((view) => { const p = picks(view)[0]; if (p && opts.onImageOpen) opts.onImageOpen(view, p.from); return true; }) },
       { key: "Mod-c", run: when((v) => (pickedOf(v.state).length === 1 ? copyPicked(v, opts) : false)) },
-      { key: "Delete", run: when((v) => deletePicked(v, opts)) },
-      { key: "Backspace", run: when((v) => deletePicked(v, opts)) },
+      { key: "Delete", run: (v) => (has(v) ? deletePicked(v, opts) : deleteSelected(v, opts)) },
+      { key: "Backspace", run: (v) => (has(v) ? deletePicked(v, opts) : deleteSelected(v, opts)) },
       { key: "Shift-Delete", run: when((v) => foreverPicked(v, opts)) },
       { key: "+", run: when((v) => scalePicked(v, 1.15)) },
       { key: "=", run: when((v) => scalePicked(v, 1.15)) },

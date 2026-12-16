@@ -14,7 +14,6 @@ export const EXT = ".leostudio";
 
 /** Where a file's exports go: beside it in the vault; an outside file's in the vault's Drawings folder. */
 export const homeOf = (app, p) => (String(p).startsWith("@guest/") ? `${app.workDir ? app.workDir("drawing") : "Workplace/Drawings"}/${String(p).split("/").pop()}` : p);
-export const isPaintFile = (p) => /\.leostudio$/i.test(String(p || ""));
 
 /* ── encoding ────────────────────────────────────────────────────────────── */
 
@@ -119,7 +118,7 @@ export async function saveDoc(app, path, doc, engine, { created = null } = {}) {
   thumbCanvas.width = 1;
   thumbCanvas.height = 1;
   const entry = await app.host.paintSave(path, manifest, layers, thumb);
-  if (entry && entry.path && app.vault && app.vault.files) app.vault.files.set(entry.path, entry);
+  if (app.vault && app.vault.putFile) app.vault.putFile(entry);
   return entry;
 }
 

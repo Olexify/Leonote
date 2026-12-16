@@ -1529,7 +1529,16 @@ pub async fn yt_mini(app: AppHandle, open: bool) -> Result<bool, String> {
 #[tauri::command]
 pub async fn break_pop(app: AppHandle, open: bool) -> Result<bool, String> {
     if let Some(w) = app.get_webview_window("breakpop") {
-        if open { let _ = w.show(); return Ok(true); }
+        if open {
+            let _ = w.show();
+            // grown past the bottom of its screen (its settings, its resize): moved up until it all shows
+            if let (Ok(at), Ok(size), Ok(Some(m))) = (w.outer_position(), w.outer_size(), w.current_monitor()) {
+                let top = m.position().y;
+                let y = at.y.min(top + m.size().height as i32 - size.height as i32).max(top);
+                if y < at.y { let _ = w.set_position(tauri::PhysicalPosition::new(at.x, y)); }
+            }
+            return Ok(true);
+        }
         w.close().map_err(|e| e.to_string())?;
         return Ok(false);
     }
