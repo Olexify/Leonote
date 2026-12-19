@@ -13,6 +13,8 @@
       "permissions": ["commands", "panel", "notes.read"],
       "verified": null,
       "stars": 0,
+      "preview": "https://raw.githubusercontent.com/your-name/leonote-word-count/main/preview.webp",
+      "about": "What is in it, one point a line.\nAnother point.",
       "pictures": ["https://raw.githubusercontent.com/your-name/leonote-word-count/main/screenshot.png"]
     }
   ]

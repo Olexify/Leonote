@@ -6,11 +6,13 @@ import { icon } from "./icons.js";
 import { parseQuickAdd, similarTasks, TRASH_KEEP, filterTasks } from "./taskstore.js";
 import { inlineEdit, menu, sortable, confirmDialog } from "./ui.js";
 import { duplicateTask } from "./taskmenu.js";
+import { noteTasks } from "./notetasks.js";
 
 const SEGMENTS = [
   ["inbox", "Inbox", "inbox"],
   ["today", "Today", "sun"],
   ["upcoming", "Upcoming", "calendar"],
+  ["notes", "From notes", "fileText"],
   ["done", "Completed", "check"],
   ["archive", "Archive", "archive"],
   ["trash", "Trash", "trash"],
@@ -288,9 +290,11 @@ export function mountTasks(app, el) {
     app.toast((by === "due" ? `${open.length} tasks sorted by due date` : `${open.length} tasks sorted by priority`), { ms: 4000, action: { label: "Undo", run: back } });
   }
 
+  // checkbox lines of notes (notetasks.js): their own list in place of this one
+  const fromNotes = noteTasks(app, { pushUndo: (l, r) => pushUndo(l, r), onCount: () => { if (!el.hidden) renderCounts(); } });
   el.append(h("div", { class: "view-inner tasks-view" },
-    h("header", { class: "vh" }, h("div", {}, h("h1", { class: "vh-title", text: "Tasks" }), summary), sortBtn, live),
-    segBar, addBar, qaOpts, addLike, archBar, trashNote, list, empty, selBar));
+    h("header", { class: "vh" }, h("div", {}, h("h1", { class: "vh-title", text: "Tasks" }), summary), h("div", { class: "tv-tools" }, sortBtn, live)),
+    segBar, addBar, qaOpts, addLike, archBar, trashNote, list, empty, fromNotes.el, selBar));
 
   /* ── quick add ──────────────────────────────────────────────────────── */
   const findArea = (s) => app.areas && app.areas.find(s);
@@ -621,6 +625,10 @@ export function mountTasks(app, el) {
     if (el.hidden) { stale = true; return; }
     if (inAir) { stale = true; return; }
     stale = false;
+    const notes = seg === "notes";
+    for (const x of [addBar, qaOpts, list, sortBtn]) x.hidden = notes;
+    fromNotes.show(notes);
+    if (notes) { empty.hidden = true; lastOrder = []; return renderCounts(); }
     const ids = order();
     const want = new Set(ids);
     // one or two rows leaving close their own gap; a bulk change just goes,
@@ -671,7 +679,7 @@ export function mountTasks(app, el) {
     const counted = {};
     for (const [id, { b, count }] of segEls) {
       b.classList.toggle("is-active", id === seg);
-      const n = id === "trash" || id === "archive" ? 0 : (counted[id] = theirs(store.select(id), id).length);
+      const n = id === "notes" ? fromNotes.count() : id === "trash" || id === "archive" ? 0 : (counted[id] = theirs(store.select(id), id).length);
       countTo(count, n, { fmt: (v) => (v ? String(v) : "") });
     }
     // the summary is about your own tasks when AI has its own (the counts above, not counted again)
@@ -686,6 +694,7 @@ export function mountTasks(app, el) {
     seg = id;
     app.setSetting("taskSegment", id);
     clearSel();
+    if (id === "notes") clearAdd();
     if (id === "trash") store.sweepTrash();
     for (const r of rows.values()) r.remove();
     rows.clear();
@@ -1220,7 +1229,7 @@ export function mountTasks(app, el) {
       clockOn();
       requestAnimationFrame(() => { if (!app.isTyping()) list.focus({ preventScroll: true }); });
     },
-    focusAdd() { addInput.focus(); },
+    focusAdd() { if (seg === "notes") setSegment("inbox"); addInput.focus(); },
     setSegment,
   };
 }

@@ -4277,7 +4277,7 @@ export function mountGraph(app, el, opts = {}) {
     // only something actually on screen counts: the ribbon parks a hidden tip
     // card in here, and counting it killed every shortcut in the graph
     const o = document.getElementById("overlay-root");
-    return !!o && [...o.children].some((n) => !n.hidden && n.offsetParent !== null);
+    return !!o && [...o.children].some((n) => !n.hidden && n.offsetParent !== null && !n.matches(".aip-bubble"));
   };
 
   function escape() {

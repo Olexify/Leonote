@@ -62,6 +62,18 @@ import { createYtPush } from "./ytpush.js";
 import { findProjects, makeProject, pickWorkspaceFolder, workspaceSpace, workspaceSpaceIds } from "./projects.js";
 import { faviconOf, keepFavicon } from "./favicons.js";
 import { wantsOnboarding, openOnboarding } from "./onboarding.js";
+import { videoEditor, readVideoState } from "./videoaddon.js";
+
+// Selecting text in a box inside a draggable row (a task being edited, a note's line) must select, not drag the row:
+// the row stops being draggable from the press until the release.
+document.addEventListener("pointerdown", (e) => {
+  const ed = e.target.closest && e.target.closest("input, textarea, [contenteditable=''], [contenteditable='true'], .cm-editor");
+  const row = ed && ed.parentElement && ed.parentElement.closest("[draggable='true']");
+  if (!row) return;
+  row.draggable = false;
+  const back = () => { if (row.draggable === false) row.draggable = true; removeEventListener("pointerup", back, true); removeEventListener("pointercancel", back, true); };
+  addEventListener("pointerup", back, true); addEventListener("pointercancel", back, true);
+}, true);
 /** Copies text and says so - or says it could not (a copy that fails is not announced as done). */
 function copyOut(text, msg) { navigator.clipboard.writeText(text).then(() => toast(msg, { ms: 1600 }), () => toast("Could not copy", { kind: "error" })); }
 
@@ -423,8 +435,9 @@ async function start() {
 
   // What a note editor needs; `ed()` is that editor (the main one or the split's).
   const noteEditorOptions = (ed, scroller, own) => ({
+    searchAll: (query) => app.openSearch({ query }),
     // note ids on: the header's id (and tags, kept in the Tags panel) out of the way
-    hideMeta: () => app.settings.noteIds !== false,
+    hideMeta: () => !(app.noteIds && app.noteIds.answered() === false),
     // right-click › Link to a note…: the note found by name, its link written at the caret
     pickLink: (put) => app.pickNote({ title: "Link to…", places: true, onPick: async (p, at) => put(await app.linkTo(p, at)) }),
     scroller,
@@ -1671,14 +1684,14 @@ async function start() {
   }
   const views = {};
   const mounts = { home: mountHome, tasks: mountTasks, habits: mountHabits, calendar: mountCalendar, // the Settings page loads on first use (its defaults are in settingsdata.js, read at start); a group asked for before it is up waits
-    settings: (a, el) => { let v = null; let want = null; const ready = import("./settings.js").then((m) => { v = m.mountSettings(a, el); if (want) v.show(want); }); return { show: (o) => (v ? v.show(o) : ((want = o || want), ready)) }; },
+    settings: (a, el) => { let v = null; let want = null; const ready = import("./settings.js").then((m) => { v = m.mountSettings(a, el); if (want) v.show(want); }); return { ai: (host) => ready.then(() => v.ai(host)), show: (o) => (v ? v.show(o) : ((want = o || want), ready)) }; },
     focus: mountAreas, timer: mountTimer,
     // the graph and the workout load on first use (about 230 KB that a start without them never reads)
     graph: (a, el) => { let v = null; const ready = import("./graph.js").then((m) => { v = m.mountGraph(a, el); el.prepend(h("h1", { class: "sr-only", text: "Graph" })); if (!el.hidden) v.show(); }); return { show: (o) => (v ? v.show(o) : ready) }; },
     fit: (a, el) => { let v = null; let want = null; const ready = import("./fitview.js").then((m) => { v = m.mountFit(a, el); v.show(want || {}); }); return { show: (o) => (v ? v.show(o) : ((want = o || want), ready)) }; },
     // the assistant loads on first use; what was asked of it before it was up waits for it
     // the AI home: the box, then Chat (the Assistant), Activity, Skills, Access, Setup
-    assistant: (a, el) => { let v = null; let wait = null; const ready = import("./aihome.js").then((m) => { v = m.mountAiHome(a, el); if (wait) v.ask(wait); else v.show(); }); return { show: () => (v ? v.show() : ready), ask: (o) => (v ? v.ask(o) : (wait = o)), adopt: (m) => (v ? v.adopt(m) : ready.then(() => v.adopt(m))), project: (o) => (v ? v.project(o) : ready.then(() => v.project(o))) }; },
+    assistant: (a, el) => { let v = null; let wait = null; const ready = import("./aihome.js").then((m) => { v = m.mountAiHome(a, el); if (wait) v.ask(wait); else v.show(); }); return { show: () => (v ? v.show() : ready), ask: (o) => (v ? v.ask(o) : (wait = o)), adopt: (m) => (v ? v.adopt(m) : ready.then(() => v.adopt(m))), project: (o) => (v ? v.project(o) : ready.then(() => v.project(o))), open: (id) => (v ? v.open(id) : ready.then(() => v.open(id))) }; },
     // a project seen as a whole: its brief, files, map, board, tasks and chats (projectroom.js)
     room: (a, el) => { let v = null; let wait = null; const ready = import("./projectroom.js").then((m) => { v = m.mountRoom(a, el); v.open(...(wait || [])); }); return { show: () => (v ? v.show() : ready), open: (f, l) => (v ? v.open(f, l) : (wait = [f, l])) }; },
     // a space's project: find and replace across a folder, go to file, git
@@ -4806,6 +4819,8 @@ Click to copy the path · right-click for the name`,
   app.goTo = (l) => navigate(l);
   app.openThemes = () => { app.storeTab = "themes"; app.openView("plugins"); };
   /** Settings, unfolded and scrolled to one of its groups. */
+  /** The AI settings, put into the Assistant's own Settings tab. */
+  app.settingsAi = (host) => (views.settings = views.settings || mounts.settings(app, viewEl("settings"))).ai(host);
   app.openSettings = (group) => { app.openView("settings"); views.settings.show({ group }); };
   /** The Workout view on a tab or a day: { tab, day }. */
   app.showFit = (o) => { app.openView("fit"); views.fit.show(o || {}); };
@@ -4860,6 +4875,8 @@ Click to copy the path · right-click for the name`,
     const v = views.assistant;
     if (v && v.project) v.project(opts);
   };
+  /** A chat in the AI home by its id, open or closed. */
+  app.openChat = (id) => { app.openView("assistant"); views.assistant.open(id); };
   /** The project room, on a project folder (or the one it was on). */
   app.openRoom = (folder, lens) => {
     // a workspace opens in its own space first - its tabs, back on the one you left it at;
@@ -5573,13 +5590,14 @@ Click to copy the path · right-click for the name`,
   /** For a skill writing to {{daily}}: today's section of the yearly note, or null with one note a day. */
   app.underToday = (content, block) => (yearly() ? underDay(content, new Date(), block) : null);
 
+  /** A line at the end of today's note. -> its undo */
   app.appendToDaily = async (text) => {
     if (yearly()) {
       const { p, sec } = await yearlyNote(new Date());
       const next = underDay(sec.lines.join("\n"), new Date(), `- ${text}`);
       app.vault.write(p, next);
       editor.applyExternal(p, next);
-      return;
+      return takeBack(p, `- ${text}`);
     }
     const p = await ensureNoteAt(app.dailyPath(dayKey()), dailyStart(dayKey()).text);
     await flushSave(p);
@@ -5587,6 +5605,18 @@ Click to copy the path · right-click for the name`,
     const next = base.replace(/\s*$/, "") + `\n- ${text}\n`;
     app.vault.write(p, next);
     editor.applyExternal(p, next);
+    return takeBack(p, `- ${text}`);
+  };
+  /** The undo of a line added to a note: the last one that still reads the same goes, the rest stays as it is now. */
+  const takeBack = (p, line) => async () => {
+    await flushSave(p);
+    const lines = (editor.content(p) ?? (app.vault.get(p) || {}).content ?? "").split("\n");
+    const i = lines.lastIndexOf(line);
+    if (i < 0) return false;
+    lines.splice(i, 1);
+    app.vault.write(p, lines.join("\n"));
+    editor.applyExternal(p, lines.join("\n"));
+    return true;
   };
 
   /* ── habits ───────────────────────────────────────────────────────────── */
@@ -6111,7 +6141,7 @@ Click to copy the path · right-click for the name`,
     // Sketch is vector on an endless board; Draw is a raster canvas with
     // layers. The sheet explains both and picks the canvas size (paintmode.js).
     { id: "new-drawing", name: "New drawing…", icon: "palette", run: () => import("./paintmode.js").then((m) => m.newDrawing(app, { anchor: $("#tabs .tab-new") })) },
-    { id: "new-video", name: "New video project (reels, memes)", icon: "film", when: () => !(app.settings.navHidden || []).includes("video"), run: () => import("./videoedit.js").then((m) => m.newVideo(app)) },
+    { id: "new-video", name: "New video project (reels, memes)", icon: "film", when: () => !(app.settings.navHidden || []).includes("video"), run: () => videoEditor(app).then((m) => m && m.newVideo(app)) },
     { id: "studio-photo", name: "Open a photo in Studio…", icon: "image", run: () => import("./paintexport.js").then((m) => m.libraryDialog(app, { tab: "photos" })) },
     { id: "studio-library", name: "Drawings and photos…", icon: "grid", run: () => import("./paintexport.js").then((m) => m.libraryDialog(app, {})) },
 
@@ -6177,7 +6207,7 @@ Click to copy the path · right-click for the name`,
     { id: "fit-fasting", name: "Workout: Fasting", icon: "clock", run: () => { app.openView("fit"); views.fit.show({ tab: "fasting" }); } },
     { id: "focus", name: "Go to Focus (life priorities)", keys: "Alt 5", icon: "focus", run: () => app.openView("focus") },
     { id: "jev-suggest", name: "Suggest a folder and tags for this note (Jev)", icon: "sparkles", run: () => app.jev.suggestNote(app.lastNotePath && app.lastNotePath()) },
-    { id: "ai-quick", name: "Ask or do anything - the AI box", keys: "Ctrl Shift A", icon: "sparkles", run: () => import("./aihome.js").then((m) => m.openQuick(app)) },
+    { id: "ai-quick", name: "Ask or do anything - the AI box", keys: "Ctrl Shift A", icon: "sparkles", run: () => import("./aiquick.js").then((m) => m.openQuick(app)) },
     { id: "skills", name: "Skills: run one, see what they did, make a new one", icon: "bolt", run: () => app.skills.panel() },
     { id: "skill-ask", name: "Ask for something - Jev picks the skill that does it", icon: "sparkles", run: () => app.skills.ask() },
     { id: "skill-new", name: "New skill", icon: "plus", run: () => app.skills.newSkill() },
@@ -6186,6 +6216,7 @@ Click to copy the path · right-click for the name`,
     { id: "timer", name: "Go to Timer", keys: "Alt 6", icon: "clock", run: () => app.openView("timer") },
     // found only by scrolling the Timer page before: the palette leads there too
     { id: "desk-breaks", name: "Breaks that move you - exercises, eyes and water in Timer breaks (presets, your own)", icon: "dumbbell", run: () => { app.openView("timer"); requestAnimationFrame(() => { const c = document.querySelector(".db-panel"); if (c) c.scrollIntoView({ block: "start", behavior: "smooth" }); }); } },
+    { id: "fast", name: "Start or end a fast", icon: "clock", run: () => app.deskBreaks && app.deskBreaks.toggleFast() },
     { id: "desk-break-now", name: "Take a break now - an exercise, eyes, water", icon: "dumbbell", run: () => app.deskBreaks && app.deskBreaks.start(true) },
     { id: "pomo-toggle", name: "Start / pause timer", keys: "Alt P", icon: "clock", run: () => app.pomo.toggle() },
     { id: "pomo-skip", name: "Skip focus timer to next phase", icon: "forward", run: () => app.pomo.skip() },
@@ -6316,6 +6347,7 @@ Click to copy the path · right-click for the name`,
     Promise.resolve(app.plugins.refresh()).finally(() => setTimeout(() => { try { localStorage.removeItem(PLUGINS_STARTING); } catch {} }, 10000));
   };
   app.startPlugins = startPlugins;
+  readVideoState(app); // is the video editor here? Its buttons show by it
   let pluginsStuck = false;
   try { pluginsStuck = !!localStorage.getItem(PLUGINS_STARTING); localStorage.removeItem(PLUGINS_STARTING); } catch {}
   setTimeout(async () => {
@@ -6390,6 +6422,12 @@ Click to copy the path · right-click for the name`,
       const n = +e.code.slice(5);
       return activate(n === 9 ? tabs.length - 1 : n - 1);
     }
+    // a note in front and the keys still on the tree, a tab or the title: Ctrl+F and Ctrl+H are the note's all the same
+    if ((combo === "Ctrl+KeyF" || combo === "Ctrl+KeyH") && !e.defaultPrevented && !at(".cm-editor, #overlay-root") && !document.querySelector(".menu, .pal, dialog[open]")) {
+      const cmd2 = combo === "Ctrl+KeyF" ? "find" : "replace";
+      const pane = at(".split") && split.panes.find((p) => p.el.contains(e.target));
+      if (pane ? pane.find(cmd2) : inNote()) { e.preventDefault(); e.stopPropagation(); if (!pane) editor.run(cmd2); return; }
+    }
     // Ctrl+F outside a note's editor: the find box of whatever is open (a sheet, an archive, Settings, the Player...),
     // one rule instead of each view hooking it - a view that handles Ctrl+F itself has already taken the key
     if (combo === "Ctrl+KeyF" && !e.defaultPrevented && !at(".cm-editor") && findBoxHere(e.target)) { e.preventDefault(); return; }
@@ -6412,6 +6450,8 @@ Click to copy the path · right-click for the name`,
     // AltGr+O), which no Ctrl+Alt shortcut may take
     if (e.getModifierState && e.getModifierState("AltGraph")) return;
     if (canvasKey(id)) return;
+    // Alt+arrows step through projects in the AI box and its card
+    if (/^(back|forward)$/.test(id) && at(".aq-pop, .aip")) return;
     // a command that cannot run here (one for notes, outside a note) leaves its key to whatever has the focus
     const cmd = app.commands.find((x) => x.id === id);
     // Ctrl+F outside a note: the find box of whatever is open (a sheet, an archive, a PDF's, Settings', the Player's...),
@@ -6601,6 +6641,8 @@ Click to copy the path · right-click for the name`,
     const root = $("#app");
     root.classList.add("is-phone");
     document.documentElement.classList.add("is-phone"); // toasts and dialogs sit outside #app
+    // an iPhone leaves bare strips above and below the page unless it asks for the whole screen (the bars already keep clear of the notch)
+    if (/iPhone|iPad/i.test(navigator.userAgent)) document.querySelector('meta[name="viewport"]').content += ", viewport-fit=cover";
     // commands only a computer can carry out (a tray, window zoom, Explorer, tabs, a second window) are not offered
     const COMPUTER_ONLY = new Set(["to-tray", "zoom-window-reset", "reveal", "pin-tab", "read-script", "phone"]);
     for (const c of app.commands) if (COMPUTER_ONLY.has(c.id)) c.when = () => false;
@@ -6670,8 +6712,8 @@ Click to copy the path · right-click for the name`,
     arm();
     let leaving = 0;
     window.addEventListener("popstate", () => {
-      const dlg = document.querySelector("#overlay-root > *");
-      if (dlg) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      const dlg = [...document.querySelectorAll("#overlay-root > :not([hidden]):not(.aip-bubble)")].pop(); // the chat bubble stays: it is not in the way
+      if (dlg) dlg.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       else if (sheetEl.classList.contains("is-open")) sheet(false);
       else if (app.settings.sidebar) drawer(false);
       else if (document.activeElement && document.activeElement.closest && document.activeElement.closest(".cm-content")) document.activeElement.blur();
@@ -7121,6 +7163,7 @@ Click to copy the path · right-click for the name`,
     if (!boot.hidden) host.win.show();
     // a first start: the short welcome (language, look, three keys), skippable at every step
     if (!boot.hidden && wantsOnboarding(app)) openOnboarding(app);
+    else if (!boot.hidden) app.noteIds.ask(); // ids in the linked notes' headers: asked once for a vault, before any is written
     host.trace(`first paint ${performance.now().toFixed(0)} ms after page start (app ${app.bootMs.toFixed(0)} ms, rust boot ${(boot.ms || 0).toFixed(1)} ms)`);
     if (cur().kind === "note") editor.focus();
     console.info(`Leonote ready in ${app.bootMs.toFixed(1)} ms (rust boot ${(boot.ms || 0).toFixed(1)} ms, ${app.vault.notes.size} notes, ${app.tasks.all.length} tasks)`);

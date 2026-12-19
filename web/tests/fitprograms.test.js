@@ -1,7 +1,7 @@
 // Programs: templates unfold into sessions, and the log says how far along each is.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TEMPLATES, EXERCISES, GROUPS, exerciseInfo, exerciseNames, buildProgram, blankProgram, blankSession, blankLine, sessionProgress, programProgress, lineLabel } from "../fitprograms.js";
+import { TEMPLATES, EXERCISES, GROUPS, exerciseInfo, exerciseNames, buildProgram, blankProgram, blankSession, blankLine, sessionProgress, programProgress, finishPlanned, reopenPlanned, lineLabel } from "../fitprograms.js";
 import { keyOf } from "../fit.js";
 
 test("the library is tidy: every exercise in a known group, every template line in the library", () => {
@@ -64,4 +64,23 @@ test("progress is read off the day's sets", () => {
   assert.equal(lineLabel({ sets: 3, reps: 8 }), "3 × 8");
   assert.equal(lineLabel({ sets: 2, dur: 30 }), "2 × 30 s");
   assert.equal(lineLabel({ sets: 1, dist: 5, dur: 1680 }), "5 km in 28 min");
+});
+
+test("sets logged anywhere finish the day's planned session, and taking one back opens it again", () => {
+  const line = (ex, sets) => ({ id: ex, ex, sets, reps: 10 });
+  const set = (id, ex, day = "2026-12-17") => ({ id, ex, t: day + "T10:00:00" });
+  const d = { program: "p", programs: [{ id: "p", name: "P", sessions: [{ id: "a", name: "A", done: null, exercises: [line("Push-ups", 2)] }, { id: "b", name: "B", done: null, exercises: [line("Squats", 1)] }] }],
+    sets: [set("1", "push ups"), set("2", "Squats", "2026-12-16")] };
+  assert.equal(finishPlanned(d, "2026-12-17").length, 0); // one of two
+  d.sets.push(set("3", "Push-ups"));
+  assert.deepEqual(finishPlanned(d, "2026-12-17").map((s) => s.id), ["a"]);
+  assert.equal(d.programs[0].sessions[0].done, "2026-12-17");
+  assert.equal(finishPlanned(d, "2026-12-17").length, 0); // once
+  d.sets.pop();
+  assert.equal(reopenPlanned(d, "2026-12-17", "Push-ups"), 1);
+  assert.equal(d.programs[0].sessions[0].done, null);
+  // no program: the plan written for that day only
+  const f = { programs: [], free: { "2026-12-10": { id: "o", on: "2026-12-10", exercises: [line("Push-ups", 1)] } }, sets: [set("1", "Push-ups")] };
+  assert.equal(finishPlanned(f, "2026-12-17").length, 0);
+  assert.equal(finishPlanned({ sets: [] }, "2026-12-17").length, 0); // a log with no plans at all
 });

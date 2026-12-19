@@ -109,10 +109,10 @@ test("the Assistant and Graph pages have a page heading for a screen reader (hid
   assert.ok(/\.sr-only \{[^}]*clip-path: inset\(50%\)/.test(rd("styles/app.css")));
 });
 
-test("Ask AI (Ctrl+Shift+A) opens: the dialog role sits on its .aq-pop box, not on quickBox's result (an object, not an element)", () => {
-  const s = readFileSync(new URL("../aihome.js", import.meta.url), "utf8");
-  assert.ok(/h\("div", \{ class: "aq-pop", role: "dialog", "aria-modal": "true" \}/.test(s));
-  assert.ok(!/const box = quickBox\([^\n]*\n\s*box\.setAttribute/.test(s));
+test("the AI box (Ctrl+Shift+A) is a named dialog, and an empty one sends nothing on a stray Enter", () => {
+  const s = readFileSync(new URL("../aiquick.js", import.meta.url), "utf8");
+  assert.ok(/class: "aq-pop", role: "dialog", "aria-modal": "true", "aria-label"/.test(s));
+  assert.ok(/at = kind === "empty" \? -1 : 0/.test(s));
 });
 
 test("a narrow window: the file list takes at most 40% of it, and the title bar follows the same cap", () => {
@@ -473,4 +473,10 @@ test("the calendar opens on the month and day last looked at (kept on this compu
   const js = readFileSync(new URL("../calendarview.js", import.meta.url), "utf8");
   assert.ok(js.includes('const KEEP = "leonote.cal.at"') && /function paintMonth\(\) \{\n\s+remember\(\);/.test(js) && /function paintSel\(keepFound = false\) \{\n\s+remember\(\);/.test(js));
   assert.ok(/let ym = \/\^\\d\{4\}-\\d\\d\$\/\.test\(kept\.ym\)/.test(js), "a damaged value falls back to this month");
+});
+
+test("the small window hands the break to the desktop card", () => {
+  const db = readFileSync(new URL("../deskbreak.js", import.meta.url), "utf8");
+  assert.ok(db.includes('if (k === "compact") toSide();') && db.includes("const unseen = S.compact || await"));
+  assert.ok(db.includes("if (pop && !S.compact) popClose();"), "a click on the small window leaves the desktop card up");
 });

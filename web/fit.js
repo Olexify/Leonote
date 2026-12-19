@@ -169,6 +169,18 @@ const ms = (iso) => new Date(iso).getTime();
 export const fastHours = (f, now = Date.now()) => Math.max(0, ((f.end ? ms(f.end) : now) - ms(f.start)) / 3600000);
 export const openFast = (fasts) => (fasts || []).find((f) => f.start && !f.end) || null;
 
+/** Fasting is shown on the break cards and the Timer page: as set, else by itself once three were started in six weeks. */
+export const fastShown = (set, fasts, now = Date.now()) => (typeof set === "boolean" ? set : (fasts || []).filter((f) => f.start && now - ms(f.start) < 42 * 86400000).length >= 3);
+/** The fast now, in words for a small row: { on, label, sub, pct }. */
+export function fastNow(fasts, goal, now = Date.now()) {
+  const o = openFast(fasts);
+  if (!o) return { on: false, label: "Fasting", sub: `${goal} h goal`, pct: 0 };
+  const hrs = fastHours(o, now);
+  return { on: true, label: "Fasting", sub: hrs >= goal ? `${fmtHours(hrs)} - past your ${goal} h` : `${fmtHours(hrs)} of ${goal} h`, pct: Math.min(100, Math.round((hrs / goal) * 100)) };
+}
+/** Longer than this and it was most likely never ended. */
+export const FAST_FORGOTTEN = 72;
+
 /** Finished fasts: how many, the average and the longest, and the run of days ending today with a fast at least `goal` hours long. */
 export function fastStats(fasts, goal, today) {
   const done = (fasts || []).filter((f) => f.start && f.end);
@@ -194,4 +206,7 @@ export function fmtDur(sec) {
   if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
   return s ? `${m}m ${String(s).padStart(2, "0")}s` : `${m} min`;
 }
+const fmtN = (n) => (Math.round(n * 10) / 10).toLocaleString();
+/** A set as people read it: "10 reps · 50 kg", "5 km · 28 min". */
+export const setLabel = (s) => [s.reps ? `${s.reps} reps` : "", s.w ? `${fmtN(s.w)} ${s.unit}` : "", s.dist ? `${fmtN(s.dist)} ${s.dunit}` : "", s.dur ? fmtDur(s.dur) : ""].filter(Boolean).join(" · ");
 export const fmtHours = (hrs) => { const h = Math.floor(hrs), m = Math.round((hrs - h) * 60); return m === 60 ? `${h + 1}h 00m` : `${h}h ${String(m).padStart(2, "0")}m`; };

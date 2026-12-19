@@ -22,7 +22,7 @@ pub struct Manifest { pub id: String, pub name: String, pub version: String, pub
 
 /// One row of a list, checked. `verified`: the official list marks this very version and sha256; `trusted`: it marked an earlier version. A list the user added marks nothing.
 #[derive(Clone, Debug)]
-pub struct Listed { id: String, name: String, author: String, description: String, repo: String, version: String, zip: String, sha256: String, permissions: Vec<String>, verified: bool, trusted: Option<String>, stars: u64, pictures: Vec<String>, from: Option<String> }
+pub struct Listed { id: String, name: String, author: String, description: String, repo: String, version: String, zip: String, sha256: String, permissions: Vec<String>, verified: bool, trusted: Option<String>, stars: u64, pictures: Vec<String>, preview: Option<String>, about: String, from: Option<String> }
 
 /* ── what may be written in a plugin.json or the list ── */
 
@@ -378,11 +378,19 @@ fn repo_ok(r: &str) -> bool {
     let p: Vec<&str> = r.split('/').collect();
     p.len() == 2 && p.iter().all(|x| !x.is_empty() && *x != "." && *x != ".." && x.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')))
 }
-/// Up to three pictures for the card, each a raw file of the plugin's own repository by https; anything else is left
-/// out (the row itself stays). The app fetches them only when someone asks to see them.
-fn pictures(v: &Value, repo: &str) -> Vec<String> {
+/// A picture of the plugin: a raw file of its own repository by https, or a path in it ("pictures/1.webp", read at `at`).
+fn picture(p: &str, repo: &str, at: &str) -> Option<String> {
+    let full = if p.contains(':') || p.starts_with('/') { p.to_string() } else { format!("https://raw.githubusercontent.com/{repo}/{at}/{p}") };
     let own = format!("/{}/", repo.to_lowercase());
-    v["pictures"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter(|p| p.len() <= 500 && tauri::Url::parse(p).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("raw.githubusercontent.com") && u.port().is_none() && u.username().is_empty() && u.password().is_none() && u.query().is_none() && u.path().to_lowercase().starts_with(&own) && !u.path().contains(".."))).take(3).map(String::from).collect()).unwrap_or_default()
+    (full.len() <= 500 && !p.contains("..") && tauri::Url::parse(&full).is_ok_and(|u| u.scheme() == "https" && u.host_str() == Some("raw.githubusercontent.com") && u.port().is_none() && u.username().is_empty() && u.password().is_none() && u.query().is_none() && u.path().to_lowercase().starts_with(&own) && !u.path().contains(".."))).then_some(full)
+}
+/// What the card shows besides its row: up to three pictures, the small one for the list, and a longer text. Anything
+/// that cannot be used is left out (the row itself stays).
+fn extras(v: &Value, repo: &str, at: &str) -> (Vec<String>, Option<String>, String) {
+    let pics = v["pictures"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).filter_map(|p| picture(p, repo, at)).take(3).collect()).unwrap_or_default();
+    // each line is held to what any shown text is, so nothing in it can turn around or hide
+    let about: Vec<String> = v["about"].as_str().unwrap_or("").lines().filter(|l| !l.trim().is_empty()).take(40).filter_map(|l| text(&json!({ "l": l }), "l", 400).ok()).collect();
+    (pics, v["preview"].as_str().and_then(|p| picture(p, repo, at)), about.join("\n"))
 }
 /// From that repository's own releases, by https, nowhere else.
 fn zip_ok(zip: &str, repo: &str) -> bool {
@@ -399,8 +407,8 @@ fn entry(v: &Value, from: Option<&str>) -> Result<Listed, String> {
     let mark = if from.is_none() { v["verified"]["version"].as_str().filter(|m| valid_version(m)) } else { None };
     let verified = mark == Some(&version) && v["verified"]["sha256"].as_str().is_some_and(|s| s.eq_ignore_ascii_case(&sha256));
     let trusted = mark.filter(|m| !verified && older(m, &version)).map(String::from);
-    let pics = pictures(v, &repo);
-    Ok(Listed { id, name: text(v, "name", 60)?, author: text(v, "author", 60)?, description: text(v, "description", 300)?, repo, version, zip, sha256, permissions: permissions(v)?, verified, trusted, stars: v["stars"].as_u64().unwrap_or(0), pictures: pics, from: from.map(String::from) })
+    let (pictures, preview, about) = extras(v, &repo, "HEAD");
+    Ok(Listed { id, name: text(v, "name", 60)?, author: text(v, "author", 60)?, description: text(v, "description", 300)?, repo, version, zip, sha256, permissions: permissions(v)?, verified, trusted, stars: v["stars"].as_u64().unwrap_or(0), pictures, preview, about, from: from.map(String::from) })
 }
 /// Is version a older than version b? Numbers with dots.
 pub fn older(a: &str, b: &str) -> bool {
@@ -430,9 +438,66 @@ pub fn list_date(bytes: &[u8]) -> Option<String> {
     let d = v["updated"].as_str()?;
     (d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() })).then(|| d.to_string())
 }
+/// What the official list says about everything else: the plugins it names, and whom it blocks
+/// (`"blocked": ["owner", "owner/repo"]`), so one line there hides a plugin from every list and stops new installs.
+#[derive(Clone, Debug, Default)]
+struct Official { listed: Vec<(String, String)>, blocked: Vec<String> }
+impl Official {
+    fn read(bytes: &[u8]) -> Result<Official, String> {
+        let v: Value = serde_json::from_slice(bytes).map_err(|_| "The plugin list could not be read.".to_string())?;
+        Ok(Official {
+            listed: parse_list(bytes, None)?.into_iter().map(|l| (l.id, l.repo.to_lowercase())).collect(),
+            blocked: v["blocked"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).map(|x| x.trim().to_lowercase()).collect()).unwrap_or_default(),
+        })
+    }
+    fn blocks(&self, repo: &str) -> bool {
+        let repo = repo.to_lowercase();
+        self.blocked.iter().any(|b| *b == repo || repo.split('/').next() == Some(b.as_str()))
+    }
+}
+
+/* ── community: public repositories whose author gave them the topic leonote-plugin; nobody looked at them ── */
+
+const SEARCH_URL: &str = "https://api.github.com/search/repositories?q=topic:leonote-plugin&sort=stars&order=desc&per_page=100&page=";
+
+/// GitHub's answer as cards: what is blocked, archived or already on the official list is left out.
+fn community_rows(bytes: &[u8], official: &Official) -> Result<Vec<Value>, String> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| "GitHub's answer could not be read.".to_string())?;
+    Ok(v["items"].as_array().ok_or("GitHub's answer could not be read.")?.iter().filter_map(|i| {
+        let repo = text(i, "full_name", 140).ok().filter(|r| repo_ok(r))?;
+        if i["archived"] == true || i["disabled"] == true || official.blocks(&repo) || official.listed.iter().any(|(_, r)| *r == repo.to_lowercase()) { return None; }
+        let day = i["pushed_at"].as_str().and_then(|d| d.get(..10)).filter(|d| d.bytes().all(|b| b.is_ascii_digit() || b == b'-')).unwrap_or("");
+        Some(json!({ "id": repo, "repo": repo, "name": text(i, "name", 100).ok()?, "description": text(i, "description", 400).unwrap_or_default(), "stars": i["stargazers_count"].as_u64().unwrap_or(0), "day": day, "community": true, "report": report_url(&repo) }))
+    }).collect())
+}
+/// The zip of a repository's latest release: its tag, address and the SHA-256 GitHub gives for it.
+fn release_zip(bytes: &[u8], repo: &str) -> Result<(String, String, String), String> {
+    let v: Value = serde_json::from_slice(bytes).map_err(|_| "GitHub's answer could not be read.".to_string())?;
+    let tag = v["tag_name"].as_str().filter(|t| !t.is_empty() && t.len() <= 100 && !t.contains("..") && t.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))).ok_or("The name of its release has characters Leonote does not take.")?;
+    let zip = v["assets"].as_array().and_then(|a| a.iter().find(|x| x["name"].as_str().is_some_and(|n| n.to_lowercase().ends_with(".zip")))).ok_or("Its latest release has no zip file to install.")?;
+    let url = zip["browser_download_url"].as_str().filter(|u| zip_ok(u, repo)).ok_or("Its zip file is not from its own repository (it may have been renamed or moved).")?;
+    let sha = zip["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).filter(|s| sha_ok(s)).ok_or("GitHub gives no fingerprint for its zip file, so it cannot be checked after the download.")?;
+    Ok((tag.into(), url.into(), sha.to_lowercase()))
+}
+/// A repository's plugin as a row to install. It cannot pass for one on the official list.
+fn community_entry(m: Manifest, repo: &str, zip: String, sha256: String, official: &Official) -> Result<Listed, String> {
+    if official.listed.iter().any(|(id, _)| *id == m.id) { return Err(format!("It calls itself \"{}\", the id of a plugin on Leonote's list. It cannot be installed from here.", m.id)); }
+    Ok(Listed { id: m.id, name: m.name, author: m.author, description: m.description, repo: repo.into(), version: m.version, zip, sha256, permissions: m.permissions, verified: false, trusted: None, stars: 0, pictures: Vec::new(), preview: None, about: String::new(), from: None })
+}
+/// GitHub's refusals in plain words.
+fn github_words(e: String, missing: &str) -> String {
+    if e.contains("status code 404") { missing.into() }
+    else if e.contains("status code 403") || e.contains("status code 429") { "GitHub answers only so many questions an hour from one connection. Try again later.".into() }
+    else { e }
+}
+
+/// The list's own issue page: a report goes to Leonote's maker, who can block it, not to the plugin's author.
+fn report_url(what: &str) -> String {
+    tauri::Url::parse_with_params(ISSUES_URL, &[("title", format!("Report: {what}"))]).map(|u| u.to_string()).unwrap_or_default()
+}
 fn list_row(l: &Listed) -> Value {
-    let report = tauri::Url::parse_with_params(ISSUES_URL, &[("title", format!("Report: {} {}", l.id, l.version))]).map(|u| u.to_string()).unwrap_or_default();
-    json!({ "id": l.id, "name": l.name, "author": l.author, "description": l.description, "repo": l.repo, "version": l.version, "words": all_words(&l.permissions), "verified": l.verified, "trusted": l.trusted, "from": l.from, "stars": l.stars, "pictures": l.pictures, "report": report })
+    let report = report_url(&format!("{} {} ({})", l.id, l.version, l.repo));
+    json!({ "id": l.id, "name": l.name, "author": l.author, "description": l.description, "repo": l.repo, "version": l.version, "words": all_words(&l.permissions), "verified": l.verified, "trusted": l.trusted, "from": l.from, "stars": l.stars, "pictures": l.pictures, "preview": l.preview, "about": l.about, "report": report })
 }
 
 /* ── net ── */
@@ -470,6 +535,18 @@ fn fetch_listed(url: &str, hosts: &[String]) -> Result<Value, String> {
 /* ── the commands ── */
 
 static LISTED: Mutex<Vec<Listed>> = Mutex::new(Vec::new());
+static COMMUNITY: Mutex<Vec<Listed>> = Mutex::new(Vec::new());
+static OFFICIAL: Mutex<Option<Official>> = Mutex::new(None);
+
+/// The official list as last read; read now when it was not, or when asked. Without it nothing from the community is
+/// shown or installed: who is blocked would not be known.
+fn official(again: bool) -> Result<Official, String> {
+    let have = OFFICIAL.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let (Some(o), false) = (have, again) { return Ok(o); }
+    let o = Official::read(&crate::webext::fetch(LIST_URL, 4 << 20).map_err(|_| "The plugin list could not be loaded.".to_string())?)?;
+    *OFFICIAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(o.clone());
+    Ok(o)
+}
 
 #[tauri::command]
 pub async fn plugin_list(state: tauri::State<'_, crate::AppState>) -> Result<Vec<Value>, String> { Ok(list(&base(&state)?)) }
@@ -499,13 +576,15 @@ pub async fn plugin_search(sources: Option<Vec<String>>) -> Result<Value, String
             let Some(at) = (if from.is_some() { source_url(&url) } else { Some(url.clone()) }) else { failed.push(url); continue };
             let Ok(bytes) = crate::webext::fetch(&at, 4 << 20) else { failed.push(from.unwrap_or_default()); continue };
             let Ok(got) = parse_list(&bytes, from.as_deref()) else { failed.push(from.unwrap_or_default()); continue };
+            if from.is_none() { if let Ok(o) = Official::read(&bytes) { *OFFICIAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(o); } }
+            let blocks = OFFICIAL.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default();
             let date = list_date(&bytes);
             // themes are colours only: the page checks each one (themes.js) before it is kept or used
             if let Some(t) = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| v["themes"].as_array().cloned()) {
                 for mut t in t.into_iter().take(200) { if t.is_object() { t["from"] = json!(from); themes.push(t); } }
             }
             for l in got {
-                if rows.iter().any(|r| r.id == l.id) { continue; }
+                if blocks.blocks(&l.repo) || rows.iter().any(|r| r.id == l.id) { continue; }
                 let mut r = list_row(&l); r["updated"] = json!(date); out.push(r);
                 rows.push(l);
             }
@@ -521,7 +600,54 @@ pub async fn plugin_search(sources: Option<Vec<String>>) -> Result<Value, String
 pub async fn plugin_install_listed(app: tauri::AppHandle, id: String, state: tauri::State<'_, crate::AppState>) -> Result<Option<String>, String> {
     let base = base(&state)?;
     let l = LISTED.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|l| l.id == id).cloned().ok_or("Open the search again: that plugin is not on the list")?;
-    tauri::async_runtime::spawn_blocking(move || install_zip(&base, &crate::webext::fetch(&l.zip, MAX_BYTES)?, &l, |t| crate::grant::ask(&app, "Install a plugin", t))).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || download(&app, &base, &l)).await.map_err(|e| e.to_string())?
+}
+
+/// A page of the repositories with the topic, most stars first; asked for only by opening Community, Show more or Refresh.
+#[tauri::command]
+pub async fn plugin_community(page: u32) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let page = page.clamp(1, 10); // GitHub gives the first 1000
+        let o = official(page == 1)?;
+        let bytes = crate::webext::fetch(&format!("{SEARCH_URL}{page}"), 8 << 20).map_err(|e| github_words(e, "GitHub's search could not be reached."))?;
+        let total = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| v["total_count"].as_u64()).unwrap_or(0);
+        Ok(json!({ "rows": community_rows(&bytes, &o)?, "more": page < 10 && total > u64::from(page) * 100 }))
+    }).await.map_err(|e| e.to_string())?
+}
+
+/// One repository's plugin, read when its card is opened: its latest release, and the plugin.json of that release.
+#[tauri::command]
+pub async fn plugin_community_open(repo: String) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !repo_ok(&repo) { return Err("That is not a GitHub repository".into()); }
+        let o = official(false)?;
+        if o.blocks(&repo) { return Err(BLOCKED.into()); }
+        let (tag, zip, sha) = release_zip(&crate::webext::fetch(&format!("https://api.github.com/repos/{repo}/releases/latest"), 4 << 20).map_err(|e| github_words(e, "It has no release to install yet."))?, &repo)?;
+        let file = crate::webext::fetch(&format!("https://raw.githubusercontent.com/{repo}/refs/tags/{tag}/plugin.json"), 1 << 20).map_err(|e| github_words(e, "It has no plugin.json at its top, so it is not a Leonote plugin."))?;
+        let m = parse_manifest(&file).map_err(|e| format!("Its plugin.json cannot be used: {e}"))?;
+        let mut l = community_entry(m, &repo, zip, sha, &o)?;
+        (l.pictures, l.preview, l.about) = extras(&serde_json::from_slice(&file).unwrap_or_default(), &repo, &format!("refs/tags/{tag}"));
+        let mut row = list_row(&l);
+        row["community"] = json!(true);
+        let mut all = COMMUNITY.lock().unwrap_or_else(|e| e.into_inner());
+        all.retain(|x| x.repo != l.repo);
+        all.push(l);
+        Ok(row)
+    }).await.map_err(|e| e.to_string())?
+}
+/// Every install from GitHub, whichever list named it: not without the official list, as it says who is blocked.
+fn download(app: &tauri::AppHandle, base: &Path, l: &Listed) -> Result<Option<String>, String> {
+    if official(false)?.blocks(&l.repo) { return Err(BLOCKED.into()); }
+    install_zip(base, &crate::webext::fetch(&l.zip, MAX_BYTES)?, l, |t| crate::grant::ask(app, "Install a plugin", t))
+}
+const BLOCKED: &str = "It is on Leonote's list of blocked plugins and cannot be installed.";
+
+/// The plugin whose card was opened, by its repository: the address and fingerprint are the ones read then, not the page's.
+#[tauri::command]
+pub async fn plugin_install_community(app: tauri::AppHandle, repo: String, state: tauri::State<'_, crate::AppState>) -> Result<Option<String>, String> {
+    let base = base(&state)?;
+    let l = COMMUNITY.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|l| l.repo == repo).cloned().ok_or("Open the plugin's card again first")?;
+    tauri::async_runtime::spawn_blocking(move || download(&app, &base, &l)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -578,7 +704,7 @@ mod tests {
         z.finish().unwrap().into_inner()
     }
     fn listed(id: &str, bytes: &[u8], perms: &[&str]) -> Listed {
-        Listed { id: id.into(), name: "Word count".into(), author: "Someone".into(), description: "Counts.".into(), repo: "someone/wc".into(), version: "1.0.0".into(), zip: String::new(), sha256: crate::external::sha256_hex(bytes), permissions: perms.iter().map(|s| s.to_string()).collect(), verified: false, trusted: None, stars: 0, pictures: vec![], from: None }
+        Listed { id: id.into(), name: "Word count".into(), author: "Someone".into(), description: "Counts.".into(), repo: "someone/wc".into(), version: "1.0.0".into(), zip: String::new(), sha256: crate::external::sha256_hex(bytes), permissions: perms.iter().map(|s| s.to_string()).collect(), verified: false, trusted: None, stars: 0, pictures: vec![], preview: None, about: String::new(), from: None }
     }
 
     #[test]
@@ -604,6 +730,50 @@ mod tests {
         assert!(!m.permissions.iter().any(|p| p.starts_with("net:") || p == "notes.write"), "the example asks for what it uses");
         let rows = parse_list(include_bytes!("../../docs/plugins/plugins.template.json"), None).unwrap();
         assert_eq!(rows.len(), 1, "the template's row is usable as it stands");
+    }
+
+    #[test]
+    fn the_community_is_filtered_by_the_official_list_and_cannot_pass_for_it() {
+        let row = json!({ "id": "tags", "name": "Tags", "author": "O", "description": "d", "repo": "Olexify/tags", "version": "1.0.0", "zip": "https://github.com/Olexify/tags/releases/download/v1/t.zip", "sha256": "a".repeat(64), "permissions": [] });
+        let o = Official::read(json!({ "plugins": [row], "blocked": ["BadOwner", "someone/Evil"] }).to_string().as_bytes()).unwrap();
+        assert!(o.blocks("badowner/anything") && o.blocks("Someone/evil") && !o.blocks("someone/good") && !o.blocks("badowner2/x"));
+        assert!(Official::read(b"<html>").is_err(), "no list, nothing shown");
+        let item = |repo: &str, more: Value| { let mut i = json!({ "full_name": repo, "name": "x", "description": "does x", "stargazers_count": 3, "pushed_at": "2026-12-01T10:00:00Z", "archived": false }); for (k, v) in more.as_object().unwrap() { i[k] = v.clone(); } i };
+        let found = json!({ "items": [item("a/good", json!({})), item("a/plain", json!({ "description": null })), item("badowner/x", json!({})), item("someone/evil", json!({})), item("olexify/Tags", json!({})), item("a/old", json!({ "archived": true })), item("a/b/c", json!({})), item("a/turned", json!({ "name": "x\u{202E}y" }))] });
+        let rows = community_rows(found.to_string().as_bytes(), &o).unwrap();
+        assert_eq!(rows.iter().map(|r| r["repo"].as_str().unwrap()).collect::<Vec<_>>(), ["a/good", "a/plain"]);
+        assert_eq!((rows[0]["stars"].as_u64(), rows[0]["day"].as_str()), (Some(3), Some("2026-12-01")));
+        assert!(rows[0]["report"].as_str().unwrap().starts_with(ISSUES_URL), "a report goes to the list, not to the author");
+
+        let m = |id: &str| parse_manifest(manifest(id, &["panel"]).as_bytes()).unwrap();
+        assert!(community_entry(m("tags"), "a/copy", String::new(), String::new(), &o).is_err(), "an official plugin's id is taken");
+        let l = community_entry(m("mine"), "a/good", String::new(), String::new(), &o).unwrap();
+        assert!(!l.verified && l.trusted.is_none() && l.repo == "a/good");
+    }
+
+    /// Asks GitHub for real: cargo test --lib community_live -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn community_live() {
+        let o = official(true).unwrap();
+        let rows = community_rows(&crate::webext::fetch(&format!("{SEARCH_URL}1"), 8 << 20).unwrap(), &o).unwrap();
+        println!("{} on the list, {} blocked, {} in the community", o.listed.len(), o.blocked.len(), rows.len());
+        let none = crate::webext::fetch("https://api.github.com/repos/Olexify/leonote-plugins/releases/latest", 4 << 20).map_err(|e| github_words(e, "none yet"));
+        println!("a repository without a release: {:?}", none.map(|b| b.len()));
+        let rel = crate::webext::fetch("https://api.github.com/repos/Olexify/leonote-olexify-plugins/releases/latest", 4 << 20).unwrap();
+        println!("a release: {:?}", release_zip(&rel, "Olexify/leonote-olexify-plugins"));
+    }
+
+    #[test]
+    fn a_release_gives_a_zip_of_its_own_repository_with_a_fingerprint_or_nothing() {
+        let rel = |tag: &str, url: &str, digest: Value| json!({ "tag_name": tag, "assets": [{ "name": "notes.txt" }, { "name": "P.ZIP", "browser_download_url": url, "digest": digest }] }).to_string();
+        let (own, sha) = ("https://github.com/a/good/releases/download/v1/P.ZIP", json!(format!("sha256:{}", "B".repeat(64))));
+        assert_eq!(release_zip(rel("v1", own, sha.clone()).as_bytes(), "a/good").unwrap(), ("v1".into(), own.into(), "b".repeat(64)));
+        for (tag, url, d) in [("v1", "https://github.com/a/other/releases/download/v1/P.ZIP", sha.clone()), ("v1", "https://evil.example/P.ZIP", sha.clone()), ("v1", own, Value::Null), ("../../x", own, sha.clone()), ("a/b", own, sha.clone()), ("v1?x", own, sha.clone())] {
+            assert!(release_zip(rel(tag, url, d).as_bytes(), "a/good").is_err(), "{tag} {url}");
+        }
+        assert!(release_zip(br#"{"tag_name":"v1","assets":[]}"#, "a/good").is_err());
+        assert!(github_words("x: status code 403".into(), "none").contains("an hour") && github_words("x: status code 404".into(), "none") == "none");
     }
 
     #[test]
@@ -797,6 +967,10 @@ mod tests {
         assert_eq!(pics(json!([own, "https://raw.githubusercontent.com/other/x/main/a.png", "http://raw.githubusercontent.com/someone/wc/a.png", "https://evil.example/someone/wc/a.png", "https://raw.githubusercontent.com/someone/wc/../../x/a.png"])), vec![own.to_string()]);
         assert_eq!(pics(json!([own, own, own, own])).len(), 3);
         assert!(pics(json!("not a list")).is_empty());
+        assert_eq!(pics(json!(["shots/1.webp", "../../other/x/1.webp", "//evil.example/a.png", "a.png?x=1"])), vec!["https://raw.githubusercontent.com/someone/wc/HEAD/shots/1.webp".to_string()]);
+        // the small picture and the longer text: lines kept, a line with hidden characters dropped
+        let x = extras(&json!({ "preview": "p.webp", "about": "One\n\nTwo\u{202E}x\nThree" }), "someone/wc", "refs/tags/v1");
+        assert_eq!((x.1.as_deref(), x.2.as_str()), (Some("https://raw.githubusercontent.com/someone/wc/refs/tags/v1/p.webp"), "One\nThree"));
         assert!(!one(row("1.0.1", exact.clone(), ok))[0].verified, "a newer version is not verified");
         assert!(!one(row("1.0.0", json!({ "version": "1.0.0", "sha256": "b".repeat(64) }), ok))[0].verified, "another file is not verified");
         assert!(!one(row("1.0.0", json!(true), ok))[0].verified && !one(row("1.0.0", Value::Null, ok))[0].verified);

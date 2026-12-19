@@ -36,11 +36,12 @@ export function mountFit(app, el) {
   const dayLabel = h("button", { class: "fit-daylabel", title: "Pick a day", onclick: (e) => pickDay(e.currentTarget) });
   // back to today: only when another day is showing - on today the label already says "Today"
   const toToday = h("button", { class: "btn", onclick: () => { day = dayKey(); render(); } }, "Today");
+  // before the arrows: coming and going, it never moves them
   const nav = h("div", { class: "fit-nav" },
+    toToday,
     h("button", { class: "icon-btn", title: "The day before", onclick: () => { day = dayKey(addDays(parseDay(day), -1)); render(); } }, icon("back")),
     dayLabel,
-    h("button", { class: "icon-btn", title: "The day after", onclick: () => { day = dayKey(addDays(parseDay(day), 1)); render(); } }, icon("forward")),
-    toToday);
+    h("button", { class: "icon-btn", title: "The day after", onclick: () => { day = dayKey(addDays(parseDay(day), 1)); render(); } }, icon("forward")));
   const tabs = h("div", { class: "segmented" }, TABS.map(([id, name, ic]) => h("button", { class: "seg", dataset: { id }, onclick: () => { tab = id; render(); if (id !== "fasting") input.focus(); } }, icon(ic), name)));
   const input = h("input", { class: "qa-input", spellcheck: false });
   const mic = voiceButton({ cls: "icon-btn fit-mic", title: "Say what you did - “ten push-ups, twenty squats and a 5 km run”, “bench sixty kilo five reps”", onText: (said) => { input.value = said; if (submit(said, { said: true })) input.value = ""; else app.toast(`Heard “${said}” - no exercise in it`, { ms: 3500 }); } });
@@ -125,7 +126,7 @@ export function mountFit(app, el) {
     if (day === dayKey() && +app.settings.fitAutoRest > 0) startRest(+app.settings.fitAutoRest);
     if (!quiet) app.toast(`${p.ex}: ${setLabel(p)}${p.sets > 1 ? ` × ${p.sets} sets` : ""}`, { ms: 1800 });
     const pg = program() || freeProgram();
-    for (const s of plannedAll(pg)) if (!s.done && P.sessionProgress(s, F.onDay(data.sets, day)).complete) finish(pg, s);
+    for (const s of P.finishPlanned(data, day, pg)) cheer(pg, s);
     save();
   }
   function addFood(p) {
@@ -134,7 +135,7 @@ export function mountFit(app, el) {
     app.sound("done");
     save();
   }
-  const setLabel = (s) => [s.reps ? `${s.reps} reps` : "", s.w ? `${fmtN(s.w)} ${s.unit}` : "", s.dist ? `${fmtN(s.dist)} ${s.dunit}` : "", s.dur ? F.fmtDur(s.dur) : ""].filter(Boolean).join(" · ");
+  const setLabel = F.setLabel;
 
   // ── rows: numbers as fields ──
   function numField(e, key, step, after, { min = 0, width } = {}) {
@@ -272,28 +273,22 @@ export function mountFit(app, el) {
   // ── the plan: the program's session for this day, a box per planned set ──
   const program = () => data.programs.find((p) => p.id === data.program) || null;
   // no program enabled: the day's own plan, written on the spot, is the session
-  const FREE = "free";
+  const { FREE } = P;
   const freeProgram = () => ({ id: FREE, name: "Your own plan", sessions: Object.values(data.free) });
   const freeFor = (d) => data.free[d] || (data.free[d] = { id: "free-" + d, name: "Today's plan", note: "", on: d, done: null, exercises: [] });
   const lastFree = () => Object.keys(data.free).filter((d) => d < day && data.free[d].exercises.length).sort().pop();
-  /** The sessions this day is about: those put on it, the one picked for it, those finished on it - else the next undone. */
-  function plannedAll(p) {
-    if (!p) return [];
-    const out = p.sessions.filter((x) => x.on === day || x.done === day);
-    if (p.pick && p.pick.day === day) { const s = p.sessions.find((x) => x.id === p.pick.sid); if (s && !out.includes(s)) out.unshift(s); }
-    if (out.length) return out;
-    const next = P.programProgress(p).next;
-    return next ? [next] : [];
-  }
+  const plannedAll = (p) => P.plannedOn(p, day);
   const planned = (p) => plannedAll(p)[0] || null;
   const logPlanned = (e) => addSets({ ex: e.ex, sets: 1, reps: e.reps || 0, w: e.w || 0, unit: e.unit || unit(), dist: e.dist || 0, dunit: "km", dur: e.dur || 0 }, { quiet: true });
   function finish(p, s) {
     if (s.done) return;
     s.done = day;
+    cheer(p, s);
+  }
+  function cheer(p, s) {
     app.stats.award(XP.sessionDone);
     app.sound("level");
-    const pp = P.programProgress(p);
-    app.toast(p.id === FREE ? "Plan done - well done" : pp.done === pp.n ? `${p.name}: every session done` : `Session done: ${s.name} - ${pp.n - pp.done} to go`, { ms: 3000 });
+    app.toast(P.doneWords(p, s), { ms: 3000 });
   }
   const goDo = (p, s) => { data.program = p.id; p.pick = { day: dayKey(), sid: s.id }; day = dayKey(); tab = "workout"; save(); };
   function planCard(today) {
@@ -687,7 +682,7 @@ export function mountFit(app, el) {
     const goal = Math.max(1, +app.settings.fastHours || 16);
     const open = F.openFast(data.fasts);
     const st = F.fastStats(data.fasts, goal, dayKey());
-    sub.textContent = open ? `Fasting since ${fmtDay(new Date(open.start), { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : st.n ? `${st.n} fasts · ${F.fmtHours(st.avg)} on average · longest ${F.fmtHours(st.longest)}` : `A ${goal}-hour window by default - change it in Settings › Workout`;
+    sub.textContent = open ? `Fasting since ${fmtDay(new Date(open.start), { weekday: "short", hour: "2-digit", minute: "2-digit" })}` : st.n ? `${st.n} fast${st.n === 1 ? "" : "s"} · ${F.fmtHours(st.avg)} on average · longest ${F.fmtHours(st.longest)}` : `A ${goal}-hour window by default - change it in Settings › Workout`;
     chips.replaceChildren();
     const when = (f, key) => {
       const i = h("input", { type: "datetime-local", class: "fit-time is-wide", value: String(f[key] || "").slice(0, 16) });
@@ -706,12 +701,15 @@ export function mountFit(app, el) {
         h("div", { class: "fit-bar" + (hrs >= goal ? " is-done" : "") }, h("div", { class: "fit-bar-fill", style: { width: pct + "%" } })));
     };
     paint();
+    const shown = F.fastShown(app.settings.fastQuick, data.fasts);
+    const quick = h("button", { class: "switch" + (shown ? " is-on" : ""), role: "switch", "aria-checked": String(shown), onclick: () => { app.setSetting("fastQuick", !shown); render(); } });
     const big = h("section", { class: "card fit-fast" },
       h("header", { class: "card-head" }, icon("clock"), h("h2", { text: open ? "Fasting now" : "Not fasting" })),
       open ? [timerEl, h("div", { class: "fit-row" }, h("span", { class: "fit-unit", text: "Started" }), when(open, "start"), h("span", { class: "fit-fill" }),
-        h("button", { class: "btn btn-primary", onclick: () => { open.end = localIso().slice(0, 19); if (F.fastHours(open) >= goal) app.stats.award(XP.fastDone); app.sound("done"); save(); } }, icon("check"), "End the fast"))]
+        h("button", { class: "btn btn-primary", onclick: () => { open.end = localIso().slice(0, 19); if (F.fastHours(open) >= goal) app.stats.award(XP.fastDone); app.sound("done"); if (F.fastHours(open) > F.FAST_FORGOTTEN) app.toast(`${F.fmtHours(F.fastHours(open))}. Forgot to end it earlier? Set the right end time under Past fasts`, { ms: 7000 }); save(); } }, icon("check"), "End the fast"))]
         : h("div", { class: "fit-row" }, h("button", { class: "btn btn-primary", onclick: () => { data.fasts.push({ id: uuid(), start: localIso().slice(0, 19), end: null }); save(); } }, icon("play"), "Start a fast"),
-          h("span", { class: "set-hint", text: `Ends when you say so; ${goal} h is the goal.` })));
+          h("span", { class: "set-hint", text: `Ends when you say so; ${goal} h is the goal.` })),
+      h("label", { class: "fit-row fit-quick", title: "Turns on by itself once you have started three fasts in six weeks" }, quick, h("span", {}, "Show it on the break cards and the Timer page")));
     const past = data.fasts.filter((f) => f.end).sort((a, b) => String(b.start).localeCompare(String(a.start))).slice(0, 20);
     body.replaceChildren(
       h("div", { class: "fit-main" }, big,
@@ -719,7 +717,7 @@ export function mountFit(app, el) {
           h("div", { class: "fit-rows" }, past.map((f) => h("div", { class: "fit-row" }, when(f, "start"), h("span", { class: "fit-unit", text: "to" }), when(f, "end"),
             h("span", { class: "chip" + (F.fastHours(f) >= goal ? " is-today" : " is-quiet"), text: F.fmtHours(F.fastHours(f)) }), h("span", { class: "fit-fill" }), remove(data.fasts, f, "fast"))))) : null),
       h("div", { class: "fit-side" }, h("section", { class: "card" }, h("header", { class: "card-head" }, icon("chart"), h("h2", { text: "So far" })),
-        h("div", { class: "fit-stats" }, stat(String(st.n), "fasts"), stat(st.n ? F.fmtHours(st.avg) : "–", "average"), stat(st.n ? F.fmtHours(st.longest) : "–", "longest"), stat(String(st.streak), `day${st.streak === 1 ? "" : "s"} ≥ ${goal} h`)))));
+        h("div", { class: "fit-stats" }, stat(String(st.n), st.n === 1 ? "fast" : "fasts"), stat(st.n ? F.fmtHours(st.avg) : "–", "average"), stat(st.n ? F.fmtHours(st.longest) : "–", "longest"), stat(String(st.streak), `day${st.streak === 1 ? "" : "s"} ≥ ${goal} h`)))));
     return paint;
   }
   let repaintTimer = null;

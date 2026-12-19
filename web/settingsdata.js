@@ -151,6 +151,7 @@ export const DEFAULTS = {
   tabGroupOnDrop: "hold",
   showAllFiles: true,
   navHidden: [],
+  pluginPictures: true, // the plugin store shows the plugins' pictures (from GitHub)
   imageFormat: "webp",
   imageQuality: 80,
   trashKeepDays: 30,
@@ -164,7 +165,7 @@ export const DEFAULTS = {
   floatContain: true, // a picture beside text kept inside its own line (no jump when a tall one scrolls away)
   codeWrap: true, // long lines wrap in code and text files (the Wrap button there, remembered for all of them)
   csvAsText: false, // a .csv opens as a table (false) or as its raw text
-  noteIds: true, // a linked note gets `id:` in its header: found again, links mended, if renamed outside the app
+  noteIds: true, // only read once, for vaults from before the question (noteids.js answerOf) - the answer is in the vault's ids.json: a linked note gets `id:` in its header: found again, links mended, if renamed outside the app
   linkOpen: "tab", // "browser": your default browser; "tab": a Leonote tab
   linkAutoTitle: true, // a pasted address becomes [the page's title](address)
   webHistoryFoldHosts: ["youtube.com"], // sites that keep only their last visit in the history
@@ -175,7 +176,14 @@ export const DEFAULTS = {
   docFolder: "", // documents and code dropped in (pdf, docx, md, code…); empty = MEDIA_DIRS
   playlistFolder: "", // where the Player exports .m3u8 playlists; empty = MEDIA_DIRS
   aiInline: true, // the note menu's Assistant answers in a card beside the text
-  aiKeepChats: true, // every card's thread kept as a note in AI_Chats
+  aiKeepChats: true, // a thread asked beside a note kept as a note in AI_Chats
+  aiLayout: "full", // the Assistant: tabs and projects on top, chats on the left; "projects" (no tabs, the views in the panel), "folders" (both on the left) or "tabs" (as browser tabs)
+  aiLook: "plain", // plain | islands | tinted
+  aiPanel: true, // its left panel is open
+  aiHomeProject: "*", // the project chosen there: "*" every chat, "" those without one, or a project's id
+  aiQuickTo: "", // where a new chat from the AI box goes: "" (no project), "temp", or a project's id
+  aiQuickNote: true, // the note on screen goes along with what is asked in the AI box
+  aiBubbleAt: null, // where the chat bubble was left, as parts of the window { x, y }
   webMemWarnGB: 2, // a page using more than this many GB is pointed out, with a way to stop it; 0 = never
   playerBrowserRestore: true, // the Player's browser tabs come back next start
   dropInto: "ask",
@@ -187,6 +195,7 @@ export const DEFAULTS = {
   uiSoundVolume: 35,
   cornerSecs: 6,
   gameNotices: false, // messages for a level, a challenge met, the day's streak
+  taskFolders: [], // the folders whose checkbox lines show in Tasks › From notes ("" is the whole vault)
   taskAddOptions: true, // the options under the task box while writing one (mine/AI's, priority, due)
   aiTaskGrace: 1, // minutes before a task given to AI reaches agents
   tasksDefaultOwner: "human",
@@ -263,6 +272,7 @@ export const DEFAULTS = {
   fitUnit: "kg", // what a bare weight means in the Workout view: kg or lb
   foodKcalGoal: 2000, // the Food tab's daily bar; 0 hides it
   fastHours: 16, // hours a fast is meant to last
+  fastQuick: null, // fasting on the break cards and the Timer page: true, false, or null - by itself once it is used a few times
   deskBreaks: false, // the Timer names something to do in each break (deskbreak.js)
   deskBreakAuto: false, // true: each break is ticked on trust, to be unticked if skipped
   deskBreakKinds: ["move", "eyes", "water"],
@@ -340,6 +350,8 @@ export function migrateSettings(app) {
   if ((S.speechV || 0) < 2) { app.setSetting("speechV", 2); if (!S.speech || S.speech.provider === "groq") app.setSetting("speech", { ...(S.speech || {}), provider: "local" }); }
   // pictures beside text stay in their line by default now (the note no longer corrects scrolling twice): on once for everyone
   if (!S.floatContainV) { app.setSetting("floatContainV", 1); app.setSetting("floatContain", true); }
+  // the Assistant starts with tabs and projects on top and the chats on the left: on once for everyone
+  if (!S.aiLayoutV) { app.setSetting("aiLayoutV", 1); app.setSetting("aiLayout", "full"); }
   // a link opened in a Leonote tab goes to it
   if ((Number(S.linkGoV) || 0) < 2) { app.setSetting("linkGoV", 2); app.setSetting("linkTabBackground", false); }
   if (S.linkOpen === "browser" && !S.linkOpenV) { app.setSetting("linkOpenV", 1); app.setSetting("linkOpen", "tab"); }

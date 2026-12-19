@@ -19,8 +19,9 @@
   #list, #prefs { display: grid; gap: 2px; overflow: auto; min-height: 0; flex: 0 1 auto; }
   .db-row { cursor: pointer; }
   .db-row .db-sub { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; flex: none; }
-  .bp-foot { margin-top: auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
-  #back { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bp-foot { margin-top: auto; display: flex; align-items: center; gap: 12px; flex-wrap: nowrap; min-width: 0; }
+  #open { flex: none; white-space: nowrap; }
+  #back { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #back[hidden] { display: none; }
   .bp-mins { cursor: default; }
   .bp-mins .db-name { flex: 1; min-width: 0; }
@@ -44,6 +45,7 @@
       <button class="icon-btn" id="close" title="Close"></button>
     </div>
     <div id="list"></div>
+    <div class="db-row db-fast" id="fast" hidden></div>
     <div id="prefs" hidden></div>
     <div class="bp-foot"><button class="btn btn-sm btn-primary" id="back" hidden></button><button class="link-btn" id="open">Open Leonote</button></div>
     <div class="cc-bar" id="clock" hidden><div class="cc-bar-fill" id="clockFill"></div></div>

@@ -111,16 +111,32 @@ function paint(st) {
     row.onkeydown = (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); tick(); } };
     return row;
   }));
+  if (st.fast !== undefined) drawFast(st.fast);
   if (st.prefs) prefs = st.prefs;
   if (st.back !== undefined) back = st.back || "";
   drawPrefs();
   if (st.endAt !== undefined) clock(st.endAt);
   requestAnimationFrame(fit);
 }
+// the fast running now, and the button that starts or ends one (for someone who fasts)
+let fast = null;
+function drawFast(f) {
+  fast = f;
+  const el = $("fast");
+  el.hidden = !f || showPrefs;
+  if (!f) return;
+  el.classList.toggle("is-on", f.on);
+  el.style.setProperty("--p", f.pct + "%");
+  const b = Object.assign(document.createElement("button"), { className: "btn btn-sm", textContent: f.on ? "End it" : "Start" });
+  b.onclick = () => send({ cmd: "fast" });
+  el.replaceChildren(icon("clock"), Object.assign(document.createElement("span"), { className: "db-name", textContent: f.label }),
+    Object.assign(document.createElement("span"), { className: "db-sub", textContent: f.sub }), b);
+}
 // the gear: this card's settings, on the card - changed here, kept by Leonote (Timer page, the same switches)
 function drawPrefs() {
   $("list").hidden = showPrefs;
   $("prefs").hidden = !showPrefs;
+  $("fast").hidden = !fast || showPrefs;
   $("settings").classList.toggle("is-on", showPrefs);
   $("open").textContent = showPrefs ? "All break settings in Leonote" : "Open Leonote";
   // back to what was open when the break began, else nothing to go back to

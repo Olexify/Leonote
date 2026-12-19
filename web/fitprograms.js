@@ -7,7 +7,7 @@
 // and its progress is read off the log: a planned exercise is complete on a
 // day once that many sets of it are logged that day.
 
-import { keyOf } from "./fit.js";
+import { keyOf, onDay } from "./fit.js";
 import { uuid } from "./util.js";
 
 export const GROUPS = ["Chest", "Back", "Shoulders", "Arms", "Legs", "Glutes", "Core", "Cardio", "Mobility", "Voice"];
@@ -220,6 +220,41 @@ export function programProgress(p) {
   const n = (p.sessions || []).length;
   const done = (p.sessions || []).filter((s) => s.done).length;
   return { n, done, pct: n ? Math.round((done / n) * 100) : 0, next: (p.sessions || []).find((s) => !s.done) || null };
+}
+
+/** The plan of a day written on the spot, while no program is on. */
+export const FREE = "free";
+/** The program a set counts towards: the one that is on, or a plan written for the day. */
+export const programOn = (d) => {
+  const all = Array.isArray(d.programs) ? d.programs.filter((p) => p && Array.isArray(p.sessions)) : [];
+  return all.find((p) => p.id === d.program) || all[0] || { id: FREE, name: "Your own plan", sessions: Object.values(d.free || {}) };
+};
+/** The sessions a day is about: those put on it, the one picked for it, those finished on it - else the next undone. */
+export function plannedOn(p, day) {
+  if (!p) return [];
+  const out = p.sessions.filter((x) => x.on === day || x.done === day);
+  if (p.pick && p.pick.day === day) { const s = p.sessions.find((x) => x.id === p.pick.sid); if (s && !out.includes(s)) out.unshift(s); }
+  if (out.length || p.id === FREE) return out; // another day's own plan is not this day's
+  const next = programProgress(p).next;
+  return next ? [next] : [];
+}
+/** Sets were logged on `day`: the planned sessions they complete are marked done. -> those */
+export function finishPlanned(d, day, p = programOn(d)) {
+  const sets = onDay(d.sets, day);
+  return plannedOn(p, day).filter((s) => !s.done && sessionProgress(s, sets).complete && (s.done = day));
+}
+/** A set of `ex` was taken back: sessions done that day with it in them, and no longer covered, are open again. -> how many */
+export function reopenPlanned(d, day, ex) {
+  const sets = onDay(d.sets, day), k = keyOf(ex);
+  const hit = [...(d.programs || []).flatMap((p) => p.sessions || []), ...Object.values(d.free || {})]
+    .filter((s) => s.done === day && (s.exercises || []).some((e) => keyOf(e.ex) === k) && !sessionProgress(s, sets).complete);
+  for (const s of hit) s.done = null;
+  return hit.length;
+}
+/** What to say when a session is done. */
+export function doneWords(p, s) {
+  const pp = programProgress(p);
+  return p.id === FREE ? "Plan done - well done" : pp.done === pp.n ? `${p.name}: every session done` : `Session done: ${s.name} - ${pp.n - pp.done} to go`;
 }
 
 /** "3 × 8 @ 60 kg", "3 × 30 s", "5 km" - a planned line in words. */

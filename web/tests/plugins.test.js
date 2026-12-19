@@ -11,13 +11,17 @@ class El {
   append(...k) { this.kids.push(...k); }
   replaceChildren(...k) { this.kids = k.map((x) => (x == null ? String(x) : x)); } // as the DOM does
   remove() {}
+  get firstChild() { return this.kids[0]; }
   get lastChild() { return this.kids.at(-1); }
+  focus() {}
   querySelector() { return new El("span"); }
   all() { return [this, ...this.kids.filter((k) => k instanceof El).flatMap((k) => k.all())]; }
   words() { return this.all().flatMap((e) => [e.textContent, ...e.kids.filter((k) => typeof k === "string")]).filter(Boolean).join(" "); }
 }
 const root = new El("div");
 globalThis.document = { documentElement: { dataset: {} }, createElement: (t) => new El(t), createElementNS: (_, t) => new El(t), createTextNode: (t) => t, getElementById: () => root, addEventListener() {}, removeEventListener() {} };
+globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+globalThis.getSelection = () => "";
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => "" });
 globalThis.location = { href: "http://tauri.localhost/index.html" };
 let listener = null;
@@ -357,6 +361,38 @@ test("the store: a list that does not load says so plainly; Verified, Trusted, s
   for (const w of ["Update to 1.1.0", "From GitHub: a/wc"]) assert.ok(said.includes(w), w);
 });
 
+test("Community: locked until unchecked is allowed, asked for once on its tab, and a card read only when it stays open", async () => {
+  const settings = {}, asked = [];
+  const { app } = fakePanelApp(() => ({ rows: [], failed: [] }), settings);
+  const found = { id: "z/tags", repo: "z/tags", name: "leonote-tags", description: "Tags.", stars: 4, day: "2026-12-01", community: true };
+  const more = { pluginCommunity: async (p) => { asked.push("page " + p); return { rows: p === 1 ? [found, { ...found, id: "z/b", repo: "z/b", name: "b", stars: 9 }] : [found], more: p === 1 }; },
+    pluginCommunityOpen: async (r) => { asked.push(r); return { ...found, id: "tags", name: "Tag tools", author: "Z", version: "1.0.0", words: ["Read your notes, except private ones"], report: "https://github.com/x" }; },
+    pluginInstallCommunity: async (r) => { asked.push("install " + r); return null; } };
+  const base = app.host;
+  app.host = new Proxy({}, { get: (_, k) => more[k] || base[k] });
+  const el = new El("div");
+  const store = mountPluginStore(app, el);
+  store.show(); await tick();
+  await button(el, "Community").on.click(); await tick();
+  assert.ok(el.words().includes("only once you allow unchecked plugins"));
+  assert.deepEqual(asked, [], "nothing asked while it is locked");
+  settings.pluginsUnchecked = true; settings.pluginsAskUnchecked = false;
+  store.show(); await tick();
+  assert.deepEqual(asked, ["page 1"]);
+  const names = () => el.all().filter((e) => (e.className || "").includes("ps-name")).map((e) => e.words());
+  assert.deepEqual(names(), ["b", "leonote-tags"], "most stars first");
+  assert.ok(el.words().includes("github.com/z/tags") && el.words().includes("Unchecked"), "whose it is stands on the card");
+  await button(el, "Show more").on.click(); await tick();
+  assert.equal(names().length, 2, "one already shown is not shown twice");
+  // opened: what it asks for, then its own way to install it
+  el.all().filter((e) => e.tagName === "BUTTON" && e.words() === "See what it asks for")[1].on.click();
+  await new Promise((r) => setTimeout(r, 420));
+  const dlg = root.all().filter((e) => /ps-detail$/.test(e.className || "")).at(-1);
+  assert.ok(dlg.words().includes("Read your notes") && dlg.words().includes("by Z · github.com/z/tags"));
+  await button(dlg, "Install").on.click(); await tick();
+  assert.deepEqual(asked, ["page 1", "page 2", "z/tags", "install z/tags"]);
+});
+
 test("update only when the opened list shows a newer version", () => {
   const rows = [{ id: "a", version: "1.2.0", source: { kind: "github", repo: "Me/a" } }];
   assert.equal(listState({ id: "a", version: "1.10.0", repo: "me/A" }, rows), "update");
@@ -473,16 +509,16 @@ test("an installed theme in use can be stopped from Installed without removing i
   assert.ok(button(el, "Use") && !button(el, "Stop using"));
 });
 
-test("a plugin's pictures load only on a click, from GitHub's raw files, without a referrer", () => {
+test("a plugin's pictures come from GitHub's raw files only, without a referrer, and can be turned off", () => {
   const js = readFileSync(new URL("../plugins.js", import.meta.url), "utf8");
-  const fn = js.slice(js.indexOf("function shots(e)"), js.indexOf("function foundCard(e)"));
+  const fn = js.slice(js.indexOf("const RAW ="), js.indexOf("const aboutOf"));
   assert.match(fn, /raw\\\.githubusercontent\\\.com/);
-  assert.match(fn, /slice\(0, 3\)/);
-  // referrerpolicy is set before src: setting src starts the load
-  assert.ok(fn.indexOf('referrerpolicy: "no-referrer"') < fn.indexOf("src: u"));
-  // the images are made in the click handler, not when the card is drawn
-  assert.match(fn, /const show = \(\) => box\.replaceChildren/);
-  assert.match(fn, /onclick: show/);
+  assert.match(fn, /filter\(\(u\) => RAW\.test\(u\)\)\.slice\(0, 3\)/);
+  assert.match(fn, /RAW\.test\(e\.preview/);
+  // referrerpolicy and lazy are set before src: setting src starts the load
+  assert.ok(fn.indexOf('referrerpolicy: "no-referrer"') < fn.indexOf("src: u") && fn.indexOf('loading: "lazy"') < fn.indexOf("src: u"));
+  assert.match(fn, /S\.pluginPictures !== false \? h\("div", \{ class: "ps-cover"/);
+  assert.match(fn, /if \(S\.pluginPictures !== false\) show\(0\)/);
 });
 
 test("a plugin or theme card opens big in Leonote, and the arrows step through the cards beside it", () => {

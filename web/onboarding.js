@@ -6,6 +6,7 @@ import { h } from "./util.js";
 import { icon } from "./icons.js";
 import { LANGS, currentLang, setLang, rememberLang } from "./i18n.js";
 import { ACCENTS, ACCENT_NAMES } from "./settingsdata.js";
+import { addVaultFolder, openVault } from "./vaults.js";
 
 const STEP_KEY = "leonote.onboarding-step"; // the step to go on at, across the reload a language change makes
 const LAST = 4;
@@ -15,7 +16,6 @@ export const USES = [
   ["focus", "Focus and breaks", "focus", ["focus", "timer", "fit"]],
   ["music", "Music and videos to watch", "music", ["music"]],
   ["draw", "Drawing", "palette", ["sketch"]],
-  ["video", "Making videos", "film", ["video"]],
   ["ai", "AI assistant", "sparkles", ["assistant"]],
 ];
 /** The hidden side buttons for these picked uses, the rest of what was hidden before kept as it was. */
@@ -49,6 +49,7 @@ export function openOnboarding(app, { again = false } = {}) {
     back.classList.add("is-out");
     setTimeout(() => back.remove(), 180);
     document.removeEventListener("keydown", onKey, true);
+    app.noteIds.ask(); // a vault that already has linked notes: asked here, as nothing is written into them before
   };
   const go = (n) => { step = n; try { localStorage.setItem(STEP_KEY, String(n)); } catch {} paint(); };
   const onKey = (e) => {
@@ -104,8 +105,9 @@ export function openOnboarding(app, { again = false } = {}) {
         head("Where your notes live", "On this phone, as plain Markdown files. Settings › Backup carries every note to a computer and back - they stay yours."),
         foot(() => go(4)),
       ] : [
-        head("Where your notes live", "Plain Markdown files in this folder. Back it up, sync it, or open it in another app - they stay yours."),
+        head("Where your notes live", "Plain Markdown files in this folder. Back it up, sync it, or open it in another app - they stay yours. Leonote asks before it adds anything to notes you already have."),
         h("div", { class: "ob-path", title: root }, icon("folder"), h("span", { text: root || "LeoNote" })),
+        h("div", { class: "ob-vaults" }, h("button", { class: "btn ob-vault", onclick: async () => { const v = await addVaultFolder(app); if (v) useVault(v.path, v.name); } }, icon("folderPlus"), h("span", { text: "Use another folder…" }))),
         vaults,
         foot(() => go(4)),
       ];
@@ -142,10 +144,7 @@ export function openOnboarding(app, { again = false } = {}) {
   }
   async function useVault(path, name) {
     try { localStorage.setItem(STEP_KEY, "4"); } catch {}
-    app.settings.vault = path;
-    app.toast(`Opening ${name}… Leonote restarts`, { ms: 4000 });
-    try { await app.flushAll(); await app.host.saveSettings(app.settings); await app.host.restart(); }
-    catch (e) { app.toast("Could not switch vault: " + e, { kind: "error" }); }
+    return openVault(app, path, name);
   }
   paint();
   document.body.append(back);

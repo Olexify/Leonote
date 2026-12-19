@@ -1,164 +1,186 @@
-// The AI home (Alt+0) and its quick box (Ctrl+Shift+A, from anywhere).
-//
-// One box for anything you want done: as you type it offers what fits - ask
-// the chat, run a skill, add a task, make a note, search - and, with a Jev key,
-// Jev reads what you typed and puts the likeliest first (Enter takes it).
-// Under the box: Chat (the Assistant), Activity (edits waiting, skills run,
+// The AI home (Alt+0); the box you open from anywhere (Ctrl+Shift+A) is aiquick.js.
+// Its tabs: Home (a new request, and every chat there is: aichats.js), Chat (the Assistant), Activity (edits waiting, skills run,
 // what Jev and agents did), Skills, Access (what agents may do with which
-// folders) and Setup (a short checklist of what is connected).
+// folders) and Settings (the providers and the AI part of the app's settings).
+// Around them, one of four layouts (aiLayout): "full" - the views as tabs and the projects along the top, the chats in a panel on the
+// left; "projects" - the projects along the top, the chosen one's chats
+// in a panel on the left; "folders" - both in the panel; "tabs" - the views and the chats as rows of tabs.
 
-import { h, basename, debounce, TOUCH } from "./util.js";
+import { h } from "./util.js";
 import { icon } from "./icons.js";
+import { kbd, menu } from "./ui.js";
+import { colorVar } from "./tabgroups.js";
 import { mountChatTabs } from "./aitabs.js";
+import { mountChats } from "./aichats.js";
+import { openQuick } from "./aiquick.js";
 
-const ROUTES = {
-  ask: "a question, or something to think through, write, explain or summarize",
-  task: "something to do later - a to-do or a reminder",
-  note: "a thought, idea or piece of information to keep",
-  search: "looking for something already written in the notes",
-};
+const LAYOUTS = [["full", "Tabs and projects on top, chats on the left", "layoutFull"], ["projects", "Projects on top, chats on the left", "layoutBoth"], ["folders", "Projects and chats on the left", "layoutSide"], ["tabs", "Everything as tabs on top", "layoutTabs"]];
+const NAV = { home: "home", activity: "bell", skills: "bolt", access: "lock", setup: "settings" };
+const LOOKS = [["plain", "Plain"], ["islands", "Islands"], ["tinted", "In the project's colour"]];
 
-/** Likeliest first, but a skill never allowed here stays under "Ask the chat": Enter must not land on it. */
-export const byLikeliest = (askP, held) => {
-  const key = (x) => (held.has(x.id) ? Math.min(x.p || 0, askP) : x.p || 0);
-  return (a, b) => key(b) - key(a);
-};
-
-/* ── the box ───────────────────────────────────────────────────────────── */
-
-/** The box and the list under it. `onDone()` after an item ran (the popup closes). */
-export function quickBox(app, { onDone = () => {}, placeholder = "Ask, do, find… - Enter does the first", folding = false } = {}) {
-  const input = h("input", { class: "aq-in", type: "text", placeholder, spellcheck: "false", autocomplete: "off" });
-  const list = h("div", { class: "aq-list" });
-  const badge = h("span", { class: "aq-jev", hidden: true });
-  let items = [];
-  let at = 0;
-  let ranked = null; // what Jev said for the text now: { text, order: Map(id -> p) }
-
-  const openChat = (prompt) => { app.askAssistant ? app.askAssistant({ prompt }) : app.openView("assistant"); };
-  const skillRun = async (s, t) => {
-    if (!(await app.skills.confirmOnce(s))) return;
-    if (!s.inputs.length) return app.skills.run(s, { text: t }, { trigger: "asked" });
-    if (s.inputs.length === 1) return app.skills.run(s, { [s.inputs[0]]: t, text: t }, { trigger: "asked" });
-    return app.skills.runAsking(s);
-  };
-
-  function candidates(text) {
-    const t = text.trim();
-    const skills = app.skills ? app.skills.all().filter((s) => !s.errors.length) : [];
-    if (!t) {
-      const out = [];
-      const waiting = app.proposals ? app.proposals.rules && document.querySelector(".sb-proposals:not([hidden])") : null;
-      if (waiting) out.push({ id: "review", icon: "check", label: "Review the edits waiting", run: () => app.proposals.review() });
-      for (const s of skills.slice(0, 6)) out.push({ id: "skill:" + s.path, icon: "bolt", label: s.name, sub: s.description || "skill", run: () => skillRun(s, "") });
-      out.push({ id: "home", icon: "sparkles", label: "Open the AI home", sub: "Alt+0", run: () => app.openView("assistant") });
-      return out;
-    }
-    const words = t.toLowerCase().split(/\s+/).filter((w) => w.length > 2);
-    const hit = (s) => words.some((w) => (s.name + " " + s.description).toLowerCase().includes(w));
-    const out = [
-      { id: "ask", icon: "sparkles", label: "Ask the chat", sub: t, run: () => openChat(t) },
-      ...skills.map((s, i) => ({ id: "skill:" + s.path, icon: "bolt", label: "Run " + s.name, sub: s.description || "skill", run: () => skillRun(s, t), hidden: !hit(s), skill: i })),
-      { id: "task", icon: "checkSquare", label: "Add a task", sub: t, run: () => { app.tasks.create(t, { priority: "none" }); app.toast("Task added", { ms: 1600 }); } },
-      { id: "note", icon: "filePlus", label: "New note", sub: t, run: () => app.newNote({ name: t.slice(0, 80).replace(/[\\/:*?"<>|]+/g, " ").trim(), newTab: true }) },
-      { id: "search", icon: "search", label: "Search the notes", sub: t, run: () => app.openSearch({ query: t }) },
-    ];
-    // Jev's reading: likeliest first, and a skill it picks shows even when no word matched
-    if (ranked && ranked.text === t) {
-      for (const it of out) { it.p = ranked.order.get(it.id) || 0; if (it.p >= 0.3) it.hidden = false; }
-      out.sort(byLikeliest(ranked.order.get("ask") || 0, ranked.held));
-    }
-    return out.filter((x) => !x.hidden);
-  }
-
-  function paint() {
-    items = candidates(input.value);
-    at = Math.min(at, Math.max(0, items.length - 1));
-    list.replaceChildren(...items.map((it, i) => h("button", { class: "aq-item" + (i === at ? " is-on" : ""), onmouseenter: () => { at = i; for (const [k, b] of [...list.children].entries()) b.classList.toggle("is-on", k === i); }, onclick: () => go(i) },
-      icon(it.icon), h("span", { class: "aq-label", text: it.label }), it.sub ? h("span", { class: "aq-sub", text: it.sub }) : null,
-      it.p ? h("span", { class: "aq-p", text: Math.round(it.p * 100) + "%" }) : null)));
-  }
-  function go(i) {
-    const it = items[i];
-    if (!it) return;
-    if (it.p && app.jev) app.jev.log(`read “${input.value.trim().slice(0, 60)}” as ${it.label.toLowerCase()} (${Math.round(it.p * 100)}%)`);
-    input.value = "";
-    ranked = null;
-    badge.hidden = true;
-    paint();
-    onDone();
-    it.run();
-  }
-  // Jev reads the text while you pause typing: one quick question, the routes and every skill as answers
-  const rank = debounce(async () => {
-    const t = input.value.trim();
-    if (!app.jev || !app.jev.ready() || t.split(/\s+/).length < 2) return;
-    const skills = app.skills ? app.skills.all().filter((s) => !s.errors.length) : [];
-    const crit = { ...ROUTES };
-    skills.slice(0, 40).forEach((s) => { crit["skill:" + s.path] = s.description ? { what: s.name, does: s.description } : s.name; });
-    try {
-      const res = await app.host.jevAsk({ state: t, questions: { route: { type: "choice", instructions: "What does the person want done with what they typed?", criteria: crit } } });
-      if (input.value.trim() !== t) return;
-      const a = res.answers.route;
-      const held = new Set();
-      for (const s of skills) if (!(await app.skills.allowed(s))) held.add("skill:" + s.path);
-      if (input.value.trim() !== t) return;
-      ranked = { text: t, order: new Map(Object.entries(a.probabilities || {})), held };
-      badge.hidden = false;
-      badge.textContent = `Jev · ${res.latency_ms ?? "?"} ms`;
-      at = 0;
-      paint();
-    } catch { /* no Jev now: the list stays as typed */ }
-  }, 350);
-  input.addEventListener("input", () => { ranked = null; badge.hidden = true; at = 0; paint(); rank(); });
-  input.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown") { e.preventDefault(); at = Math.min(items.length - 1, at + 1); paint(); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); at = Math.max(0, at - 1); paint(); }
-    else if (e.key === "Enter") { e.preventDefault(); go(at); }
-  });
-  paint();
-  const el = h("div", { class: "aq" + (folding ? " is-folding" : "") }, h("div", { class: "aq-field" }, icon("sparkles", "aq-lead"), input, badge), list);
-  if (folding) {
-    const fold = () => el.classList.toggle("is-open", document.activeElement === input || !!input.value.trim());
-    input.addEventListener("focus", fold);
-    input.addEventListener("input", fold);
-    // a click on an item comes before the blur would hide it
-    input.addEventListener("blur", () => setTimeout(fold, 150));
-    input.addEventListener("keydown", (e) => { if (e.key === "Escape" && input.value) { e.stopPropagation(); input.value = ""; ranked = null; badge.hidden = true; paint(); fold(); } });
-  }
-  return { el, input, paint, focus: () => input.focus() };
-}
-
-/** The quick popup: the box over whatever is open. */
-export function openQuick(app) {
-  if (document.querySelector(".aq-pop")) { document.querySelector(".aq-pop .aq-in").focus(); return; }
-  const back = h("div", { class: "aq-pop-back" });
-  const close = () => { back.remove(); document.removeEventListener("keydown", onKey, true); };
-  const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
-  const box = quickBox(app, { onDone: close });
-  back.append(h("div", { class: "aq-pop", role: "dialog", "aria-modal": "true" }, box.el, h("div", { class: "aq-foot", text: "↑↓ Enter · Esc · Alt+0 for the AI home" })));
-  back.addEventListener("mousedown", (e) => { if (e.target === back) close(); });
-  document.addEventListener("keydown", onKey, true);
-  document.getElementById("overlay-root").append(back);
-  requestAnimationFrame(() => box.focus());
+/** Rows by when they were last said something in, newest first: [[heading, rows]]. */
+export function byDay(rows, now = new Date()) {
+  const d0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), DAY = 86400000;
+  const out = [["Today", []], ["Yesterday", []], ["Last 7 days", []], ["Older", []]];
+  for (const r of [...rows].sort((a, b) => (b.at || 0) - (a.at || 0))) out[r.at >= d0 ? 0 : r.at >= d0 - DAY ? 1 : r.at >= d0 - 7 * DAY ? 2 : 3][1].push(r);
+  return out.filter(([, l]) => l.length);
 }
 
 /* ── the home ──────────────────────────────────────────────────────────── */
 
 export function mountAiHome(app, el) {
   const S = app.settings;
-  const box = quickBox(app, { placeholder: TOUCH ? "Ask, do, find…" : "Ask, do, find… - the chat, a skill, a task, a note, a search (Ctrl+Shift+A anywhere)", folding: true });
-  const TABS = [["chat", "Chat"], ["activity", "Activity"], ["skills", "Skills"], ["access", "Access"], ["setup", "Setup"]];
-  let tab = TABS.some(([k]) => k === S.aiHomeTab) ? S.aiHomeTab : "chat";
+  const TABS = [["home", "Home"], ["chat", "Chat"], ["activity", "Activity"], ["skills", "Skills"], ["access", "Access"], ["setup", "Settings"]];
+  // opened on its Home, unless a tab was asked for (Home's "How to connect one") or you were in another of them
+  if (S.aiHomeTab === "chat" || !TABS.some(([k]) => k === S.aiHomeTab)) app.setSetting("aiHomeTab", "home");
+  let tab = S.aiHomeTab;
   const tabsEl = h("div", { class: "segmented aih-tabs" }); // the view's own tabs: the size of the other views' tabs (Workout, Player)
   const panes = Object.fromEntries(TABS.map(([k]) => [k, h("div", { class: "aih-pane aih-" + k, hidden: true })]));
-  el.replaceChildren(h("div", { class: "aih" }, h("h1", { class: "sr-only", text: "Assistant" }), h("div", { class: "aih-top" }, box.el, tabsEl), ...Object.values(panes)));
+  const projEl = h("div", { class: "aih-projects", role: "group", "aria-label": "Projects" });
+  const side = h("nav", { class: "aih-side", "aria-label": "Chats" });
+  const sideBtn = h("button", { class: "icon-btn aih-toggle", onclick: () => toggleSide() }, icon("sidebar"));
+  const lookBtn = h("button", { class: "icon-btn", title: "Layout and look", "aria-label": "Layout and look", "aria-haspopup": "menu", onclick: () => { const b = lookBtn.getBoundingClientRect(); menu(b.right, b.bottom + 4, [
+    { header: "Layout" }, ...LAYOUTS.map(([k, label]) => ({ label, checked: layout() === k, run: () => app.setSetting("aiLayout", k) })), "sep",
+    { header: "Look" }, ...LOOKS.map(([k, label]) => ({ label, checked: look() === k, run: () => app.setSetting("aiLook", k) }))]); } }, icon("columns"));
+  // the same, one click each; in a narrow pane only the menu has them
+  const layoutEl = h("div", { class: "segmented is-small aih-layouts", role: "group", "aria-label": "Layout" },
+    LAYOUTS.map(([k, label, ic]) => h("button", { class: "seg", dataset: { layout: k }, title: label, "aria-label": label, onclick: () => app.setSetting("aiLayout", k) }, icon(ic))));
+  const root = h("div", { class: "aih" }, h("h1", { class: "sr-only", text: "Assistant" }),
+    h("div", { class: "aih-top" }, sideBtn, tabsEl, projEl, h("span", { class: "fit-fill" }), layoutEl, lookBtn,
+      h("button", { class: "btn aih-quick", title: "The chat, a skill, a task, a note, a search - Ctrl+Shift+A anywhere", "aria-label": "Ask, do, find…", onclick: () => openQuick(app) }, icon("bolt"), h("span", { text: "Ask, do, find…" }), kbd("Ctrl Shift A"))),
+    h("div", { class: "aih-body" }, side, h("div", { class: "aih-veil", onclick: () => toggleSide(false) }), h("div", { class: "aih-main" }, ...Object.values(panes))));
+  el.replaceChildren(root);
+  const layout = () => (LAYOUTS.some(([k]) => k === S.aiLayout) ? S.aiLayout : "full");
+  const bar = () => layout() === "full" || layout() === "projects"; // the projects are along the top
+  const look = () => (LOOKS.some(([k]) => k === S.aiLook) ? S.aiLook : "plain");
 
   // the chat is the Assistant, mounted once, under its own browser-like tabs (aitabs.js)
-  const chatTabs = mountChatTabs(app, panes.chat);
+  const chatTabs = mountChatTabs(app, panes.chat, { onSetup: () => setTab("setup") });
   const chatReady = chatTabs.ready;
+  const chats = mountChats(app, panes.home, { project: () => project(), tabs: chatTabs, openSetup: () => setTab("setup"), toChat: () => { setTab("chat"); chatReady.then((c) => c.show()); } });
+
+  let waiting = app.proposals ? app.proposals.count() : 0;
+
+  /* ── the panel and the projects ── */
+  const groups = () => S.aiThreadGroups || [];
+  const project = () => (!bar() ? "*" : S.aiHomeProject === "" || groups().some((g) => g.id === S.aiHomeProject) ? S.aiHomeProject : "*");
+  const groupOf = (r) => (groups().some((g) => g.id === r.t.group) ? r.t.group : "");
+  const narrow = () => root.clientWidth <= 720;
+  // beside the chat when there is room, over it when there is not
+  function toggleSide(on) {
+    if (narrow()) root.classList.toggle("is-drawer", on);
+    else app.setSetting("aiPanel", on ?? S.aiPanel === false);
+    paintFrame();
+    if (root.classList.contains("is-drawer")) side.querySelector("button")?.focus();
+  }
+  const drawerDone = () => { if (root.classList.contains("is-drawer")) { root.classList.remove("is-drawer"); paintFrame(); } };
+  side.addEventListener("keydown", (e) => { if (e.key === "Escape" && root.classList.contains("is-drawer")) { e.stopPropagation(); toggleSide(false); sideBtn.focus(); } });
+  function paintFrame() {
+    Object.assign(root.dataset, { layout: layout(), look: look() });
+    for (const b of layoutEl.children) { const on = b.dataset.layout === layout(); b.classList.toggle("is-active", on); b.setAttribute("aria-pressed", String(on)); }
+    root.classList.toggle("is-side", S.aiPanel !== false);
+    const open = narrow() ? root.classList.contains("is-drawer") : S.aiPanel !== false;
+    root.classList.toggle("is-beside", open && !narrow() && layout() !== "tabs");
+    sideBtn.title = open ? "Hide the panel" : "Show the panel";
+    sideBtn.setAttribute("aria-label", sideBtn.title);
+    sideBtn.setAttribute("aria-expanded", String(open));
+    const t = chatTabs.current();
+    const g = groups().find((x) => x.id === (project() !== "*" ? project() : tab === "chat" && t ? t.group : ""));
+    root.style.setProperty("--pc", g ? colorVar(g.color) : "var(--accent)");
+  }
+  function newChat(g = project()) { drawerDone(); chatReady.then((c) => { chatTabs.blank(g === "*" ? null : g); setTab("chat"); c.show(); }); }
+  function openChat(r) { drawerDone(); chats.open(r); }
+  // in a chat, the project's newest one comes along; elsewhere only the lists change
+  function pickProject(p) {
+    app.setSetting("aiHomeProject", p);
+    if (tab === "chat" && p !== "*") {
+      const t = chatTabs.current();
+      if (!t || ((groups().some((g) => g.id === t.group) && t.group) || "") !== p) {
+        const r = chats.rows().filter((x) => groupOf(x) === p).sort((a, b) => (b.at || 0) - (a.at || 0))[0];
+        chatReady.then((c) => { if (r) chatTabs.openChat(r.id); else chatTabs.blank(p); c.show(); });
+      }
+    }
+    paintSide();
+    if (tab === "home") chats.repaint();
+  }
+  const newProject = () => { drawerDone(); setTab("chat"); chatReady.then(() => app.setSetting("aiHomeProject", chatTabs.newProject())); };
+  const count = (rows, p) => rows.filter((r) => p === "*" || groupOf(r) === p).length;
+  let drawn = "";
+  const unfolded = new Set(); // lists shown whole
+  function paintSide() {
+    paintFrame();
+    if (layout() === "tabs") return;
+    const rows = chats.rows();
+    const t = chatTabs.current();
+    const here = tab === "chat" && t ? t.id : "";
+    const p = layout() === "folders" ? "*" : project();
+    const key = JSON.stringify([layout(), tab, p, here, waiting, new Date().toDateString(), [...unfolded], groups().map((g) => [g.id, g.name, g.color, g.collapsed]), rows.map((r) => [r.id, r.t.title, r.t.group, r.at])]);
+    if (key === drawn) return;
+    drawn = key;
+    const had = document.activeElement && root.contains(document.activeElement) ? document.activeElement.dataset.k : "";
+    const top = side.querySelector(".aih-side-list")?.scrollTop || 0;
+
+    /* the projects along the top */
+    const chip = (id, name, color, extra = {}) => h("button", { class: "aih-pchip" + (project() === id ? " is-on" : ""), dataset: { k: "p:" + id, project: id }, style: color ? `--gc:${color}` : null, "aria-pressed": String(project() === id), onclick: () => pickProject(id), ...extra },
+      color ? h("i") : null, h("span", { text: name }), count(rows, id) ? h("small", { text: String(count(rows, id)) }) : null);
+    projEl.replaceChildren(chip("*", "All chats"), ...groups().map((g) => chip(g.id, g.name || "Unnamed group", colorVar(g.color), { title: "Right-click for more", oncontextmenu: (e) => chatTabs.groupMenu(g, e) })),
+      ...(groups().length ? [chip("", "No project")] : []),
+      h("button", { class: "aih-pchip is-new", dataset: { k: "new" }, title: "New project", "aria-label": "New project", onclick: newProject }, icon("plus"), groups().length ? null : h("span", { text: "New project" })));
+    projEl.querySelector(".is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+    /* the panel */
+    const row = (r) => {
+      const g = groups().find((x) => x.id === r.t.group);
+      const name = r.t.title || "New chat";
+      return h("div", { class: "aih-item" + (r.id === here ? " is-on" : ""), draggable: "true", dataset: { id: r.id }, oncontextmenu: (e) => { e.preventDefault(); chats.menu(r, e.clientX, e.clientY); } },
+        h("button", { class: "aih-item-open", dataset: { k: r.id }, title: name, "aria-current": r.id === here ? "true" : null, onclick: () => openChat(r) }, bar() && p === "*" && g ? h("i", { style: `--gc:${colorVar(g.color)}`, title: g.name || "Unnamed group" }) : null, h("span", { text: name })),
+        h("button", { class: "aih-item-more", title: "More", "aria-label": `More for ${name}`, onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); chats.menu(r, b.right, b.bottom + 4); } }, icon("more")));
+    };
+    const some = (id, list, n) => [...list.slice(0, unfolded.has(id) ? 500 : n).map(row), list.length > n && !unfolded.has(id) ? h("button", { class: "aih-side-more", onclick: () => { unfolded.add(id); paintSide(); } }, `Show more (${list.length - n})`) : null];
+    const newest = (id) => rows.filter((r) => groupOf(r) === id).sort((a, b) => (b.at || 0) - (a.at || 0));
+    const folder = (id, name, color, g) => {
+      const list = newest(id), shut = g ? !!g.collapsed : unfolded.has("shut");
+      return h("section", { class: "aih-folder", dataset: { project: id }, style: color ? `--gc:${color}` : null },
+        h("div", { class: "aih-folder-head" + (shut ? " is-shut" : ""), oncontextmenu: g ? (e) => chatTabs.groupMenu(g, e) : null },
+          h("button", { class: "aih-folder-name", dataset: { k: "f:" + id }, "aria-expanded": String(!shut), onclick: () => { if (g) chatTabs.collapse(g.id); else { if (shut) unfolded.delete("shut"); else unfolded.add("shut"); } paintSide(); } }, icon("chevronDown"), color ? h("i") : null, h("span", { text: name }), list.length ? h("small", { text: String(list.length) }) : null),
+          h("button", { class: "aih-item-more", title: "New chat here", "aria-label": `New chat in ${name}`, onclick: () => newChat(id) }, icon("plus"))),
+        ...(shut ? [] : list.length ? some(id, list, 8) : [h("div", { class: "aih-side-empty", text: "No chats yet" })]));
+    };
+    const nav = ([k, label]) => h("button", { class: "aih-nav" + (k === tab ? " is-on" : ""), dataset: { k: "n:" + k }, "aria-current": k === tab ? "page" : null, onclick: () => { drawerDone(); setTab(k); } }, icon(NAV[k]), h("span", { text: label }), k === "activity" && waiting ? h("span", { class: "aih-dot", text: String(waiting) }) : null);
+    const shown = rows.filter((r) => p === "*" || groupOf(r) === p);
+    let left = unfolded.has(p) ? 500 : 40;
+    side.replaceChildren(
+      h("button", { class: "btn aih-newchat", dataset: { k: "chat" }, onclick: () => newChat() }, icon("plus"), h("span", { text: "New chat" })),
+      ...(layout() === "full" ? [] : TABS.filter(([k]) => k !== "chat").map(nav)), // in "full" they are the tabs above,
+      h("div", { class: "aih-side-list" }, ...(layout() === "folders"
+        ? [h("div", { class: "aih-side-h" }, h("span", { text: "Projects" }), h("button", { class: "aih-item-more", title: "New project", "aria-label": "New project", onclick: newProject }, icon("plus"))), ...groups().map((g) => folder(g.id, g.name || "Unnamed group", colorVar(g.color), g)), folder("", groups().length ? "No project" : "Chats", "", null)]
+        : shown.length ? [...byDay(shown).flatMap(([name, list]) => { const now = list.slice(0, Math.max(0, left)); left -= now.length; return now.length ? [h("div", { class: "aih-side-h" }, h("span", { text: name })), ...now.map(row)] : []; }), shown.length > 40 && !unfolded.has(p) ? h("button", { class: "aih-side-more", onclick: () => { unfolded.add(p); paintSide(); } }, `Show more (${shown.length - 40})`) : null].filter(Boolean)
+          : [h("div", { class: "aih-side-empty", text: p === "*" ? "Your chats will be here" : "No chats here yet" })])),
+      h("button", { class: "aih-nav is-quiet", onclick: () => { drawerDone(); setTab("home"); chats.list("archived"); } }, icon("archive"), h("span", { text: "Archived and trash" })));
+    side.querySelector(".aih-side-list").scrollTop = top;
+    if (had) root.querySelector(`[data-k="${CSS.escape(had)}"]`)?.focus();
+  }
+  // a chat dropped on a project, in the bar or the panel, goes into it
+  let dragged = "";
+  const into = (e) => dragged && e.target.closest && e.target.closest("[data-project]");
+  const unmark = () => root.querySelectorAll(".is-drop").forEach((x) => x.classList.remove("is-drop"));
+  root.addEventListener("dragstart", (e) => { const r = e.target.closest && e.target.closest(".aih-item"); dragged = r ? r.dataset.id : ""; if (r) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", ""); } });
+  root.addEventListener("dragover", (e) => { const to = into(e); unmark(); if (to && to.dataset.project !== "*") { e.preventDefault(); to.classList.add("is-drop"); } });
+  root.addEventListener("drop", (e) => { const to = into(e); unmark(); if (to && to.dataset.project !== "*") { e.preventDefault(); chatTabs.moveTo(dragged, to.dataset.project || null); } dragged = ""; });
+  root.addEventListener("dragend", () => { dragged = ""; unmark(); });
+  app.bus.on("settings", (k) => {
+    if (k === "aiThread" && project() !== "*") {
+      // a chat of another project opened (a search, a project's room): the bar follows
+      const t = chatTabs.current(), g = t ? groupOf({ t }) : "";
+      if (g !== project()) app.setSetting("aiHomeProject", g);
+    }
+    if (k === "aiLayout") { drawn = ""; root.classList.remove("is-drawer"); if (tab === "home") chats.repaint(); }
+    if (["aiLayout", "aiLook", "aiPanel", "aiThread", "aiThreads", "aiThreadsClosed", "aiThreadGroups", "aiHomeProject"].includes(k)) paintSide();
+  });
+  new ResizeObserver(() => { if (!narrow()) root.classList.remove("is-drawer"); paintFrame(); }).observe(root);
 
   function paintTabs() {
+    paintSide();
     // the one shown is said (not only coloured), and a tab pressed from the keyboard keeps the focus
     const had = [...tabsEl.children].indexOf(document.activeElement); // the tab the keyboard is on, by place
     tabsEl.replaceChildren(...TABS.map(([k, label]) => h("button", { class: "seg" + (k === tab ? " is-active" : ""), "aria-pressed": String(k === tab), onclick: () => setTab(k) }, label, k === "activity" && waiting ? h("span", { class: "aih-dot", text: String(waiting) }) : null)));
@@ -166,7 +188,6 @@ export function mountAiHome(app, el) {
     if (had >= 0 && tabsEl.children[had]) tabsEl.children[had].focus();
   }
   function setTab(k) { tab = k; app.setSetting("aiHomeTab", k); paintTabs(); paintPane(); }
-  let waiting = 0;
   app.bus.on("proposals", (n) => { waiting = n; paintTabs(); if (tab === "activity") paintPane(); });
 
   const ago = (t) => { const s = (Date.now() - new Date(t)) / 1000; return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(t).toLocaleDateString(); };
@@ -182,10 +203,10 @@ export function mountAiHome(app, el) {
     ].sort((a, b) => new Date(b.at) - new Date(a.at)).slice(0, 80);
     p.replaceChildren(
       h("div", { class: "aih-sec" },
-        h("div", { class: "aih-sec-head" }, h("b", { text: props.length ? `${props.length} edit${props.length === 1 ? "" : "s"} waiting for you` : "No edits waiting" }), h("span", { class: "fit-fill" }), props.length ? h("button", { class: "btn btn-primary", onclick: () => app.proposals.review() }, "Review") : null),
+        h("div", { class: "aih-sec-head" }, h("h2", { text: props.length ? `${props.length} edit${props.length === 1 ? "" : "s"} waiting for you` : "No edits waiting" }), h("span", { class: "fit-fill" }), props.length ? h("button", { class: "btn btn-primary", onclick: () => app.proposals.review() }, "Review") : null),
         ...props.slice(0, 8).map((x) => h("button", { class: "aih-row", onclick: () => app.proposals.review() }, icon("edit"), h("span", { class: "aih-row-text", text: x.path }), h("span", { class: "aih-row-sub", text: `${x.agent} · ${x.kind === "append" ? "adds" : x.now == null ? "new" : "rewrites"}` })))),
       h("div", { class: "aih-sec" },
-        h("div", { class: "aih-sec-head" }, h("b", { text: "What happened" })),
+        h("div", { class: "aih-sec-head" }, h("h2", { text: "What happened" })),
         ...(rows.length ? rows.map((r) => h(r.run ? "button" : "div", { class: "aih-row", onclick: r.run || null }, icon(r.icon), h("span", { class: "aih-row-text", text: r.text }), h("span", { class: "aih-row-sub", text: `${r.sub} · ${ago(r.at)}` })))
           : [h("div", { class: "aih-empty", text: "Nothing yet - skills run, Jev's decisions and agents' edits show here." })])));
   }
@@ -193,7 +214,7 @@ export function mountAiHome(app, el) {
   function paintSkills() {
     const p = panes.skills;
     const body = h("div", { class: "sk-list" });
-    p.replaceChildren(h("div", { class: "aih-sec-head" }, h("b", { text: "Skills - notes that do things" }), h("span", { class: "fit-fill" }),
+    p.replaceChildren(h("div", { class: "aih-sec-head" }, h("h2", { text: "Skills - notes that do things" }), h("span", { class: "fit-fill" }),
       h("button", { class: "btn", onclick: () => app.skills.ask() }, icon("sparkles"), "Ask…"),
       h("button", { class: "btn", onclick: () => app.skills.newSkill() }, icon("plus"), "New skill")), body);
     app.skills.listInto(body);
@@ -207,40 +228,26 @@ export function mountAiHome(app, el) {
     const set = async (f, m) => { await app.proposals.setAccess(f, m); paintAccess(); };
     p.replaceChildren(
       h("p", { class: "aih-note", text: "What AI agents and skills may do with your notes. A folder's setting covers what is in it; a note can say for itself with ai: private at its top. Private folders show a lock in the tree." }),
-      h("div", { class: "aih-sec" }, h("div", { class: "aih-sec-head" }, h("b", { text: "Every note, unless its folder says" }), h("span", { class: "fit-fill" }), seg(rules.default || "review", (m) => set("", m)))),
+      h("div", { class: "aih-sec" }, h("div", { class: "aih-sec-head" }, h("h2", { text: "Every note, unless its folder says" }), h("span", { class: "fit-fill" }), seg(rules.default || "review", (m) => set("", m)))),
       h("div", { class: "aih-sec" },
-        h("div", { class: "aih-sec-head" }, h("b", { text: "Folders" }), h("span", { class: "fit-fill" }),
+        h("div", { class: "aih-sec-head" }, h("h2", { text: "Folders" }), h("span", { class: "fit-fill" }),
           h("button", { class: "btn", onclick: () => app.palette("move", { onPick: (f) => { if (f) set(f, "private"); } }) }, icon("folderPlus"), "Add a folder…")),
         ...Object.entries(rules.folders || {}).sort().map(([f, m]) => h("div", { class: "aih-row" }, icon(m === "private" ? "lock" : "folder"), h("span", { class: "aih-row-text", text: f }), seg(m, (v) => set(f, v)),
           h("button", { class: "icon-btn", title: "As its parent", onclick: () => set(f, null) }, icon("x")))),
         !Object.keys(rules.folders || {}).length ? h("div", { class: "aih-empty", text: "No folder has its own setting. Right-click one in the tree, or add it here." }) : null));
   }
 
+  // the providers (the Assistant draws them) and the app's own AI settings: the same card Settings shows, moved here
+  const aiSettings = h("div", { class: "aih-settings" });
   async function paintSetup() {
-    const p = panes.setup;
-    const c = await chatReady;
-    const using = c.using ? c.using() : null;
-    const jev = app.jev && app.jev.hasKey();
-    let mcp = null;
-    try { mcp = await app.host.mcpCommand(); } catch {}
-    const step = (done, title, text, ...btns) => h("div", { class: "aih-step" + (done ? " is-done" : "") }, h("span", { class: "aih-step-mark" }, icon(done ? "check" : "plus")),
-      h("div", { class: "aih-step-body" }, h("b", { text: title }), h("div", { class: "aih-row-sub", text })), h("div", { class: "aih-step-btns" }, ...btns));
-    const copy = (t, what) => navigator.clipboard.writeText(t).then(() => app.toast(`${what} copied`, { ms: 1600 }));
-    p.replaceChildren(
-      h("p", { class: "aih-note", text: "Three things to connect - each on its own, none needed for the rest of Leonote." }),
-      step(!!using, "A chat model", using ? `${using.name}${using.model ? " · " + using.model : ""}` : "Claude, GPT, Gemini… with your key - or Claude Code / a local model with none.",
-        h("button", { class: "btn btn-primary", onclick: () => { setTab("chat"); c.setup(true); } }, using ? "Change" : "Choose")),
-      step(jev, "Jev - fast decisions", jev ? "Connected: tasks get sorted, the box puts the likeliest first, skills can decide." : "Optional. Sorts new tasks, reads what you type in the box, makes decisions in skills.",
-        h("button", { class: "btn" + (jev ? "" : " btn-primary"), onclick: () => app.openSettingsAt && app.openSettingsAt("Jev") }, jev ? "Settings" : "Add the key"),
-        h("button", { class: "btn", onclick: () => app.jev.playground() }, "Playground")),
-      step(!!mcp, "Agents in your notes (MCP)", "Claude Code, Claude Desktop, Cursor… search, read and propose edits to your notes, and use Jev through your key.",
-        mcp ? h("button", { class: "btn", onclick: () => copy(`claude mcp add leonote -- "${mcp.command}" ${mcp.args.join(" ")}`, "Claude Code command") }, "Copy for Claude Code") : null,
-        mcp ? h("button", { class: "btn", onclick: () => copy(JSON.stringify({ mcpServers: { leonote: { command: mcp.command, args: mcp.args } } }, null, 2), "Config") }, "Copy config") : null),
-      step(true, "Who may change what", "Agents and skills propose changes; private folders stay out of reach.", h("button", { class: "btn", onclick: () => setTab("access") }, "Access")));
+    if (!aiSettings.parentElement) panes.setup.append(h("div", { class: "aih-providers" }), aiSettings);
+    app.settingsAi(aiSettings);
+    (await chatReady).setup(panes.setup.firstElementChild);
   }
 
   function paintPane() {
-    if (tab === "activity") paintActivity();
+    if (tab === "home") chats.show();
+    else if (tab === "activity") paintActivity();
     else if (tab === "skills") paintSkills();
     else if (tab === "access") paintAccess();
     else if (tab === "setup") paintSetup();
@@ -251,13 +258,15 @@ export function mountAiHome(app, el) {
   paintPane();
 
   return {
-    // the tab asked for from elsewhere (Home's "How to connect one" opens Setup)
-    show() { if (S.aiHomeTab !== tab && TABS.some(([k]) => k === S.aiHomeTab)) tab = S.aiHomeTab; paintTabs(); paintPane(); if (tab === "chat") chatReady.then((c) => c.show()); else requestAnimationFrame(() => box.focus()); },
+    // the tab asked for from elsewhere (Home's "How to connect one" opens Settings)
+    show() { if (S.aiHomeTab !== tab && TABS.some(([k]) => k === S.aiHomeTab)) tab = S.aiHomeTab; paintTabs(); paintPane(); if (tab === "chat") chatReady.then((c) => c.show()); },
     ask(o) { setTab("chat"); chatReady.then((c) => c.ask(o)); },
     /** A project room's chat: its group, the chat asked for, and maybe a question. */
     // a thread carried over from elsewhere gets a chat of its own: the open one is kept as it is
     adopt(m) { setTab("chat"); chatReady.then((c) => { chatTabs.newThread(); c.adopt(m); c.show(); }); },
     project(o) { setTab("chat"); chatReady.then((c) => { chatTabs.forProject(o); c.show(); if (o.prompt) c.ask({ prompt: o.prompt }); }); },
+    /** A chat by its id, open or closed. */
+    open(id) { setTab("chat"); chatReady.then(() => chatTabs.openChat(id)); },
     tab: setTab,
   };
 }

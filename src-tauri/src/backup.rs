@@ -149,11 +149,12 @@ pub struct BackupSummary {
 /// Where a stable data name lives in this mode, or None for a name we do not
 /// know (a newer build's file: ignored rather than written somewhere odd).
 fn data_path(it: &Items, name: &str) -> Option<PathBuf> {
-    if let Some(rest) = name.strip_prefix("log/") {
+    for folder in ["log", "chats"] {
+        let Some(rest) = name.strip_prefix(folder).and_then(|r| r.strip_prefix('/')) else { continue };
         if rest.is_empty() || rest.ends_with('/') {
             return None;
         }
-        let mut p = it.dir.join("log");
+        let mut p = it.dir.join(folder);
         for seg in rest.split('/') {
             p.push(seg);
         }
@@ -319,6 +320,7 @@ fn read_data(it: &Items, settings: &Path) -> Result<(Named, Option<Vec<u8>>), St
         }
     }
     read_log_dir(&it.dir.join("log"), "log", &mut out)?;
+    read_log_dir(&it.dir.join("chats"), "chats", &mut out)?; // the Assistant's archived chats
     Ok((out, read_opt(settings)?))
 }
 
@@ -687,6 +689,11 @@ fn restore_data(
         }
     }
     copy(settings, &before.join("app.json"))?;
+    // archived chats: the backup's are added to the ones here, a file of the same name is in `before` as it was
+    let chats = it.dir.join("chats");
+    if chats.is_dir() {
+        datadir::copy_tree(&chats, &before.join("chats")).map_err(|e| format!("set aside {}: {}", chats.display(), e))?;
+    }
 
     let with_undo = |e: String| format!("{} (the previous data is in {})", e, before.display());
     // b. the log and its import baseline are replaced as a whole: a device
@@ -742,6 +749,7 @@ pub fn undo_restore<T>(it: &Items, settings: &Path, io_lock: &Mutex<()>, tasks: 
             data.push((name.to_string(), std::fs::read(&f).map_err(|e| format!("read {}: {}", f.display(), e))?));
         }
     }
+    read_log_dir(&from.join("chats"), "chats", &mut data)?;
     let app_json = crate::read_json(&from.join("app.json")).filter(|v| v.is_object());
     let _io = lock(io_lock);
     let _tasks = lock(tasks);

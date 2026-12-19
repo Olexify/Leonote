@@ -14,13 +14,13 @@ import { undoNotes } from "./undonote.js";
 // the HTML, CSS and JavaScript parsers (~140 KB, 20% of the bundle) to
 // highlight embedded HTML that notes don't need.
 import { markdownLanguage, insertNewlineContinueMarkup, deleteMarkupBackward } from "@codemirror/lang-markdown";
-import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, LanguageSupport, Language, LanguageDescription, ParseContext } from "@codemirror/language";
+import { syntaxHighlighting, HighlightStyle, indentOnInput, bracketMatching, LanguageSupport, Language, LanguageDescription, ParseContext, syntaxTree } from "@codemirror/language";
 import { parseCode } from "@lezer/markdown";
 import { languages } from "@codemirror/language-data";
 import { autocompletion, closeBrackets, closeBracketsKeymap, startCompletion } from "@codemirror/autocomplete";
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from "@codemirror/search";
 import { tags as t } from "@lezer/highlight";
-import { findPanel, findFirst, openReplace } from "./findpanel.js";
+import { findPanel, findScope, findFirst, openReplace } from "./findpanel.js";
 import { livePreview } from "./livepreview.js";
 import { selectionBar } from "./seltools.js";
 // every formatting command lives in mdcommands.js, so the keyboard, the
@@ -41,6 +41,23 @@ const codeParser = (info) => {
   return found.support ? found.support.language.parser : ParseContext.getSkippingParser(found.load());
 };
 const notesLanguage = new Language(markdownLanguage.data, markdownLanguage.parser.configure(parseCode({ codeParser })), [], "markdown");
+
+/* Out of a code block: Ctrl+Enter anywhere in it, or the down arrow on its last line, goes to the line after its
+   closing fence - made when the block ends the note, so there is always somewhere to write next. */
+function leaveCode(v, anywhere) {
+  const r = v.state.selection.main;
+  if (!r.empty) return false;
+  let n = syntaxTree(v.state).resolveInner(r.head, -1);
+  while (n && n.name !== "FencedCode") n = n.parent;
+  if (!n) return false;
+  const doc = v.state.doc, end = doc.lineAt(n.to), here = doc.lineAt(r.head);
+  const fenced = end.number > doc.lineAt(n.from).number && /^\s*(```|~~~)\s*$/.test(end.text);
+  if (!anywhere && here.number < end.number - (fenced ? 1 : 0)) return false;
+  if (end.number < doc.lines) { v.dispatch({ selection: { anchor: doc.line(end.number + 1).from }, scrollIntoView: true }); return true; }
+  const add = fenced ? "\n" : "\n```\n";
+  v.dispatch({ changes: { from: end.to, insert: add }, selection: { anchor: end.to + add.length }, scrollIntoView: true });
+  return true;
+}
 
 export const External = Annotation.define();
 
@@ -340,7 +357,8 @@ export function createEditor(parent, o) {
     rectangularSelection(),
     crosshairCursor(),
     highlightSelectionMatches(),
-    search({ top: true, createPanel: findPanel }),
+    findScope,
+    search({ top: true, createPanel: (v) => findPanel(v, o) }),
     EditorView.lineWrapping,
     new LanguageSupport(notesLanguage),
     Prec.high(keymap.of([{ key: "Enter", run: (v) => {
@@ -348,7 +366,8 @@ export function createEditor(parent, o) {
       const r = v.state.selection.main, line = v.state.doc.lineAt(r.head);
       if (r.empty && r.head === line.to && /^\s*\d+[.)]$/.test(line.text)) return false;
       return insertNewlineContinueMarkup(v);
-    } }, { key: "Backspace", run: deleteMarkupBackward }])),
+    } }, { key: "Backspace", run: deleteMarkupBackward },
+      { key: "Mod-Enter", run: (v) => leaveCode(v, true) }, { key: "ArrowDown", run: (v) => leaveCode(v, false) }])),
     syntaxHighlighting(mdHighlight),
     flashField,
     lpConf.of(lpExt()),
@@ -985,7 +1004,10 @@ export function createEditor(parent, o) {
     },
 
     run(cmd) {
-      const map = { ...commandMap(), find: openSearchPanel, undo, redo, indent: indentMore, outdent: indentLess };
+      // the find box takes the keys itself: handing them back to the text would type the search into the note
+      if (cmd === "find") return void openSearchPanel(view);
+      if (cmd === "replace") return void openReplace(view, openSearchPanel);
+      const map = { ...commandMap(), undo, redo, indent: indentMore, outdent: indentLess };
       if (map[cmd]) { map[cmd](view); view.focus(); }
     },
 

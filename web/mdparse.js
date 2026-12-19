@@ -57,6 +57,36 @@ export function headingOf(line, indent = 0, empty = false) {
   return t || empty ? [m[0], m[1], t] : null;
 }
 const TASK_RE = /^(\s*)([-*+]|\d+[.)])\s+\[([ xX])\]\s?/;
+
+/** The checkbox lines of a note: which line, its words, ticked or not, and the line whole. The ones parseNote counts:
+ *  not in front matter, not in a code block. */
+export function taskLines(content) {
+  const lines = String(content || "").split("\n"), out = [];
+  let i = 0, fence = null;
+  if (lines[0] === "---") { const end = lines.findIndex((l, k) => k > 0 && (l === "---" || l === "...")); if (end > 0) i = end + 1; }
+  for (; i < lines.length; i++) {
+    const line = lines[i], f = FENCE_RE.exec(line);
+    if (f) {
+      if (!fence) { fence = f[1]; continue; }
+      if (f[1][0] === fence[0] && f[1].length >= fence.length && !line.trim().slice(f[1].length).trim()) { fence = null; continue; }
+    }
+    const m = fence ? null : TASK_RE.exec(line);
+    if (m) out.push({ line: i, text: line.slice(m[0].length).trim(), done: m[3] !== " ", raw: line });
+  }
+  return out;
+}
+
+/** That line ticked (or not): { content, raw }. The line moved since: the one that reads the same, if there is just
+ *  one. Otherwise null, and nothing is changed. */
+export function tickLine(content, { line, raw }, done) {
+  const same = taskLines(content).filter((t) => t.raw === raw);
+  const at = same.find((t) => t.line === line) || (same.length === 1 ? same[0] : null);
+  if (!at) return null;
+  const lines = content.split("\n");
+  const next = raw.replace(/\[[ xX]\]/, done ? "[x]" : "[ ]");
+  lines[at.line] = next;
+  return { content: lines.join("\n"), raw: next };
+}
 const WORD_RE = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
 
 export function isTagName(name) {

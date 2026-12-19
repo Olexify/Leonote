@@ -2,7 +2,7 @@
   "identifier": "app.leonote",
   "bundle": {
     "iOS": {
-      "minimumSystemVersion": "14.0"
+      "minimumSystemVersion": "15.0"
     }
   }
 }

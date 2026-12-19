@@ -356,6 +356,7 @@ export function mountTimer(app, el) {
           toggleRow("pomo_notify_enabled", "Messages when a block ends"),
           toggleRow("pomo_tick_enabled", "Clock ticking"))),
       h("div", { class: "focus-side" }, levelEl, statsEl)),
+    app.deskBreaks ? app.deskBreaks.fastCard() : null,
     app.deskBreaks ? app.deskBreaks.panel() : null,
     h("section", { class: "card" }, h("header", { class: "card-head" }, icon("clock"), chartTitle, h("span", { class: "fit-fill" }), chartRange), chartEl),
     levelsHost));

@@ -1,8 +1,8 @@
 [package]
 name = "leonote-rs"
-version = "1.1.2"
+version = "1.1.3"
 description = "Leonote - instant local-first notes and tasks"
-authors = ["Olexify.dev"]
+authors = ["Olexify"]
 license-file = "../LICENSE"
 publish = false
 edition = "2021"
@@ -61,6 +61,14 @@ getrandom = "0.2"
 # Android's file pickers give content links; this opens them (the dialog plugin already brings it, so nothing new is downloaded)
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-fs = "2"
+
+# the Keychain of an iPhone or a Mac, for the saved keys (ai.rs); already in the tree on Apple's systems
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+security-framework = "3.7"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# the version Tauri itself uses, for one call to the page's scroll view (lib.rs, whole_screen)
+objc2 = "0.6"
 
 [target.'cfg(windows)'.dependencies]
 # the same versions Tauri's own WebView2 layer uses, for one settings call

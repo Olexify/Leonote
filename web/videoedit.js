@@ -411,9 +411,9 @@ export async function mountVideo(el, text, { app, path, onChange }) {
       p = c.type === "gif" ? loadGif(url)
         : c.type === "studio" ? import("./paintanim.js").then((m) => m.renderStudio(app, c.src, Math.max(proj.width, proj.height))).then((r) => ({ ...r, total: 0 }))
         : loadImage(url).then((img) => ({ frames: [img], w: img.naturalWidth || img.width, h: img.naturalHeight || img.height }));
-      p = p.then((r) => { r.ready = true; draw(); paintTimeline(); return r; }, (e) => ({ error: String(e && e.message ? e.message : e) }));
+      const job = p = p.then((r) => { r.ready = true; return r; }, (e) => ({ error: String(e && e.message ? e.message : e) }));
       p._value = null;
-      p.then((r) => { p._value = r; });
+      p.then((r) => { job._value = r; if (r.ready) { draw(); paintTimeline(); } }); // there before the drawing asks for it
       stills.set(key, p);
     }
     return p._value;

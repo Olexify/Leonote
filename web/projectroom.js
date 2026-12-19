@@ -1078,10 +1078,10 @@ export function mountRoom(app, el) {
     if (p && S.roomLast !== p.folder) app.setSetting("roomLast", p.folder);
     body.classList.toggle("is-overview", !p);
     body.classList.toggle("no-rail", !!p && !railShown());
-    if (!p && projects().length) { fill(rail); fill(side); overview(); return; }
+    if (!p && projects().length) { fill(rail); overview(); return; }
     if (!p) {
       fill(head, h("b", { text: "Workspace room" }));
-      fill(rail, ); fill(side, );
+      fill(rail); // the chat pane stays built (hidden by is-overview): emptied, it never came back
       fill(main, h("div", { class: "room-empty room-first" },
         icon("briefcase"),
         h("h3", { text: "See a workspace as a whole" }),

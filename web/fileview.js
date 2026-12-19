@@ -10,6 +10,7 @@ import { openViewer } from "./images.js";
 import { menu, inlineEdit, confirmRenameExt } from "./ui.js";
 import { shareMenuItems } from "./imageshare.js";
 import { mountDrawer, drawerMode } from "./folderdrawer.js";
+import { loadVideo, missingPage } from "./videoaddon.js";
 
 // one video re-encode at a time, whatever tab is showing
 let videoJob = null;
@@ -417,8 +418,9 @@ export function mountFileView(app, el) {
         if (/\.leovideo$/i.test(path)) {
           // a video project: the timeline editor, saved as the JSON it is
           body = h("div", { class: "fv-body fv-board" }, h("div", { class: "fv-loading", text: "Opening the video…" }));
-          Promise.all([import("./videoedit.js"), app.host.readText(path)]).then(async ([mod, t]) => {
+          const openVideo = () => Promise.all([loadVideo(app), app.host.readText(path)]).then(async ([mod, t]) => {
             if (current !== path) return;
+            if (!mod) return body.replaceChildren(missingPage(app, openVideo));
             const host = h("div", { class: "fv-board-host" });
             body.replaceChildren(host);
             const ve = await mod.mountVideo(host, t, { app, path, onChange: edited });
@@ -426,6 +428,7 @@ export function mountFileView(app, el) {
             ed = { getBytes: async () => new TextEncoder().encode(ve.getText()), destroy: ve.destroy, focus: ve.focus, setText: ve.setText };
             ve.focus();
           }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: `Could not open the video: ${plainError(e)}` })); });
+          openVideo();
           break;
         }
         if (/\.(leocanvas|leopaint|leovector|excalidraw)$/i.test(path)) {

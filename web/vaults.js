@@ -46,7 +46,27 @@ export async function vaultList(app) {
   return rows;
 }
 
-/** Open the list above `anchor`. */
+/** Open another vault (no path: Leonote's own). The app restarts: every path, watcher and index belongs to one vault. */
+export async function openVault(app, path, name) {
+  if (path) app.settings.vault = path; else delete app.settings.vault;
+  app.toast(`Opening ${name}… Leonote restarts`, { ms: 4000 });
+  try { await app.flushAll(); await app.host.saveSettings(app.settings); await app.host.restart(); }
+  catch (e) { app.toast("Could not switch vault: " + e, { kind: "error" }); }
+}
+
+/** A folder picked by the user, kept in the list of vaults: { path, name }, or null. */
+export async function addVaultFolder(app) {
+  let picked = null;
+  try { picked = await app.host.dialogOpen({ directory: true, multiple: false, title: "Open a folder as a vault" }); } catch {}
+  const path = Array.isArray(picked) ? picked[0] : picked;
+  if (!path) return null;
+  const name = String(path).split(/[\\/]/).filter(Boolean).pop() || path;
+  const extra = Array.isArray(app.settings.vaultsExtra) ? app.settings.vaultsExtra : [];
+  if (!extra.some((v) => norm(v.path) === norm(path))) app.setSetting("vaultsExtra", [...extra, { path, name }]);
+  return { path, name };
+}
+
+/** Open the list above `anchor`, or under it when there is more room there. */
 export function vaultPanel(app, anchor) {
   closeOpen();
   const S = app.settings;
@@ -82,27 +102,16 @@ export function vaultPanel(app, anchor) {
     if (r.current) { shut(); return app.reveal(""); }
     if (!r.exists) return app.toast(`${r.name} is not there any more`, { kind: "error" });
     shut();
-    if (r.path) S.vault = r.path; else delete S.vault;
-    app.toast(`Opening ${r.name}… Leonote restarts`, { ms: 4000 });
-    try {
-      await app.flushAll();
-      await app.host.saveSettings(S);
-      await app.host.restart();
-    } catch (e) {
-      app.toast("Could not switch vault: " + e, { kind: "error" });
-    }
+    return openVault(app, r.path, r.name);
   }
 
   async function addFolder() {
-    let picked = null;
-    try { picked = await app.host.dialogOpen({ directory: true, multiple: false, title: "Open a folder as a vault" }); } catch {}
-    const path = Array.isArray(picked) ? picked[0] : picked;
-    if (!path) return;
-    const name = String(path).split(/[\\/]/).filter(Boolean).pop() || path;
-    const extra = Array.isArray(S.vaultsExtra) ? S.vaultsExtra : [];
-    if (!extra.some((v) => norm(v.path) === norm(path))) app.setSetting("vaultsExtra", [...extra, { path, name }]);
+    const v = await addVaultFolder(app);
+    if (!v) return;
     rows = await vaultList(app);
     draw();
+    const r = rows.find((x) => x.key === norm(v.path));
+    if (r && !r.current) app.toast(`“${v.name}” is in the list now`, { ms: 8000, action: { label: "Open it", run: () => open(r) } });
   }
 
   function forget(r) {
@@ -176,7 +185,8 @@ export function vaultPanel(app, anchor) {
     const r = anchor.getBoundingClientRect();
     const box = el.getBoundingClientRect();
     el.style.left = Math.max(8, Math.min(r.left, innerWidth - box.width - 8)) + "px";
-    el.style.top = Math.max(8, r.top - box.height - 6) + "px";
+    const under = r.top - box.height - 6 < 8 && innerHeight - r.bottom > r.top;
+    el.style.top = Math.max(8, under ? Math.min(r.bottom + 6, innerHeight - box.height - 8) : r.top - box.height - 6) + "px";
   }
 
   return el;

@@ -20,7 +20,7 @@ website. It replaces the version of 20 November 2026.
 
 ## 1. Who is responsible
 
-Leonote is made and published by Olexify, an independent developer based in Ukraine. Contact:
+Leonote is made and published by Oleksandr Senyshyn (Olexify), an independent developer based in Ukraine. Contact:
 olexifyyy@gmail.com.
 
 ## 2. The Leonote app
@@ -63,7 +63,7 @@ as any internet request does.
 | **The built-in browser** | The sites you open, and the search engine you pick (Google until you choose another) | What any browser sends to them | When you browse. Leonote adds no advertising and no trackers to the pages; it adds two small scripts of its own - one for Ctrl+wheel zoom, which also tells the Player when a page starts a video and lets the Player pause it or set its volume, and, while "Offer to save sign-ins" is on, one that notices a sign-in so Leonote can offer to keep it in your password vault (nothing is sent anywhere). |
 | **Microsoft Defender SmartScreen**, in the built-in browser | Microsoft | The addresses of pages and downloads, checked against known dangerous sites, as in Microsoft Edge | When you browse |
 | **Browser add-ons** | Chrome Web Store, Microsoft Edge Add-ons or GitHub | The add-on's id | When you install one, and when you press Check for updates (or once a day, if you switch that on) |
-| **Plugin search and plugins** (Settings › Plugins) | GitHub (raw.githubusercontent.com for the list; github.com for a plugin's download) | A download request | The list loads only when you open the search. A plugin downloads only when you click Install or Update. Nothing is checked or updated by itself. |
+| **Plugin search and plugins** (Settings › Plugins) | GitHub (raw.githubusercontent.com for the list and a plugin's description; api.github.com for the Community tab and a plugin's latest release; github.com for its download) | A download request. The Community tab asks for every plugin with the topic leonote-plugin; what you type in the search box is not sent | The list loads only when you open the store, and the Community tab only when you open it, once you have allowed unchecked plugins. A Community plugin's details load when you open its card. Favourites are a note in your vault and are not sent. A plugin downloads only when you click Install or Update. Nothing is checked or updated by itself. |
 | **A plugin you allowed to reach the internet** | Only the hosts it names, which you allowed when you installed it | Whatever the plugin puts in its request, which may include anything it may read: notes you allowed it, never private ones, even when AI has full access. That host's own terms apply. Plugins are made by other people, and the developer does not receive any of this. | When the plugin asks. A plugin without that permission may still be able to send what it can read, so install only plugins you trust. |
 | **Optional tools** (FFmpeg, whisper.cpp and its model) | winget (Windows) or Homebrew (macOS, Linux) when it is on the computer, else their makers' download sites (GitHub, Hugging Face) | A download request | Only when you click to install one |
 | **The donation goal** (Settings › About) | olexify.dev (the developer's site, hosted by Cloudflare) | Your IP address, to read the current donation goal | When you open the About card in Settings, at most every 6 hours; never in the Microsoft Store package or the Google Play app. The Support window sends nothing. |

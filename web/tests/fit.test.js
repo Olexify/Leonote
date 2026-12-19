@@ -1,7 +1,7 @@
 // Workout, food and fasting: what a typed line becomes, and what the day adds up to.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseSet, parseSets, parseFood, exerciseName, keyOf, wordsToDigits, groupSets, records, daySummaries, foodTotals, fastHours, fastStats, openFast, fmtDur, fmtHours } from "../fit.js";
+import { parseSet, parseSets, parseFood, exerciseName, keyOf, wordsToDigits, groupSets, records, daySummaries, foodTotals, fastHours, fastStats, fastShown, fastNow, openFast, fmtDur, fmtHours } from "../fit.js";
 
 test("a set typed the usual ways", () => {
   assert.deepEqual(parseSet("10 pushups"), { ex: "Push-ups", reps: 10, sets: 1, w: 0, unit: "kg", dist: 0, dunit: "km", dur: 0 });
@@ -97,4 +97,15 @@ test("a whole sentence of exercises, as said", () => {
   assert.deepEqual(names("Twelve curls. That's it."), ["Curls:12"]);
   assert.deepEqual(names("plank, 60 s"), ["Plank:"]);
   assert.deepEqual(parseSets(""), []);
+});
+
+test("fasting on the break cards: as set, else once it is used", () => {
+  const now = Date.parse("2026-12-17T12:00:00"), f = (s) => ({ start: s, end: null });
+  const three = ["2026-12-14T20:00:00", "2026-12-15T20:00:00", "2026-12-16T20:00:00"].map(f);
+  assert.equal(fastShown(null, three, now), true);
+  assert.equal(fastShown(null, three.slice(1), now), false);
+  assert.equal(fastShown(false, three, now), false);
+  assert.equal(fastShown(true, undefined, now), true);
+  assert.deepEqual(fastNow([three[2]], 16, now), { on: true, label: "Fasting", sub: "16h 00m - past your 16 h", pct: 100 });
+  assert.equal(fastNow([], 16, now).on, false);
 });

@@ -332,7 +332,7 @@ fn split_rect(x: f64, y: f64, w: f64, h: f64) -> (tauri::LogicalPosition<f64>, t
 /// Show the split browser at this rectangle (logical px in the window),
 /// creating it if need be. `url` navigates; None keeps whatever page is there.
 #[tauri::command]
-pub async fn split_web_show(app: AppHandle, url: Option<String>, x: f64, y: f64, w: f64, h: f64, id: Option<String>) -> Result<Value, String> {
+pub async fn split_web_show(app: AppHandle, url: Option<String>, x: f64, y: f64, w: f64, h: f64, id: Option<String>, holes: Option<Vec<Vec<f64>>>) -> Result<Value, String> {
     let (pos, size) = split_rect(x, y, w, h);
     let label = split_label(&id);
     if let Some(wv) = app.get_webview(&label) {
@@ -342,7 +342,7 @@ pub async fn split_web_show(app: AppHandle, url: Option<String>, x: f64, y: f64,
         }
         wv.set_position(pos).map_err(|e| e.to_string())?;
         wv.set_size(size).map_err(|e| e.to_string())?;
-        punch_holes(&wv, &[]);
+        punch_holes(&wv, holes.as_deref().unwrap_or(&[]));
         let _ = wv.show();
         return Ok(json!({ "created": false }));
     }

@@ -12,6 +12,7 @@ export const $ = (sel, root = document) => root.querySelector(sel);
  */
 /* A phone has no right-click: Android opens the same menu on a long press, so every hint built here says so
    there (the same test as the phone layout in main.js). "Ctrl+right-click" stays - it only exists with a mouse. */
+export const MAC = typeof navigator !== "undefined" && /Macintosh/i.test(navigator.userAgent || "");
 export const TOUCH = typeof navigator !== "undefined" && /Android|iPhone|iPad/i.test(navigator.userAgent || "")
   || typeof location !== "undefined" && new URLSearchParams(location.search).has("phone");
 export const touchWords = (s) => TOUCH && s.includes("ight-click") ? s.replace(/(?<!Ctrl[+ ])(R|r)ight-click/g, (_, r) => (r === "R" ? "L" : "l") + "ong-press") : s;

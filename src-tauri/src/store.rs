@@ -63,16 +63,28 @@ pub struct Folded {
     pub snapshot_bad: Option<String>,
 }
 
+/// The folder that holds ~/.leonote, the tasks and the default vault.
+pub fn home_dir() -> PathBuf {
+    let home = PathBuf::from(std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")).unwrap_or_default());
+    // an iPhone app may not write at the top of its own container (the simulator allows it, a real phone does not).
+    // HOME itself stays as it is: Apple's own libraries read it.
+    #[cfg(target_os = "ios")]
+    {
+        let home = home.join("Library").join("Application Support").join("Leonote");
+        let _ = std::fs::create_dir_all(&home);
+        return home;
+    }
+    #[cfg(not(target_os = "ios"))]
+    home
+}
+
 pub fn leonote_dir() -> PathBuf {
     if let Ok(d) = std::env::var("LEONOTE_DIR") {
         if !d.is_empty() {
             return PathBuf::from(d);
         }
     }
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_default();
-    PathBuf::from(home).join(".leonote")
+    home_dir().join(".leonote")
 }
 
 #[allow(dead_code)] // env-default convenience; the app uses the _in variants

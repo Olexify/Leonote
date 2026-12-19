@@ -170,7 +170,7 @@ fn clear_dest(dest: &Path) -> Result<(), String> {
     std::fs::rename(dest, &bak).map_err(|e| format!("set aside {}: {}", dest.display(), e))
 }
 
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     let m = std::fs::symlink_metadata(from)?;
     if !m.is_dir() {
         if let Some(p) = to.parent() {
@@ -261,6 +261,7 @@ pub fn migrate(old: &Items, new: &Items) -> Result<(), String> {
         move_item(&base(old), &base(new))?;
         // what else the root holds: waiting proposals, lines nobody could parse, the memo of what was imported from Claude Code
         merge_item(&old.dir.join("proposals"), &new.dir.join("proposals"))?;
+        merge_item(&old.dir.join("chats"), &new.dir.join("chats"))?; // the Assistant's archived chats
         move_item(&old.dir.join("quarantine.jsonl"), &new.dir.join("quarantine.jsonl"))?;
         merge_json(&old.dir.join("claude-import.json"), &new.dir.join("claude-import.json"))?;
     }

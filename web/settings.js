@@ -2,10 +2,11 @@
 
 import { colorBlock } from "./treestyle.js";
 import { playSound } from "./uisound.js";
-import { h, animateRows, plainError } from "./util.js";
+import { h, animateRows, plainError, MAC } from "./util.js";
 import { icon } from "./icons.js";
 import { LANGS, currentLang, setLang } from "./i18n.js";
 import { openOnboarding } from "./onboarding.js";
+import { vaultPanel } from "./vaults.js";
 import { kbd, menu, confirmDialog } from "./ui.js";
 import { plansPanel, recoveryDialog, backupDir } from "./backupplans.js";
 import { aboutSection, keyChecker, openText } from "./support.js";
@@ -402,7 +403,7 @@ export function mountSettings(app, el) {
       paint();
     };
     const save = async (v) => {
-      try { await app.host.aiKeySet(id, v); app.jev.refresh(); app.toast(v ? (document.documentElement.classList.contains("is-phone") ? `${name} key saved - kept in Leonote's own storage on this phone` : `${name} key saved - sealed for this Windows user`) : `${name} key removed`, { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); }
+      try { await app.host.aiKeySet(id, v); app.jev.refresh(); app.toast(v ? (document.documentElement.classList.contains("is-phone") ? `${name} key saved - kept in Leonote's own storage on this phone` : MAC ? `${name} key saved - locked with your Mac's Keychain` : `${name} key saved - sealed for this Windows user`) : `${name} key removed`, { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); }
       await load();
     };
     const paint = () => {
@@ -439,7 +440,7 @@ export function mountSettings(app, el) {
         // an empty box removes the saved key - only when asked, never by an Enter in the empty box
         const v = i.value.trim();
         if (!v && (!has || !(await confirmDialog("Remove the saved key?", "Speech recognition through " + x.name + " stops until a key is saved again. The key itself stays in your account there - paste it again to bring it back.", { ok: "Remove key", safe: true })))) return;
-        await app.host.aiKeySet(x.keyId, v); i.value = ""; have = new Set(await app.host.aiKeysHave()); paint(); app.toast(v ? (document.documentElement.classList.contains("is-phone") ? "Key saved - kept in Leonote's own storage on this phone" : "Key saved - sealed for this Windows user") : "Key removed", { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); } } }, icon("key"), "Save key");
+        await app.host.aiKeySet(x.keyId, v); i.value = ""; have = new Set(await app.host.aiKeysHave()); paint(); app.toast(v ? (document.documentElement.classList.contains("is-phone") ? "Key saved - kept in Leonote's own storage on this phone" : MAC ? "Key saved - locked with your Mac's Keychain" : "Key saved - sealed for this Windows user") : "Key removed", { ms: 2500 }); } catch (e) { app.toast(String(e), { kind: "error" }); } } }, icon("key"), "Save key");
       box.replaceChildren(h("div", { class: "set-btns" }, i, save), h("span", { class: "set-hint", text: (has ? "Saved. " : "") + x.keyHint + `. Model now: ${modelFor(x, sp().tier)}.` }));
     };
     app.host.aiKeysHave().then((ids) => { have = new Set(ids); paint(); }).catch(() => paint());
@@ -547,34 +548,25 @@ export function mountSettings(app, el) {
   // a media folder left empty is the place Leonote gives it, shown faintly in the field
   const folderText = (key) => text(key, MEDIA_DIRS[key], true);
 
-  /* switching vaults restarts the app: every path, watcher and index belongs to one vault */
-  async function switchVault(anchor) {
-    let list = [];
-    try { list = await app.host.vaultCandidates(); } catch {}
-    const here = String(app.vault.root || "").replace(/[\\/]+$/, "").toLowerCase();
-    const isHere = (p) => String(p).replace(/[\\/]+$/, "").toLowerCase() === here;
-    menu(0, 0, [
-      { header: "Obsidian vaults" },
-      ...(list.filter((v) => v.exists).length
-        ? list.filter((v) => v.exists).map((v) => ({ label: v.name, icon: "folder", checked: isHere(v.path), run: () => useVault(v.path, v.name) }))
-        : [{ label: "No Obsidian vaults found", icon: "x", run: () => {} }]),
-      "sep",
-      { label: "Leonote vault (default)", icon: "home", checked: !S.vault, run: () => useVault(null, "Leonote") },
-    ], { anchor });
-  }
-
-  async function useVault(path, name) {
-    if (path && String(path).replace(/[\\/]+$/, "").toLowerCase() === String(app.vault.root || "").replace(/[\\/]+$/, "").toLowerCase()) return;
-    if (path) S.vault = path;
-    else delete S.vault;
-    app.toast(`Opening ${name}… Leonote restarts`, { ms: 4000 });
-    try {
-      await app.flushAll();
-      await app.host.saveSettings(S);
-      await app.host.restart();
-    } catch (e) {
-      app.toast("Could not switch vault: " + e, { kind: "error" });
-    }
+  /* Note ids: the switch is this vault's own answer (noteids.js), not a setting that travels */
+  function noteIdRow() {
+    const ids = app.noteIds;
+    const sw = h("button", { class: "switch", role: "switch", "aria-label": "Note ids" });
+    const clear = h("button", { class: "btn", title: "Takes out the id lines Leonote wrote; ids of your own stay" });
+    const say = (t) => clear.replaceChildren(icon("x"), t);
+    const paint = () => { const on = ids.answered() === true; sw.classList.toggle("is-on", on); sw.setAttribute("aria-checked", String(on)); };
+    const busy = async (run) => { sw.disabled = clear.disabled = true; try { await run(); } finally { sw.disabled = clear.disabled = false; say("Remove the ids…"); paint(); } };
+    sw.addEventListener("click", () => busy(async () => {
+      const on = ids.answered() !== true, n = on ? ids.unmarked().size : 0;
+      await ids.answer(on, (k) => { paint(); say(`${k} of ${n}`); });
+      if (n) app.toast(n === 1 ? `${n} note got an id` : `${n} notes got an id`, { ms: 3200 });
+    }));
+    clear.addEventListener("click", () => busy(() => ids.askRemove((k, n) => say(`${k} of ${n}`))));
+    say("Remove the ids…");
+    paint();
+    ids.ready.then(paint);
+    return row("Note ids", "Links keep working when a note is renamed or moved outside Leonote: each linked note gets one line in its header, an id. Off: none are added. Each vault has its own answer.", h("div", { class: "set-btns" }, sw, clear,
+      h("button", { class: "btn", title: "Finds links to notes renamed or gone outside Leonote", onclick: () => ids.check() }, icon("link"), "Check links now")));
   }
 
   /* Tasks, habits and stats can live in the vault, so Obsidian sees them and
@@ -835,12 +827,11 @@ export function mountSettings(app, el) {
       row("YouTube links show the video", "A YouTube link on its own line shows the video's picture and title, fetched from YouTube when the note opens. Off: a plain play button, and YouTube is asked only when you play.", toggleOn("noteYtPreviews")),
       row("Pasted links get the page's title", "A pasted address becomes a link named after its page. The address shows again while you edit it.", toggle("linkAutoTitle")),
       row("Links open in", "Right-click a link for the other choice", seg("linkOpen", [["browser", "Your browser"], ["tab", "A Leonote tab"]])),
-      row("Note ids", "Linked notes get a hidden id in their header, so links keep working when a note is renamed or moved outside Leonote. Obsidian sees it as an ordinary property.", h("div", { class: "set-btns" }, toggle("noteIds"),
-        h("button", { class: "btn", title: "Finds links to notes renamed or gone outside Leonote", onclick: () => app.noteIds.check() }, icon("link"), "Check links now")))),
+      noteIdRow()),
 
     group("Files", null,
       row("Vault", app.vault.root, h("div", { class: "set-btns" },
-        h("button", { class: "btn", onclick: (e) => switchVault(e.currentTarget) }, icon("folder"), "Switch vault…"),
+        h("button", { class: "btn", title: "Open another folder, or take one off the list", onclick: (e) => vaultPanel(app, e.currentTarget) }, icon("folder"), "Switch or add a vault…"),
         phone ? null : h("button", { class: "btn", onclick: () => app.reveal("") }, icon("reveal"), "Show in Explorer"))),
       row("CSV files open as", "A table to edit like a spreadsheet, saved back as CSV - or the raw text, as written", seg("csvAsText", [[false, "A table"], [true, "Text"]])),
       row("Show all files", "Images, PDFs, Office documents and other files appear in the file tree", toggle("showAllFiles")),
@@ -907,12 +898,12 @@ export function mountSettings(app, el) {
           h("button", { class: "btn", onclick: () => app.jev.playground() }, "Playground")))),
 
     group("Assistant", phone ? "Ask an AI about your notes, with your own key or a model of your choice. Nothing is sent until you press Send." : "Ask an AI about your notes (Alt+0), with your own key or a model running on this computer. Nothing is sent until you press Send.",
-      row("Providers and keys", phone ? "Keys are kept in Leonote's own storage on this phone, out of the vault and backups, and never shown again." : "Keys are locked by Windows for you on this computer, kept out of the vault and backups, and never shown again.",
-        h("button", { class: "btn", onclick: () => { app.openView("assistant"); } }, icon("sparkles"), "Open the Assistant")),
+      row("Providers and keys", phone ? "Keys are kept in Leonote's own storage on this phone, out of the vault and backups, and never shown again." : MAC ? "Keys are locked with your Mac's Keychain, kept out of the vault and backups, and never shown again." : "Keys are locked by Windows for you on this computer, kept out of the vault and backups, and never shown again.",
+        h("button", { class: "btn", onclick: () => { app.setSetting("aiHomeTab", "setup"); app.openView("assistant"); } }, icon("sparkles"), "Open the Assistant"), "set-ai-open"),
       row("Your standing instructions", "Added to every question: who you are, the language to answer in, the tone you like",
         (() => { const t = h("textarea", { class: "input", rows: 3, spellcheck: true, placeholder: "e.g. I am a biology PhD student. Answer in Ukrainian. Be direct." }); t.value = S.aiSystem || ""; t.addEventListener("change", () => app.setSetting("aiSystem", t.value.trim())); return t; })(), "is-stack"),
       row("From the note menu", "Where an answer shows when you ask about a piece of a note", seg("aiInline", [[true, "Beside the text"], [false, "In the Assistant tab"]], () => S.aiInline !== false)),
-      row("Keep every thread", "Each conversation from the card is saved as a note, rewritten after every answer", toggle("aiKeepChats", true)),
+      row("Keep chats beside a note", "A chat you start from a piece of a note is saved as a note, rewritten after every answer", toggle("aiKeepChats", true)),
       row("Threads go to", "Empty: AI_Chats in your Workplace folder", text("aiChatsFolder", "Workplace/AI_Chats")),
       row("Documents go to", "Saved answers and the documents you write with the Assistant. Empty: AI_Researches in your Workplace folder", text("aiResearchFolder", "Workplace/AI_Researches")),
       row("Most text sent with a question", "In thousands of characters. Over this the Assistant refuses to send rather than cutting your notes short",
@@ -1296,7 +1287,11 @@ export function mountSettings(app, el) {
   // no field here is filled from the browser's own form memory
   for (const i of el.querySelectorAll("input:not([autocomplete])")) i.setAttribute("autocomplete", "off");
   animateRows(el.firstElementChild); // one-off: the page is built once
-  return { show(o) { const g = o && o.group && groups.find((x) => x.title === o.group); if (g) { if (g.sec.card) g.sec.card.open(); g.sec.unfold(); g.sec.scrollIntoView({ block: "start" }); arrived(g.sec); } } };
+  // the AI card is one and the same here and in the Assistant's Settings tab: it goes where it is looked at
+  const aiCard = groups.find((g) => en(g.title) === "AI agents").sec.card;
+  const aiPlace = document.createComment("AI");
+  aiCard.before(aiPlace);
+  return { ai: (host) => host.append(aiCard), show(o) { if (aiCard.previousSibling !== aiPlace) aiPlace.after(aiCard); const g = o && o.group && groups.find((x) => x.title === o.group); if (g) { if (g.sec.card) g.sec.card.open(); g.sec.unfold(); g.sec.scrollIntoView({ block: "start" }); arrived(g.sec); } } };
 }
 
 /** Google Drive: the vault kept in a "Leonote" folder on the user's own Drive (only files Leonote made are seen).

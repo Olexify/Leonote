@@ -3,21 +3,22 @@
 // along with every chat in it), dragged anywhere, into a group or out of one.
 // The overview shows every chat, open and closed, by project, and finds a chat
 // by anything said in it. Kept in settings: aiThreads, aiThreadGroups,
-// aiThreadsClosed (30), aiThread. The strip's rules are the space tabs' own
+// aiThreadsClosed (30, older ones go to the archive: aichats.js), aiThread. The strip's rules are the space tabs' own
 // (tabgroups.js).
 
 import { h, debounce } from "./util.js";
 import { icon } from "./icons.js";
 import { menu } from "./ui.js";
+import { tidyClosed } from "./aichats.js";
 import { normalize, stripItems, makeGroup, addToNewGroup, addToGroup, removeFromGroup, ungroup, dropPlan, applyDrop, groupDropSlot, moveGroup, editGroup, colorVar, groupRange } from "./tabgroups.js";
 
-const newId = () => "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-const textOf = (c) => (typeof c === "string" ? c : (c || []).map((p) => p.text || "").join(" "));
+export const newId = () => "t" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+export const textOf = (c) => (typeof c === "string" ? c : (c || []).map((p) => p.text || "").join(" "));
 const titleOf = (msgs) => { const u = msgs.find((m) => m.role === "user"); return (u ? textOf(u.content) : "").replace(/\s+/g, " ").trim().slice(0, 40); };
 // what is kept of a message: its words and where they came from - not pictures sent along, not raw replies
 const keep = (m) => {
   const o = {};
-  for (const k of ["role", "content", "model", "who", "sources", "error", "stop", "tool_call_id", "is_error", "tool_calls", "steps", "path", "provider", "tainted"]) if (m[k] !== undefined) o[k] = m[k];
+  for (const k of ["role", "content", "model", "who", "sources", "error", "stop", "tool_call_id", "is_error", "tool_calls", "steps", "path", "provider", "tainted", "hidden"]) if (m[k] !== undefined) o[k] = m[k];
   if (Array.isArray(o.content)) o.content = o.content.filter((p) => p && p.type === "text");
   if (typeof o.content === "string" && o.content.length > 60000) o.content = o.content.slice(0, 60000);
   return o;
@@ -52,6 +53,28 @@ export function saveThread(app, id, msgs, extra = {}) {
   app.setSetting("aiThreads", (app.settings.aiThreads || []).map((t) => (t.id === id ? { ...t, msgs: kept, title: t.named ? t.title : kept.length ? titleOf(kept) || t.title : "", at: Date.now(), ...extra } : t)));
 }
 
+/**
+ * A chat the AI box's card holds, kept: in its tab if the Assistant has it open, else on top of the closed
+ * ones. `extra.group` is the project it belongs to (undefined: none). Gives the time it was kept at.
+ */
+export function storeThread(app, id, msgs, extra) {
+  const S = app.settings;
+  const at = Date.now();
+  const tab = (S.aiThreads || []).find((t) => t.id === id);
+  if (tab) {
+    saveThread(app, id, msgs, { ...extra, at, ...(extra.group ? { pinned: false } : {}) });
+    app.setSetting("aiThreads", normalize(S.aiThreads.map((t) => ({ ...t })), S.aiThreadGroups || []).tabs);
+    return at;
+  }
+  const kept = msgs.filter((m) => !m.live).slice(-120).map(keep);
+  const was = (S.aiThreadsClosed || []).find((t) => t.id === id) || { id };
+  app.setSetting("aiThreadsClosed", [{ ...was, msgs: kept, title: was.named ? was.title : titleOf(kept) || was.title || "", at, closedAt: at, ...extra }, ...(S.aiThreadsClosed || []).filter((t) => t.id !== id)]);
+  tidyClosed(app);
+  return at;
+}
+/** A chat the card kept, made temporary after all. */
+export const dropStored = (app, id) => app.setSetting("aiThreadsClosed", (app.settings.aiThreadsClosed || []).filter((t) => t.id !== id));
+
 const ago = (t) => { if (!t) return ""; const s = (Date.now() - new Date(t)) / 1000; return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 86400 ? Math.round(s / 3600) + " h ago" : new Date(t).toLocaleDateString(); };
 
 /** Where a search hits a chat: a few words around the first match, or null. */
@@ -67,7 +90,7 @@ export function chatHit(t, q) {
   return null;
 }
 
-export function mountChatTabs(app, pane) {
+export function mountChatTabs(app, pane, { onSetup = null } = {}) {
   const S = app.settings;
   const bar = h("div", { class: "aih-threads" });
   const host = h("div", { class: "aih-chat-host" });
@@ -75,7 +98,8 @@ export function mountChatTabs(app, pane) {
   pane.append(bar, host, over);
   // a row above the chat, a list beside it, or out of sight (right-click the bar)
   const side = () => pane.dataset.tabs === "side";
-  const placeTabs = () => { pane.dataset.tabs = ["side", "hidden"].includes(S.aiThreadsMode) ? S.aiThreadsMode : "row"; };
+  // (the other layouts have the chats in the panel on the left: aihome.js)
+  const placeTabs = () => { pane.dataset.tabs = S.aiLayout !== "tabs" ? "hidden" : ["side", "hidden"].includes(S.aiThreadsMode) ? S.aiThreadsMode : "row"; };
   placeTabs();
 
   let chat = null;
@@ -92,7 +116,7 @@ export function mountChatTabs(app, pane) {
   function commit(tabs, groups) {
     mine = true;
     const n = normalize(tabs, groups);
-    const kept = groups.filter((g) => n.groups.includes(g) || (g.notes && g.notes.length) || closed().some((t) => t.group === g.id));
+    const kept = groups.filter((g) => n.groups.includes(g) || (g.notes && g.notes.length) || closed().some((t) => t.group === g.id) || S.aiQuickTo === g.id);
     app.setSetting("aiThreads", n.tabs);
     app.setSetting("aiThreadGroups", kept);
     mine = false;
@@ -115,7 +139,8 @@ export function mountChatTabs(app, pane) {
     const msgs = chat.messages().filter((m) => !m.live).slice(-120).map(keep);
     const { tabs, groups } = state();
     const t = tabs.find((x) => x.id === cur);
-    if (!t) return;
+    // only looked at: it keeps its time, and its place in the list
+    if (!t || JSON.stringify(msgs) === JSON.stringify(t.msgs)) return;
     Object.assign(t, { msgs, title: t.named ? t.title : titleOf(msgs) || t.title, at: Date.now() });
     commit(tabs, groups);
   }
@@ -157,10 +182,11 @@ export function mountChatTabs(app, pane) {
     const i = tabs.findIndex((x) => x.id === id);
     if (i < 0) return;
     const [t] = tabs.splice(i, 1);
-    if (t.msgs && t.msgs.length) app.setSetting("aiThreadsClosed", [{ ...t, closedAt: Date.now() }, ...closed().filter((x) => x.id !== t.id)].slice(0, 30));
+    if (t.msgs && t.msgs.length) app.setSetting("aiThreadsClosed", [{ ...t, closedAt: Date.now() }, ...closed().filter((x) => x.id !== t.id)]);
     if (!tabs.length) tabs.push({ id: newId(), title: "", msgs: [] });
     commit(tabs, groups);
     if (id === cur) { cur = null; switchTo(tabs[Math.max(0, i - 1)].id); }
+    tidyClosed(app);
   }
   function reopen(t) {
     saveNow();
@@ -197,7 +223,7 @@ export function mountChatTabs(app, pane) {
     chat.useProvider(id);
     app.toast("Every chat answers with " + ((chat.providers().find((p) => p.id === id) || {}).who || "it"), { ms: 2200 });
   }
-  const chipOf = (gid) => bar.querySelector(`.tg-chip[data-group="${gid}"]`);
+  const chipOf = (gid) => [bar.querySelector(`.tg-chip[data-group="${gid}"]`), ...document.querySelectorAll(`.aih [data-project="${gid}"]`)].find((x) => x && x.offsetParent);
   function nameGroup(gid, title = "") {
     const g = groupById(gid);
     const chip = chipOf(gid);
@@ -358,6 +384,20 @@ export function mountChatTabs(app, pane) {
     if (on) { paintOver(); requestAnimationFrame(() => { const sec = gid && over.querySelector(`[data-group="${gid}"]`); if (sec) sec.scrollIntoView({ block: "start" }); search.focus(); }); }
     else if (chat) chat.show();
   }
+  /** A project with an empty chat in it, shown, and its name asked for. -> its id */
+  function newProject() {
+    saveNow();
+    const { tabs, groups } = state();
+    const g = makeGroup(groups, { name: "New project" });
+    const t = { id: newId(), title: "", msgs: [], at: Date.now(), group: g.id };
+    tabs.push(t);
+    commit(tabs, [...groups, g]);
+    cur = null;
+    switchTo(t.id);
+    toggleOver(false);
+    requestAnimationFrame(() => nameGroup(g.id, "New project"));
+    return g.id;
+  }
   let dragCard = null;
   function card(t, open) {
     const hit = chatHit(t, query);
@@ -380,21 +420,25 @@ export function mountChatTabs(app, pane) {
       e.preventDefault();
       const id = dragCard;
       dragCard = null;
-      const { tabs, groups } = state();
-      const i = tabs.findIndex((t) => t.id === id);
-      if (i >= 0) {
-        tabs[i].pinned = false;
-        let n;
-        if (!gid) n = removeFromGroup(tabs, groups, i);
-        else if (groupRange(tabs, gid)) n = addToGroup(tabs, groups, i, gid);
-        else { tabs[i].group = gid; n = { tabs }; }
-        commit(n.tabs, groups);
-      } else {
-        app.setSetting("aiThreadsClosed", closed().map((t) => (t.id === id ? { ...t, group: gid || undefined } : t)));
-        paintOver();
-      }
+      moveTo(id, gid);
     });
     return sec;
+  }
+  // a chat, open or closed, into a project or (null) out of its own
+  function moveTo(id, gid) {
+    const { tabs, groups } = state();
+    const i = tabs.findIndex((t) => t.id === id);
+    if (i >= 0) {
+      tabs[i].pinned = false;
+      let n;
+      if (!gid) n = removeFromGroup(tabs, groups, i);
+      else if (groupRange(tabs, gid)) n = addToGroup(tabs, groups, i, gid);
+      else { tabs[i].group = gid; n = { tabs }; }
+      commit(n.tabs, groups);
+    } else {
+      app.setSetting("aiThreadsClosed", closed().map((t) => (t.id === id ? { ...t, group: gid || undefined } : t)));
+      if (!over.hidden) paintOver();
+    }
   }
   function setNotes(gid, notes) { const { tabs, groups } = state(); commit(tabs, groups.map((g) => (g.id === gid ? { ...g, notes } : g))); if (chat) chat.projectChanged(); }
   function paintOver() {
@@ -424,7 +468,7 @@ export function mountChatTabs(app, pane) {
     const known = new Set(groups.map((g) => g.id));
     const loose = [...tabs.filter((t) => !t.group || !known.has(t.group)).map((t) => [t, true]), ...gone.filter((t) => !t.group || !known.has(t.group)).map((t) => [t, false])];
     over.replaceChildren(
-      h("div", { class: "aih-over-top" }, icon("search"), search, h("button", { class: "btn", onclick: () => { const { tabs, groups } = state(); const g = makeGroup(groups, { name: "New project" }); const t = { id: newId(), title: "", msgs: [], at: Date.now(), group: g.id }; tabs.push(t); commit(tabs, [...groups, g]); cur = null; switchTo(t.id); toggleOver(false); requestAnimationFrame(() => nameGroup(g.id, "New project")); } }, icon("layers"), "New project"),
+      h("div", { class: "aih-over-top" }, icon("search"), search, h("button", { class: "btn", onclick: () => newProject() }, icon("layers"), "New project"),
         h("button", { class: "icon-btn", title: "Back to the chat (Esc)", onclick: () => toggleOver(false) }, icon("x"))),
       ...projects.filter(Boolean),
       section(null, h("div", { class: "aih-proj-head" }, h("b", { text: groups.length ? "Other chats" : "Chats" }), h("span", { class: "aih-proj-label", text: groups.length ? "drag a chat onto a project to file it" : "right-click a chat tab › Add to a new group to start a project" })), loose));
@@ -442,7 +486,9 @@ export function mountChatTabs(app, pane) {
     setNotes(g.id, add ? [...notes, path] : notes);
   };
   const ready = import("./aiview.js").then((m) => {
-    chat = m.mountAssistant(app, host, { onChange: () => saveSoon(), onProvider: (id) => patch(cur, { provider: id }), project, keepWithProject,
+    chat = m.mountAssistant(app, host, { onChange: () => saveSoon(), onProvider: (id) => patch(cur, { provider: id }), project, keepWithProject, onSetup,
+      // an empty chat offers the ones before it
+      recent: () => [...state().tabs.filter((t) => t.id !== cur), ...closed()].filter((t) => (t.msgs || []).length).sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 4).map((t) => ({ title: t.title || "New chat", sub: ago(t.at), open: () => openChat(t.id) })),
       // a chat in a project's group may change that project's notes
       writeScope: () => { const t = curTab(); const g = t && t.group ? groupById(t.group) : null; return g && g.project ? { folder: g.project, name: g.name || g.project } : null; },
       // Start over here empties the chat wherever else it is open (the project room's dock)
@@ -466,6 +512,7 @@ export function mountChatTabs(app, pane) {
   }
   // the same chat written elsewhere (the project room's dock): what it says now is shown here too
   app.bus.on("settings", (k) => {
+    if (k === "aiLayout") { placeTabs(); paint(); }
     if (k !== "aiThreads" || mine || !chat || chat.busy()) return;
     const t = curTab();
     // started over elsewhere: emptied here too; else only a longer conversation is taken in -
@@ -475,5 +522,13 @@ export function mountChatTabs(app, pane) {
     paint();
   });
   paint();
-  return { ready, paint, newThread, overview: (gid) => toggleOver(true, gid), forProject };
+  // a new chat in a project (or none): an empty one already there is used, so they do not pile up
+  const blank = (group = null) => {
+    if (!over.hidden) toggleOver(false);
+    const g = groupById(group) ? group : null;
+    const empty = (t) => (t.group || null) === g && !t.pinned && !t.named && !(t.id === cur && chat ? chat.messages() : t.msgs || []).length;
+    const t = [curTab(), ...state().tabs].find((x) => x && empty(x));
+    if (t) switchTo(t.id); else newThread({ group: g });
+  };
+  return { ready, paint, newThread, newProject, groupMenu, collapse, current: curTab, blank, moveTo, close: closeThread, save: saveNow, overview: (gid) => toggleOver(true, gid), forProject, openChat: (id) => { openChat(id); if (!over.hidden) toggleOver(false); } };
 }

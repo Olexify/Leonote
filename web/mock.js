@@ -362,6 +362,10 @@ export function createMockBackend() {
     positions_save: () => null,
     // the graph layout survives a reload in the browser too
     graph_load: () => { try { return JSON.parse(localStorage.getItem("leonote.mock.graph") || "{}"); } catch { return {}; } },
+    chats_list: () => ({ dir: "C:\\Users\\you\\.leonote\\chats", chats: Object.values(JSON.parse(localStorage.getItem("leonote.mock.chats") || "{}")).map((c) => ({ ...c, size: JSON.stringify(c).length })) }),
+    chat_write: ({ chat }) => { const all = JSON.parse(localStorage.getItem("leonote.mock.chats") || "{}"); all[chat.id] = chat; localStorage.setItem("leonote.mock.chats", JSON.stringify(all)); return 1; },
+    chat_remove: ({ id }) => { const all = JSON.parse(localStorage.getItem("leonote.mock.chats") || "{}"); delete all[id]; localStorage.setItem("leonote.mock.chats", JSON.stringify(all)); return null; },
+    chats_reveal: () => null,
     fit_load: () => { try { return JSON.parse(localStorage.getItem("leonote.mock.fit") || "{}"); } catch { return {}; } },
     fit_save: ({ data }) => { try { localStorage.setItem("leonote.mock.fit", JSON.stringify(data)); } catch {} return null; },
     text_save: () => null,
@@ -520,8 +524,16 @@ export function createMockBackend() {
     // plugins: a test sets window.__plugins (rows) and window.__pluginMain ({ id: script })
     plugin_list: () => window.__plugins || [],
     plugin_install_folder: () => null,
+    // the video editor: there once dist/video-editor.js is (a copy of release/addons/video-editor-*.js) and it was "installed"
+    video_addon_state: () => localStorage.getItem("leonote.mock.video") || "none",
+    video_addon_read: async () => (await fetch("video-editor.js")).text(),
+    video_addon_install: async () => { if (!(await fetch("video-editor.js")).ok) throw "mock: copy the editor to dist/video-editor.js"; localStorage.setItem("leonote.mock.video", "ready"); },
+    video_addon_remove: () => localStorage.removeItem("leonote.mock.video"),
     plugin_search: () => { if (!window.__pluginList) throw "mock: no list"; return window.__pluginList; },
     plugin_install_listed: () => null,
+    plugin_community: ({ page }) => { if (!window.__community) throw "mock: no community"; return window.__community(page); },
+    plugin_community_open: ({ repo }) => { if (!window.__communityOpen) throw "mock: no release"; return window.__communityOpen(repo); },
+    plugin_install_community: () => null,
     plugin_enable: ({ id }) => { (window.__plugins || []).find((p) => p.id === id).on = true; return true; },
     plugin_disable: ({ id }) => { (window.__plugins || []).find((p) => p.id === id).on = false; },
     plugin_remove: ({ id }) => { window.__plugins = (window.__plugins || []).filter((p) => p.id !== id); },
@@ -561,6 +573,16 @@ export function createMockBackend() {
       }
       if (tools && tools.length && messages[messages.length - 1].role !== "tool" && /\bfind\b|\bsearch\b/i.test(lastUser.content)) {
         setTimeout(() => emit("ai", { id, type: "done", stop: "tool_use", tool_calls: [{ id: "tu_" + id, name: "search_notes", input: { query: "agent" } }, { id: "tr_" + id, name: "read_note", input: { path: "Welcome" } }], raw: [] }), 60);
+        return;
+      }
+      // the companion: a story told on the Home, and "I did…" said in a chat
+      const entries = [{ kind: "set", ex: "Squats", sets: 4, reps: 12 }, { kind: "food", text: "a bowl of soup", kcal: 300 }];
+      if (/"entries"/.test(system || "")) {
+        setTimeout(() => { emit("ai", { id, type: "text", text: JSON.stringify({ entries, reply: "Nice work on the legs." }) }); emit("ai", { id, type: "done", stop: "end_turn" }); }, 300);
+        return;
+      }
+      if (tools && tools.some((t) => t.name === "log_for_user") && messages[messages.length - 1].role !== "tool" && /^i did\b/i.test(lastUser.content)) {
+        setTimeout(() => emit("ai", { id, type: "done", stop: "tool_use", tool_calls: [{ id: "tl_" + id, name: "log_for_user", input: { entries: [...entries, ...[/keep that (.+)/i.exec(lastUser.content)].filter(Boolean).map((m) => ({ kind: "note", text: m[1] })), { kind: "note", text: "a line nobody said" }] } }], raw: [] }), 60);
         return;
       }
       // the video editor's AI panel: one sentence and an edit

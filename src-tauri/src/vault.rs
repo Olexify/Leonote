@@ -891,7 +891,7 @@ Settings are under More, at the bottom right.
 
 /// The Welcome note for this device.
 pub fn welcome() -> &'static str {
-    if cfg!(target_os = "android") { WELCOME_PHONE } else { WELCOME }
+    if cfg!(any(target_os = "android", target_os = "ios")) { WELCOME_PHONE } else { WELCOME }
 }
 
 /// Characters Windows forbids, plus the ones Obsidian refuses in link targets.

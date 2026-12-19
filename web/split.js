@@ -75,7 +75,7 @@ function mountPane(app, el, hooks, id) {
   // palette) would be UNDER a native view, so the view steps aside for it
   const covered = () => {
     const r = webSlot.getBoundingClientRect();
-    for (const o of document.querySelectorAll("#overlay-root > *, .dlg-back, .pt-sheet-back, .pal-back, .menu, .img-viewer, .ie, .drop-card, .toast, .tab-peek:not([hidden]), .nt-pop, .tg-pop, .folder-pop, #corner-cards > .cc")) {
+    for (const o of document.querySelectorAll("#overlay-root > :not(.aip-bubble), .dlg-back, .pt-sheet-back, .pal-back, .menu, .img-viewer, .ie, .drop-card, .toast, .tab-peek:not([hidden]), .nt-pop, .tg-pop, .folder-pop, #corner-cards > .cc")) {
       const b = o.getBoundingClientRect();
       if (b.width && b.height && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top) return true;
     }
@@ -91,7 +91,10 @@ function mountPane(app, el, hooks, id) {
     // CSS px -> the window's logical px: the app's own zoom stands between them
     const z = (window.devicePixelRatio || 1) / scaleFactor;
     const rect = { x: Math.round(r.left * z), y: Math.round(r.top * z), w: Math.round(r.width * z), h: Math.round(r.height * z) };
-    const key = `${rect.x},${rect.y},${rect.w},${rect.h}`;
+    // the chat bubble stays up for long: the page gives it a hole instead of stepping aside
+    const bub = document.querySelector(".aip-bubble:not([hidden])"), bb = bub && bub.getBoundingClientRect(), px = window.devicePixelRatio || 1;
+    rect.holes = bb && bb.left < r.right && bb.right > r.left && bb.top < r.bottom && bb.bottom > r.top ? [[bb.left - r.left - 2, bb.top - r.top - 2, bb.width + 4, bb.height + 4, bb.width + 4].map((v) => Math.round(v * px))] : [];
+    const key = `${rect.x},${rect.y},${rect.w},${rect.h},${rect.holes}`;
     const nav = webShown !== t.path;
     if (!force && !nav && key === webRect && webUp) return;
     if (rect.w < 40 || rect.h < 40) return;
@@ -437,6 +440,8 @@ function mountPane(app, el, hooks, id) {
     /** The preview tab closed (the tab it was for has gone). */
     dropPreview() { const i = tabs.findIndex((t) => t.preview); if (i >= 0) close(i); },
     focus() { if (cur() && cur().kind === "note" && editor) editor.focus(); },
+    /** Ctrl+F / Ctrl+H with the keys on the pane's own bar: its note's find box. False when it shows no note. */
+    find(cmd) { if (!cur() || cur().kind !== "note" || !editor) return false; editor.run(cmd); return true; },
     /** what a space remembers */
     // a preview is not kept with the space: it was only a look
     state: (o) => { const keep = o && o.all ? tabs : tabs.filter((t) => !t.preview); const at = keep.indexOf(tabs[active]); return { tabs: keep.map((t) => ({ kind: t.kind, path: t.path, ...(t.preview ? { preview: true } : {}) })), active: at >= 0 ? at : 0 }; },

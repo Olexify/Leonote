@@ -358,5 +358,5 @@ export function mountProposals(app) {
     };
   }
 
-  return { ready, chip, review, poll, menuFor, accessOf, noteAccess, writeFor, tasksSplit, setTasksSplit, full, setFull, own, rules: () => rules, setAccess: set };
+  return { count: () => count, ready, chip, review, poll, menuFor, accessOf, noteAccess, writeFor, tasksSplit, setTasksSplit, full, setFull, own, rules: () => rules, setAccess: set };
 }

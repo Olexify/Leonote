@@ -20,6 +20,7 @@ mod drive;
 mod drivesync;
 mod jev;
 mod proposals;
+mod chats;
 mod officeconv;
 mod backup;
 mod pw;
@@ -44,6 +45,7 @@ mod phone;
 mod keep;
 mod videoexport;
 mod videoai;
+mod videoaddon;
 mod project;
 mod settings;
 mod store;
@@ -127,13 +129,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 use tauri::{AppHandle, Emitter, Manager, State};
 
-fn home_dir() -> PathBuf {
-    PathBuf::from(
-        std::env::var("USERPROFILE")
-            .or_else(|_| std::env::var("HOME"))
-            .unwrap_or_default(),
-    )
-}
+fn home_dir() -> PathBuf { store::home_dir() }
 
 fn tasks_path() -> PathBuf {
     // LEONOTE_TASKS lets a side-by-side trial run point at a copy instead of
@@ -2021,6 +2017,17 @@ fn on_exit(app: &AppHandle) {
     trace("on_exit: done");
 }
 
+/// An iPhone takes the notch and the home bar off the page's height by itself, and the page (which keeps clear of both
+/// on its own) then ends short of the screen's lower edge: the scroll view is told to leave the height alone.
+#[cfg(target_os = "ios")]
+fn whole_screen(w: &tauri::WebviewWindow) {
+    let _ = w.with_webview(|wv| unsafe {
+        use objc2::{msg_send, runtime::AnyObject};
+        let scroll: *mut AnyObject = msg_send![wv.inner() as *mut AnyObject, scrollView];
+        if !scroll.is_null() { let _: () = msg_send![scroll, setContentInsetAdjustmentBehavior: 2isize]; } // 2 = never
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // offline mode: the web views and the HTTP libraries get a dead end before anything is made (net.rs)
@@ -2159,6 +2166,10 @@ pub fn run() {
         .manage(state)
         .setup(|app| {
             trace("setup");
+            #[cfg(all(target_os = "ios", target_abi = "sim"))]
+            ai::key_check();
+            #[cfg(target_os = "ios")]
+            if let Some(w) = app.get_webview_window("main") { whole_screen(&w); }
             #[cfg(desktop)]
             {
                 setup_capture_shortcut(app);
@@ -2345,6 +2356,10 @@ pub fn run() {
             ai::ai_key_hide,
             ai::ai_key_hidden,
             jev::jev_ask, jev::jev_backend_get, jev::jev_backend_set, jev::laya_install, jev::laya_start,
+            chats::chats_list,
+            chats::chat_write,
+            chats::chat_remove,
+            chats::chats_reveal,
             proposals::proposals_list,
             proposals::proposals_count,
             proposals::proposal_accept,
@@ -2431,7 +2446,8 @@ pub fn run() {
             webwin::tab_web_go,
             webwin::ext_pop_show,
             webwin::ext_pop_hide,
-            plugins::plugin_list, plugins::plugin_install_folder, plugins::plugin_search, plugins::plugin_install_listed, plugins::plugin_enable, plugins::plugin_disable, plugins::plugin_remove, plugins::plugin_main, plugins::plugin_fetch,
+            videoaddon::video_addon_state, videoaddon::video_addon_read, videoaddon::video_addon_install, videoaddon::video_addon_remove,
+            plugins::plugin_list, plugins::plugin_install_folder, plugins::plugin_search, plugins::plugin_install_listed, plugins::plugin_community, plugins::plugin_community_open, plugins::plugin_install_community, plugins::plugin_enable, plugins::plugin_disable, plugins::plugin_remove, plugins::plugin_main, plugins::plugin_fetch,
             linkcard::link_preview,
             linkcard::source_fetch, linkcard::link_picture, pw::pw_copy_text, webwin::web_passwords_set, webext::web_passwords_forget, pw::pw_status, pw::pw_unlock, pw::pw_lock, pw::pw_list, pw::pw_reveal, pw::pw_copy, pw::pw_put, pw::pw_remove, pw::pw_fill, pw::pw_offer_save, pw::pw_offer_drop, pw::pw_reset, webwin::web_history_get, webwin::web_history_set, officeconv::office_convert,
             webext::web_ext_list,

@@ -429,6 +429,21 @@ class HrWidget extends WidgetType {
 }
 
 // a code block's first line: its language, and a Copy for the code under it
+/** On a code block with no closing fence: a button at the end of its last line that closes it and starts a line after. */
+class CloseFence extends WidgetType {
+  constructor(at, fence) { super(); this.at = at; this.fence = fence; }
+  eq(o) { return o.at === this.at && o.fence === this.fence; }
+  toDOM(view) {
+    const b = document.createElement("button");
+    b.className = "cm-close-fence"; b.type = "button"; b.textContent = "⏎ " + this.fence;
+    b.title = "End the code block and write below it (Ctrl+Enter)";
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => { const add = "\n" + this.fence + "\n"; view.dispatch({ changes: { from: this.at, insert: add }, selection: { anchor: this.at + add.length }, scrollIntoView: true }); view.focus(); };
+    return b;
+  }
+  ignoreEvent() { return true; }
+}
+
 class FenceLabel extends WidgetType {
   constructor(lang, code) { super(); this.lang = lang; this.code = code; }
   eq(o) { return o.lang === this.lang && o.code === this.code; }
@@ -1548,6 +1563,8 @@ function build(view, opts) {
               const fence = n === first.number || (n === last.number && /^\s*(```|~~~)\s*$/.test(l.text));
               deco.push(Decoration.line({ class: cls, attributes: fence ? {} : { "data-n": String(n - first.number) } }).range(l.from));
             }
+            if (last.number > first.number && !/^\s*(```|~~~)\s*$/.test(last.text) && last.to === ref.to)
+              deco.push(Decoration.widget({ widget: new CloseFence(last.to, (/^\s*(```+|~~~+)/.exec(first.text) || ["", "```"])[1]), side: 1 }).range(last.to));
             if (!hot) {
               const info = ref.node.getChild("CodeInfo");
               const lang = info ? doc.sliceString(info.from, info.to) : "";

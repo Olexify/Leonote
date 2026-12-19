@@ -79,5 +79,16 @@ installing it again. A plugin may not be placed there by hand: it will not run.
 
 ## Publishing it
 
+**In the Community tab, with nobody to ask.** Put the plugin in a public GitHub repository of its own:
+
+1. `plugin.json` at the top of the repository.
+2. The topic `leonote-plugin` on the repository (About › Topics).
+3. A release with the plugin as one `.zip` file: `plugin.json` at its top or in one folder, with the same version and
+   permissions as in the repository at that release's tag. The tag may hold letters, digits, `.`, `-` and `_`.
+
+GitHub's search can take a while to show a new topic. Leonote marks these plugins "Unchecked" and shows them to people
+who have allowed unchecked plugins. An `id` already on the official list cannot be used. An update is a new release.
+
+**On the official list,** where a version can be marked verified.
 Plugins for the list are free and live on GitHub. See `LIST-RULES.md`. To say what your plugin is for, you may write
 "a plugin for Leonote". LICENSE section 2B says what else you may and may not do.

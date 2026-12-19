@@ -64,6 +64,7 @@ fn seed(d: &Device, tag: &str) {
     put(&d.it.snapshot, format!("[\"{}-tasks\"]", tag).as_bytes());
     put(&d.it.dir.join("base.snapshot.json"), format!("[\"{}-base\"]", tag).as_bytes());
     put(&d.it.dir.join("log/ui.jsonl"), format!("{}-ui\n", tag).as_bytes());
+    put(&d.it.dir.join("chats/t1.json"), format!("{}-chat", tag).as_bytes());
     put(&d.it.habits, format!("{}-habits", tag).as_bytes());
     put(&d.it.recurring, format!("{}-recurring", tag).as_bytes());
     put(&d.it.priorities, format!("{}-priorities", tag).as_bytes());
@@ -77,6 +78,7 @@ fn assert_data(d: &Device, tag: &str) {
     assert_eq!(read(&d.it.snapshot), format!("[\"{}-tasks\"]", tag));
     assert_eq!(read(&d.it.dir.join("base.snapshot.json")), format!("[\"{}-base\"]", tag));
     assert_eq!(read(&d.it.dir.join("log/ui.jsonl")), format!("{}-ui\n", tag));
+    assert_eq!(read(&d.it.dir.join("chats/t1.json")), format!("{}-chat", tag));
     assert_eq!(read(&d.it.habits), format!("{}-habits", tag));
     assert_eq!(read(&d.it.recurring), format!("{}-recurring", tag));
     assert_eq!(read(&d.it.priorities), format!("{}-priorities", tag));

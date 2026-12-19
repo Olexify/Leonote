@@ -8,17 +8,29 @@
 // the links right: a note that may be it, any note picked, or the trash. The
 // links themselves stay [[Name]], so the vault reads the same in Obsidian.
 //
-// Settings › Editor › Note ids (on by default). Off: no new ids are written;
-// those there are still used.
+// Nothing is written until the user says yes: asked once for each vault (at a start, when linked notes have no id,
+// or in the welcome tour). The answer is kept with the vault's ids (ids.json, `ok`), not in the settings, so moving
+// the settings or opening another vault never switches it on. Off: no new ids are written; those there are still
+// used, until Settings › Editor › Note ids › Remove the ids takes them out.
 
 import { h, debounce, basename } from "./util.js";
 import { icon } from "./icons.js";
 import { host } from "./host.js";
 import { fuzzy, highlight } from "./search.js";
+import { confirmDialog } from "./ui.js";
 import { setFrontField } from "./projects.js";
+import { notUtf8 } from "./vault.js";
 
 /** A short id, unique enough for one person's notes: time, then a little chance. */
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+/** Whether an id is one Leonote made: newId's shape, with a time from 2026 on in it. A note's own ids
+ *  (a Zettelkasten's 202612171200, a slug, a number) are the user's and are never taken out. */
+export function madeHere(id, now = Date.now()) {
+  if (!/^[0-9a-z]{9,12}$/.test(id || "")) return false;
+  const t = parseInt(id.slice(0, 8), 36);
+  return t >= Date.UTC(2026, 0, 1) && t <= now + 86400000;
+}
 
 const FM = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/;
 const clean = (t) => t.trim().replace(/^["'#]+|["']+$/g, "");
@@ -50,6 +62,23 @@ export function setFrontTags(content, tags) {
   return fm.trim() ? `---\n${fm}\n---\n${body}` : body;
 }
 
+/** The text without its front matter's id; a header that held nothing else goes too. */
+export function withoutId(content) {
+  const m = FM.exec(content);
+  if (!m || !/^id:/m.test(m[1])) return content;
+  const fm = m[1].replace(/^id:.*(?:\r?\n|$)/m, "").replace(/\s+$/, "");
+  const body = content.slice(m[0].length);
+  return fm.trim() ? `---\n${fm}\n---${m[2] || "\n"}${body}` : body;
+}
+
+/** What was answered for this vault: true, false, or null - not asked yet. Vaults from before the question:
+ *  the old switch off is a no, ids already given (`told`) a yes. */
+export function answerOf(data, oldSwitch) {
+  if (data && typeof data.ok === "boolean") return data.ok;
+  if (oldSwitch === false) return false;
+  return data && data.told ? true : null;
+}
+
 // a note that may be the missing one: one name holds the other, or they start the same way
 const alike = (a, b) => {
   a = a.toLowerCase(); b = b.toLowerCase();
@@ -79,13 +108,13 @@ function dropInlineTag(body, tag) {
 
 export function mountNoteIds(app) {
   const vault = app.vault;
-  const on = () => app.settings.noteIds !== false;
+  let ok = null; // the answer for this vault (answerOf)
+  const on = () => ok === true;
   let known = null; // id -> where it was last seen
   let missing = {}; // id -> where a linked note was, gone now, its links leading nowhere
-  let told = false; // the first ids given: said once
   let saved = null; // what was last written: a pause in typing with nothing new writes nothing (a synced vault would upload it again)
   const save = () => {
-    const data = { v: 1, at: known, missing, told }, text = JSON.stringify(data);
+    const data = { v: 1, at: known, missing, ok }, text = JSON.stringify(data);
     if (text === saved) return;
     saved = text;
     host.saveIds(data).catch(() => { saved = null; });
@@ -97,7 +126,8 @@ export function mountNoteIds(app) {
       if (!n.id) continue;
       const first = seen.get(n.id);
       if (!first) { seen.set(n.id, n.path); continue; }
-      // the same id twice: a copy. The note the id was known at keeps it; the other gives it up
+      // the same id twice: a copy. The note the id was known at keeps it; the other gives it up - an id Leonote made, and only where it may write
+      if (!on() || !madeHere(n.id)) continue;
       const keep = known && known[n.id] === n.path ? n.path : first;
       dropId(keep === n.path ? first : n.path);
       seen.set(n.id, keep);
@@ -119,8 +149,17 @@ export function mountNoteIds(app) {
       if (tn && !tn.id) queue.add(t);
     }
   }
-  async function drain() {
-    if (draining || !on()) return;
+  /** The linked notes that have no id yet. */
+  const unmarked = () => {
+    const out = new Set();
+    for (const [path, n] of vault.notes) for (const l of n.links) {
+      const t = vault.resolve(l.target, path), tn = t && t !== path ? vault.get(t) : null;
+      if (tn && !tn.id && !notUtf8(tn, t)) out.add(t);
+    }
+    return out;
+  };
+  async function drain(step = null) {
+    if (draining || !on()) return 0;
     draining = true;
     let given = 0;
     try {
@@ -129,25 +168,90 @@ export function mountNoteIds(app) {
           queue.delete(p);
           const n = vault.get(p);
           // a note being typed in waits: its next change brings it back here
-          if (!n || n.id || (app.isDirty && app.isDirty(p)) || vault.pending(p)) continue;
+          if (!n || n.id || notUtf8(n, p) || (app.isDirty && app.isDirty(p)) || vault.pending(p)) continue;
           await vault.stamp(p, setFrontField(n.content, "id", newId()));
           given++;
         }
+        if (step) step(given);
         await new Promise((r) => setTimeout(r, 150)); // a little at a time: nothing else waits on it
       }
     } finally {
       draining = false;
-      if (given) {
-        remember();
-        if (!told) {
-          told = true;
-          save();
-          app.toast(`${given} linked note${given === 1 ? "" : "s"} got an id - a hidden line in the note's header that lets Leonote find it again if it is renamed outside the app. Settings › Editor › Note ids`, { ms: 9000 });
-        }
-      }
+      if (given) remember();
     }
+    return given;
   }
-  const drainSoon = debounce(drain, 800);
+  const drainSoon = debounce(() => drain(), 800);
+
+  /* ── the answer: asked before anything is written, and taken back whole ── */
+  /** Yes or no for this vault. Yes: every linked note without an id gets one. */
+  async function answer(yes, step = null) {
+    ok = !!yes;
+    save();
+    app.bus.emit("noteids");
+    if (!ok) { queue.clear(); return 0; }
+    for (const p of unmarked()) queue.add(p);
+    return drain(step);
+  }
+  /** The notes whose id Leonote wrote. */
+  const marked = () => [...vault.notes.values()].filter((n) => madeHere(n.id) && !notUtf8(n, n.path)).map((n) => n.path);
+  /** Those ids taken out again, and no new ones given. Returns how many notes are clean now and how many were left. */
+  async function removeIds(step = null) {
+    await answer(false);
+    while (draining) await new Promise((r) => setTimeout(r, 50));
+    await app.flushAll();
+    const paths = marked();
+    let gone = 0, failed = 0;
+    for (const p of paths) {
+      const n = vault.get(p);
+      if (!n || !madeHere(n.id)) continue;
+      // a note typed into just now is saved first, so its words are in the text the id leaves
+      if (app.isDirty && app.isDirty(p)) await app.flushAll();
+      try { await vault.stamp(p, withoutId(vault.get(p).content)); gone++; } catch { failed++; }
+      if (gone % 25 === 0) { if (step) step(gone, paths.length); await new Promise((r) => setTimeout(r, 0)); }
+    }
+    remember();
+    app.bus.emit("noteids");
+    return { gone, failed };
+  }
+  const count = (n, one, many) => (n === 1 ? one : many);
+  async function askRemove(step = null) {
+    const n = marked().length;
+    if (!n) return app.toast("No note here has an id from Leonote", { ms: 2600 });
+    if (!(await confirmDialog("Remove the ids?", count(n, `${n} note has an id Leonote wrote in its header. That line is taken out and nothing else changes. Links keep working, but a note renamed outside Leonote is no longer found again.`, `${n} notes have an id Leonote wrote in their headers. That line is taken out and nothing else changes. Links keep working, but a note renamed outside Leonote is no longer found again.`), { ok: "Remove them", danger: false }))) return;
+    const { gone, failed } = await removeIds(step);
+    app.toast(failed ? `${gone} ids removed; ${failed} notes could not be written` : count(gone, `${gone} id removed`, `${gone} ids removed`), failed ? { kind: "error" } : { ms: 3200 });
+  }
+  /** The question, once for a vault: only when there is something to write. Closing it means not now. */
+  function ask() {
+    const n = unmarked().size;
+    if (ok !== null || !n) return;
+    const text = h("p", { class: "dlg-text", text: count(n, `${n} note here is linked from others. Leonote can add one line to its header, an id, so the links still work if the file is renamed or moved outside Leonote.`, `${n} notes here are linked from others. Leonote can add one line to their headers, an id, so the links still work if a file is renamed or moved outside Leonote.`) });
+    const no = h("button", { class: "btn", onclick: () => close() }, "Not now");
+    const yes = h("button", { class: "btn btn-primary" }, count(n, "Add the id", `Add ids to ${n} notes`));
+    let asked = true;
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+    const back = h("div", { class: "dlg-back" }, h("div", { class: "dlg", role: "dialog", "aria-modal": "true" },
+      h("h3", { class: "dlg-title", text: "Keep links working when files move?" }), text,
+      h("p", { class: "dlg-text", text: "Your words stay as they are, and Obsidian shows it as an ordinary property. Until you say yes, nothing is written. Settings › Editor › Note ids changes it any time, and can take the ids out again." }),
+      h("div", { class: "dlg-btns" }, no, yes)));
+    function close() {
+      back.remove();
+      document.removeEventListener("keydown", onKey, true);
+      if (asked) answer(false);
+    }
+    yes.addEventListener("click", async () => {
+      asked = false;
+      yes.disabled = true;
+      no.textContent = "Hide";
+      const given = await answer(true, (k) => { text.textContent = `${k} of ${n} notes done…`; });
+      close();
+      app.toast(count(given, `${given} note got an id`, `${given} notes got an id`), { ms: 9000, action: { label: "Take them out", run: () => askRemove() } });
+    });
+    document.addEventListener("keydown", onKey, true);
+    document.getElementById("overlay-root").append(back);
+    requestAnimationFrame(() => { back.classList.add("is-in"); no.focus(); });
+  }
 
   /* ── finding moved notes again; reporting the ones that are gone ── */
   // a note in a folder left out of indexing is not read, so not in the vault's lists - but it is not gone
@@ -244,7 +348,7 @@ export function mountNoteIds(app) {
 
   /* ── tags ── */
   const tagOf = (raw) => String(raw || "").replace(/^#+/, "").trim().replace(/\s+/g, "-");
-  /** A tag added: into the front matter with note ids on, else on the note's first line. Returns what to undo, or null. */
+  /** A tag added: into the front matter unless note ids are switched off, then on the note's first line. Returns what to undo, or null. */
   async function addTag(path, raw) {
     const tag = tagOf(raw);
     const n = tag && vault.get(path);
@@ -252,7 +356,7 @@ export function mountNoteIds(app) {
     if (n.tags.includes(tag.toLowerCase())) { app.toast(`Already tagged #${tag}`, { ms: 1800 }); return null; }
     const prev = n.content;
     let next;
-    if (on()) next = setFrontTags(prev, [...frontTags(prev), tag]);
+    if (ok !== false) next = setFrontTags(prev, [...frontTags(prev), tag]);
     else {
       const fm = FM.exec(prev);
       const head = fm ? fm[0] : "", rest = prev.slice(head.length);
@@ -292,11 +396,11 @@ export function mountNoteIds(app) {
   });
   vault.bus.on("removed", (e) => { if (e.external) healSoon(); else rememberSoon(); });
   vault.bus.on("structure", () => rememberSoon());
-  app.bus.on("settings", (k) => { if (k === "noteIds" && on()) { for (const p of vault.notes.keys()) wantIds(p); drainSoon(); } });
 
-  (async () => {
+  const ready = (async () => {
     const data = await host.loadIds().catch(() => null);
-    told = !!(data && data.told);
+    ok = answerOf(data, app.settings.noteIds);
+    app.bus.emit("noteids");
     missing = (data && data.missing && typeof data.missing === "object") ? data.missing : {};
     known = data && data.at && typeof data.at === "object" ? data.at : null;
     if (known) await heal({ quiet: false });
@@ -368,16 +472,15 @@ export function mountNoteIds(app) {
   function dropId(path) {
     const n = vault.get(path);
     if (!n || !n.id) return;
-    const m = FM.exec(n.content);
-    if (!m) return;
-    const fm = m[1].replace(/^id:.*(?:\r?\n|$)/m, "").replace(/\s+$/, "");
-    const body = n.content.slice(m[0].length);
-    vault.stamp(path, fm.trim() ? `---\n${fm}\n---\n${body}` : body);
+    vault.stamp(path, withoutId(n.content));
   }
 
   return {
     addTag, removeTag, frontTags, heal, fixer, dropId, tagField, suggestTags,
     missing: () => ({ ...missing }),
+    /** true, false, or null: not answered for this vault yet. */
+    answered: () => ok,
+    answer, ask: () => ready.then(ask), askRemove, unmarked, ready,
     /** The whole check, for the command: heal, then the dialog if anything is missing. */
     check: async () => { const r = await heal({ quiet: true }); if (r && r.missing) fixer(); else if (!r || !r.fixed.length) app.toast("Every link leads somewhere it was meant to", { ms: 2400 }); },
   };

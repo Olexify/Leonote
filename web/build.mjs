@@ -6,7 +6,8 @@
 // LEONOTE_DIST: another folder than dist/ (the tests).
 
 import * as esbuild from "esbuild";
-import { cpSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { writeNotices } from "./notices.mjs";
@@ -62,6 +63,34 @@ const i18nPlugin = { name: "i18n", setup(b) {
   });
 } };
 
+// The video editor is an add-on (videoaddon.js): one file of its own, not in dist/. It is built first, as the app is
+// built knowing its SHA-256. What it imports from the app it gets at run time, so nothing is in it twice.
+const VIDEO = ["videoedit.js", "videolib.js", "videocanvas.js"];
+async function buildVideoAddon() {
+  const css = (await esbuild.build({ entryPoints: [path.join(root, "styles", "video.css")], bundle: true, minify: true, write: false, target: ["chrome110"] })).outputFiles[0].text;
+  // before the app's own styles, where video.css was read when it was part of them
+  const style = `const s = document.createElement("style"); s.textContent = ${JSON.stringify(css)}; document.head.prepend(s);`;
+  const r = await esbuild.build({
+    stdin: { contents: `export * from "./videoedit.js";\n${style}`, resolveDir: root, sourcefile: "video-editor.js" },
+    bundle: true, format: "esm", target: ["chrome110"], minify: true, write: false, legalComments: "none",
+    define: options.define,
+    plugins: [{ name: "video-addon", setup(b) {
+      b.onResolve({ filter: /^\.\// }, (a) => (VIDEO.includes(a.path.slice(2)) ? undefined : { path: a.path.slice(2), namespace: "app" }));
+      b.onLoad({ filter: /.*/, namespace: "app" }, (a) => ({ contents: `module.exports = globalThis.__leonoteParts[${JSON.stringify(a.path)}];`, loader: "js" }));
+      b.onLoad({ filter: /[\\/]video\w+\.js$/ }, (a) => {
+        const src = readFileSync(a.path, "utf8").replace(/\r\n/g, "\n");
+        return { contents: I18N_HEAD + wrapDisplay(src).replace(/\bimport\("\.\/([\w.]+)"\)/g, 'globalThis.__leonoteParts.load("$1")'), loader: "js" };
+      });
+    } }],
+  });
+  const bytes = r.outputFiles[0].contents, sha = createHash("sha256").update(bytes).digest("hex");
+  const out = process.env.LEONOTE_DIST ? path.join(dist, "addons") : path.join(root, "..", "release", "addons");
+  mkdirSync(out, { recursive: true });
+  for (const f of readdirSync(out)) if (/^video-editor-[0-9a-f]{12}\.js$/.test(f)) rmSync(path.join(out, f));
+  writeFileSync(path.join(out, `video-editor-${sha.slice(0, 12)}.js`), bytes);
+  return { sha, size: bytes.length };
+}
+
 const options = {
   entryPoints: {
     app: path.join(root, "main.js"),
@@ -89,6 +118,7 @@ const options = {
   plugins: [i18nPlugin],
 };
 
+options.define.__VIDEO_ADDON__ = JSON.stringify(await buildVideoAddon());
 if (serve) {
   const ctx = await esbuild.context(options);
   await ctx.watch();

@@ -8,8 +8,8 @@ import { h, uuid, localIso, dayKey } from "./util.js";
 import { icon } from "./icons.js";
 import { cornerCard, askDialog, menu } from "./ui.js";
 import { XP } from "./stats.js";
-import { keyOf, onDay, parseSet } from "./fit.js";
-import { exerciseInfo } from "./fitprograms.js";
+import { keyOf, onDay, parseSet, openFast, fastHours, fastNow, fastShown, fmtHours, FAST_FORGOTTEN } from "./fit.js";
+import { exerciseInfo, programOn, finishPlanned, reopenPlanned, doneWords } from "./fitprograms.js";
 import { dbStep } from "./dbstep.js";
 
 export const EQUIPMENT = [["mat", "Mat or floor space"], ["dumbbells", "Dumbbells"], ["bar", "Pull-up bar"], ["band", "Resistance band"], ["kettlebell", "Kettlebell"], ["barbell", "Barbell and bench"], ["bench", "Bench"]];
@@ -217,6 +217,12 @@ export function mountDeskBreaks(app) {
   const reward = (d, ids) => {
     const n = ids.reduce((k, id) => k + xpFor(d, id, XP.workoutSet), 0);
     if (n) app.stats.award(n);
+    // a ticked exercise is a set: it can complete the day's planned workout, and an unticked one open it again
+    for (const b of d.breaks.filter((x) => x.kind === "move" && ids.includes(x.id))) {
+      const day = String(b.t).slice(0, 10), p = programOn(d);
+      if (b.done) for (const s of finishPlanned(d, day, p)) { app.stats.award(XP.sessionDone); app.toast(doneWords(p, s), { ms: 3500 }); }
+      else app.stats.award(-XP.sessionDone * reopenPlanned(d, day, b.name));
+    }
     // a habit ticked (or unticked) in a break is ticked on the Habits page too, for today
     for (const id of ids) {
       const b = d.breaks.find((x) => x.id === id);
@@ -235,23 +241,73 @@ export function mountDeskBreaks(app) {
   function popSend() {
     if (!pop || !app.host.emitTo) return;
     const items = popItems();
-    app.host.emitTo("breakpop", "breakpop:show", { title: pop.title, items, endAt: S.deskPopStay === true ? 0 : pop.endAt, look: { theme: document.documentElement.dataset.theme, style: document.documentElement.getAttribute("style") || "" }, prefs: { voice: S.deskVoice !== false, stay: S.deskPopStay === true, pop: S.deskPopOut !== false, work: app.stats.data.pomo_work_mins, brk: app.stats.data.pomo_break_mins }, back: pop.back ? pop.back.title : "" }).catch(() => {});
+    app.host.emitTo("breakpop", "breakpop:show", { title: pop.title, items, fast: fastOn() ? fastNow(data.fasts, goal()) : null, endAt: S.deskPopStay === true ? 0 : pop.endAt, look: { theme: document.documentElement.dataset.theme, style: document.documentElement.getAttribute("style") || "" }, prefs: { voice: S.deskVoice !== false, stay: S.deskPopStay === true, pop: S.deskPopOut !== false, work: app.stats.data.pomo_work_mins, brk: app.stats.data.pomo_break_mins }, back: pop.back ? pop.back.title : "" }).catch(() => {});
     // all of it ticked: it goes by itself, a moment later
     if (pop.ticked && items.length && items.every((x) => x.done)) { clearTimeout(pop.timer); pop.timer = setTimeout(popClose, 1500); }
   }
-  function popClose() { if (!pop) return; clearTimeout(pop.timer); pop = null; app.host.breakPop(false).catch(() => {}); }
+  /* Fasting, one click away: on the break cards and the Timer page, for someone who fasts (fit.js fastShown). */
+  const goal = () => Math.max(1, Number(S.fastHours) || 16);
+  const fastOn = () => !!data && fastShown(S.fastQuick, data.fasts);
+  function toggleFast() {
+    let was = null, hrs = 0, won = false;
+    return change((d) => {
+      if (!Array.isArray(d.fasts)) d.fasts = [];
+      const o = openFast(d.fasts);
+      was = o ? o.id : uuid();
+      if (!o) { d.fasts.push({ id: was, start: localIso().slice(0, 19), end: null }); return; }
+      o.end = localIso().slice(0, 19);
+      hrs = fastHours(o); won = hrs >= goal();
+    }).then(() => {
+      if (won) app.stats.award(XP.fastDone);
+      app.sound("done");
+      const undo = () => change((d) => { if (!hrs) { d.fasts = d.fasts.filter((f) => f.id !== was); return; } const f = d.fasts.find((x) => x.id === was); if (f) f.end = null; }).then(() => { if (won) app.stats.award(-XP.fastDone); });
+      app.toast(!hrs ? "Fast started" : hrs > FAST_FORGOTTEN ? `Fast ended: ${fmtHours(hrs)}. Forgot to end it earlier? Set the right time under Workout › Fasting` : `Fast ended: ${fmtHours(hrs)}`, { ms: 7000, action: { label: "Undo", run: undo } });
+    });
+  }
+  const fastRows = new Set();
+  /** The row, drawn again with every change; hidden while fasting is not shown. `box`: what is hidden with it. */
+  function fastRow(box) {
+    const el = h("div", { class: "db-row db-fast" });
+    const l = { el, temp: !box, draw: () => {
+      if (!data) return void load().then(paint);
+      const f = fastNow(data.fasts, goal());
+      (box || el).hidden = !fastOn();
+      el.style.setProperty("--p", f.pct + "%");
+      el.classList.toggle("is-on", f.on);
+      el.replaceChildren(icon("clock"), h("span", { class: "db-name", text: f.label }), h("span", { class: "db-sub", text: f.sub }),
+        h("button", { class: "btn btn-sm", onclick: toggleFast }, f.on ? "End it" : "Start"));
+    } };
+    lists.add(l); fastRows.add(l);
+    l.draw();
+    return el;
+  }
+  setInterval(() => { for (const l of fastRows) { if (!lists.has(l)) fastRows.delete(l); else if (l.el.offsetParent) l.draw(); } }, 60000);
+  app.bus.on("settings", (k) => { if (k === "fastQuick" || k === "fastHours") paint(); });
+  function popClose() { if (!pop) return; clearTimeout(pop.timer); pop = null; dropHidden(); app.host.breakPop(false).catch(() => {}); }
+  /* The small window (compact) has no room for the card: the break goes to the desktop one, and the card waits hidden
+     for the full window. Gone from the desktop meanwhile, it is gone here too. */
+  let live = null; // the last break's card: { ids, title, ms, back, at, card }
+  const dropHidden = () => { if (live && live.card.hidden) live.card.close(); };
+  const toSide = () => {
+    if (!live || !live.card.isConnected) return;
+    live.card.style.translate = ""; // where it was dragged to belongs to the other window size
+    if (S.compact) { closeTip(); popOut(live.ids, live.title, Math.max(15000, live.at + live.ms - Date.now()), live.back); return; }
+    live.card.hidden = false;
+    popClose();
+  };
+  app.bus.on("settings", (k) => { if (k === "compact") toSide(); });
   async function popOut(ids, title, ms, back) {
     if (S.deskPopOut === false || !app.host.breakPop || !app.host.win) return;
-    const unseen = await Promise.all([app.host.win.isVisible(), app.host.win.isMinimized()]).then(([v, m]) => !v || m).catch(() => false);
+    const unseen = S.compact || await Promise.all([app.host.win.isVisible(), app.host.win.isMinimized()]).then(([v, m]) => !v || m).catch(() => false);
     if (!unseen) return;
     if (pop) clearTimeout(pop.timer);
     // "stays until closed": no clock on it
     const stay = S.deskPopStay === true;
     pop = { ids, title, back, startAt: Date.now(), endAt: Date.now() + ms, timer: stay ? 0 : setTimeout(popClose, ms) };
-    app.host.breakPop(true).then(popSend).catch(() => { pop = null; });
+    app.host.breakPop(true).then(() => { popSend(); if (pop && S.compact && live) live.card.hidden = true; }).catch(() => { pop = null; });
   }
   // Leonote back in sight: the break is on its own card there, the desktop one goes
-  if (typeof window !== "undefined") window.addEventListener("focus", () => { if (pop) popClose(); });
+  if (typeof window !== "undefined") window.addEventListener("focus", () => { if (pop && !S.compact) popClose(); });
   const showMain = () => { app.host.win.show().catch(() => {}); if (app.host.win.unminimize) app.host.win.unminimize().catch(() => {}); };
   const eyesOnly = (pp) => pp.title === "A minute for your eyes"; // the eyes' minute keeps its minute
   if (app.host.on) app.host.on("breakpop:cmd", (p) => {
@@ -259,8 +315,9 @@ export function mountDeskBreaks(app) {
     if (c === "hello") popSend();
     else if (c === "place" && pop) app.host.breakPop(true).catch(() => {}); // it changed its height: kept on the screen
     else if (c === "tick" && pop && pop.ids.includes(p.id)) { pop.ticked = true; if (p.done) app.sound("done"); change((d) => { setDone(d, p.id, !!p.done); reward(d, [p.id]); }); }
+    else if (c === "fast") toggleFast();
     // closed by hand: its voice stops at once, and its timer with it (as the in-app card does)
-    else if (c === "closed") { if (pop) { clearTimeout(pop.timer); if (timer && pop.ids.includes(timer.id)) stopTimer(); } pop = null; hush(); }
+    else if (c === "closed") { if (pop) { clearTimeout(pop.timer); if (timer && pop.ids.includes(timer.id)) stopTimer(); } pop = null; dropHidden(); hush(); }
     // the card's own settings, changed on the card (its gear): applied at once, here as on the Timer page
     else if (c === "set" && pop) {
       const v = !!p.value;
@@ -511,7 +568,7 @@ export function mountDeskBreaks(app) {
     const card = h("div", { class: "db-card" },
       h("div", { class: "db-card-head" }, icon("dumbbell"), h("b", { text: title }), gear,
         h("button", { class: "icon-btn", title: "Close", onclick: closeCard }, icon("x"))),
-      rows, prefs, logBtn);
+      rows, fastRow(), prefs, logBtn);
     const ms = only ? 60000 : Math.max(60000, (Number(app.stats.data.pomo_break_mins) || 5) * 60000);
     // it stays while one of its timers runs
     cornerCard(card, { ms, hold: () => !!tip || !!(timer && ids.includes(timer.id)) });
@@ -554,7 +611,10 @@ export function mountDeskBreaks(app) {
       head.addEventListener("pointerup", up);
     });
     const here = app.here ? app.here() : null;
-    popOut(ids, title, ms, here && !(here.at.kind === "view" && here.at.view === "timer") ? here : null);
+    const back = here && !(here.at.kind === "view" && here.at.view === "timer") ? here : null;
+    dropHidden();
+    live = { ids, title, ms, back, at: Date.now(), card };
+    popOut(ids, title, ms, back);
     if (only && !voiceOn()) app.sound("habit");
   }
   // During a work block: every so many minutes of running work, eyes and water (never an exercise). The Timer's own
@@ -638,5 +698,7 @@ export function mountDeskBreaks(app) {
   }
   // a break with things to do just ended: said once, when breaks are on and speak
   const backToWork = () => { if (S.deskBreaks === true) say("Back to work."); };
-  return { start, panel, tick, backToWork, setMins };
+  /** Fasting on the Timer page, a card of its own. */
+  const fastCard = () => { const box = h("section", { class: "card db-fast-card" }); box.append(fastRow(box)); return box; };
+  return { start, panel, tick, backToWork, setMins, toggleFast, fastCard };
 }

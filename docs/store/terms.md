@@ -22,8 +22,8 @@ This summary is a courtesy. The full text below is what applies.
 
 ## 1. Who we are, and what these terms cover
 
-"Leonote" is a desktop application published by Olexify ("we", "us"), an independent developer currently
-established in Ukraine. Contact: olexifyyy@gmail.com.
+"Leonote" is a desktop application published by Oleksandr Senyshyn, an independent developer currently established
+in Ukraine who works under the name Olexify ("Olexify", "we", "us"). Contact: olexifyyy@gmail.com.
 
 These terms cover your use of the Leonote application and of the website leonote.app. By downloading, installing or
 using Leonote you agree to them. If you do not agree, do not install or use Leonote.

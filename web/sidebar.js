@@ -13,6 +13,7 @@ import { mountOutposts, droppedFiles } from "./outposts.js";
 import { rankOf, rankColor } from "./stats.js";
 import { mountLevelCard } from "./levelcard.js";
 import { openSizes } from "./sizes.js";
+import { videoEditor, offersVideo } from "./videoaddon.js";
 
 // settings that change how the tree is drawn
 const TREE_KEYS = new Set(["treeSort", "hiddenPaths", "showHidden", "showDotFolders", "treeRootIndent", "folderStyles", "treeIndent", "treeShowExt", "treeCounts", "treeFolderIcons", "treeGuides", "treeDimFiles", "treeExtStyle", "theme"]);
@@ -77,7 +78,7 @@ export function mountSidebar(app, el) {
   // folders folded or opened by hand in these results (path -> open); the full tree's own folds stay as they were
   const filterFold = new Map();
   const filterInput = h("input", { class: "sb-filter-input", placeholder: "Filter files…", spellcheck: "false",
-    oninput: () => { filterFold.clear(); tree.classList.remove("shows-cursor"); filterQ = filterInput.value.trim().toLowerCase(); schedule(); outposts.setFilter(filterQ); },
+    oninput: () => { if (filterRow.classList.contains("is-floating")) filesSec.scrollIntoView({ block: "start" }); filterFold.clear(); tree.classList.remove("shows-cursor"); filterQ = filterInput.value.trim().toLowerCase(); schedule(); outposts.setFilter(filterQ); },
     onkeydown: (e) => {
       if (e.key === "Escape") { e.stopPropagation(); closeFilter(); }
       if (e.key === "Enter") { const r = tree.querySelector(".tree-row.is-note, .tree-row.is-file"); if (r) r.click(); }
@@ -95,11 +96,13 @@ export function mountSidebar(app, el) {
     filterRow.hidden = false;
     filterInput.focus();
     filterInput.select();
+    sbScroll.dispatchEvent(new Event("scroll")); // the box or the button: whichever is due here
   }
   // the row last picked while filtering: clearing the filter lands on it in the full tree
   let filterPick = "";
   function closeFilter() {
     filterRow.hidden = true;
+    sbScroll.dispatchEvent(new Event("scroll"));
     filterInput.value = "";
     const go = filterQ ? filterPick : "";
     filterPick = "";
@@ -245,7 +248,12 @@ export function mountSidebar(app, el) {
     floatRaf = requestAnimationFrame(() => {
       floatRaf = 0;
       const head = filesSec.querySelector(".sb-sec-head");
-      floatSearch.classList.toggle("is-on", !!head && head.getBoundingClientRect().bottom < sbScroll.getBoundingClientRect().top + 2);
+      const top = sbScroll.getBoundingClientRect().top;
+      const past = !!head && head.getBoundingClientRect().bottom < top + 2;
+      // an open filter floats over the list as it is, box and all; the button stands in only once the whole list has gone by
+      const box = past && !filterRow.hidden && filterRow.getBoundingClientRect().bottom > top + 20;
+      filterRow.classList.toggle("is-floating", box);
+      floatSearch.classList.toggle("is-on", past && !box);
     });
   }, { passive: true });
   el.append(
@@ -312,8 +320,8 @@ export function mountSidebar(app, el) {
         ...recent.map((f) => h("button", { class: "nt-item", onclick: () => { finish(null); app.openFile(f.path, { newTab: true }); } }, icon("film"), h("span", { class: "nt-label", text: basename(f.path).replace(/\.leovideo$/i, "") }), h("span", { class: "nt-sub", text: dirname(f.path) || "vault root" }))))) : null),
     });
     if (dir == null) return;
-    const m = await import("./videoedit.js");
-    m.newVideo(app, { dir });
+    const m = await videoEditor(app);
+    if (m) m.newVideo(app, { dir });
   }
   const navEls = new Map();
   for (const it of navItems) {
@@ -361,6 +369,7 @@ export function mountSidebar(app, el) {
   const hiddenNav = () => new Set(app.settings.navHidden || []);
   const setHiddenNav = (s) => app.setSetting("navHidden", [...s]); // the settings listener below redraws
   app.bus.on("settings", (k) => { if (k === "navHidden") renderNav(); });
+  app.bus.on("video-addon", () => renderNav());
 
   function navMenu(e, it) {
     e.preventDefault();
@@ -482,7 +491,7 @@ export function mountSidebar(app, el) {
     const tab = app.activeTab();
     const hidden = hiddenNav();
     for (const [id, { b, badge, it }] of navEls) {
-      b.hidden = hidden.has(id);
+      b.hidden = hidden.has(id) || (id === "video" && !offersVideo(app));
       const active = tab && ((tab.kind === "view" && tab.view === id) || (id === "daily" && tab.kind === "note" && tab.path === app.dailyPath(dayKey())));
       b.classList.toggle("is-active", !!active);
       if (it.badge) badge.textContent = String(it.badge());
@@ -616,8 +625,10 @@ export function mountSidebar(app, el) {
         const open = via ? filterFold.get(f) ?? via.has(f) : expanded.has(f);
         const own = styles[f];
         const count = S.treeCounts !== false ? countNotes(kids, f) : 0;
+        const caret = icon("chevron", "tree-caret");
+        if (via) caret.title = open ? "Fold - your search stays" : "Unfold - your search stays";
         const row = h("div", { class: "tree-row is-folder" + (open ? " is-open" : ""), dataset: { path: f, kind: "folder" }, draggable: true, style: { paddingLeft: base + depth * step + "px", "--d": depth } },
-          icon("chevron", "tree-caret"), S.treeFolderIcons ? icon("folder", "tree-ico") : null,
+          caret, S.treeFolderIcons ? icon("folder", "tree-ico") : null,
           label(basename(f)),
           // kept from AI agents (right-click › For AI agents)
           app.proposals && app.proposals.own(f) === "private" ? h("span", { class: "tree-ai-lock", title: "Private: AI agents don't see what is in this folder" }, icon("lock")) : null,
@@ -1343,7 +1354,7 @@ export function mountSidebar(app, el) {
         { label: "New research board here", icon: "grid", run: () => app.newBoard({ dir: path }) },
         { label: "New sketch here", icon: "brush", run: () => app.newSketch({ dir: path }) },
         { label: "New drawing here", icon: "palette", run: () => import("./paintmode.js").then((m) => m.newDrawing(app, { dir: path })) },
-        hiddenNav().has("video") ? null : { label: "New video project here", icon: "film", run: () => import("./videoedit.js").then((m) => m.newVideo(app, { dir: path })) },
+        hiddenNav().has("video") || !offersVideo(app) ? null : { label: "New video project here", icon: "film", run: () => videoEditor(app).then((m) => m && m.newVideo(app, { dir: path })) },
         { label: "Paste files here", icon: "clipboard", keys: "Ctrl V", run: () => pasteFiles(path) },
         app.zettel ? { label: "Map of this folder's notes", icon: "map", run: () => app.zettel.newMoc({ title: `${path}/${basename(path)} map`, links: [...vault.notes.keys()].filter((n) => dirname(n) === path).map((n) => vault.linkText(n)) }) } : null,
         { label: "Board of this folder's notes", icon: "grid", run: () => app.newBoard({ name: basename(path), notes: [...vault.notes.keys()].filter((n) => dirname(n) === path).slice(0, 60) }) },

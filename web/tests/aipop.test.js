@@ -30,3 +30,21 @@ test("the assistant leaves an open note that is not UTF-8 alone, and writes one 
   assert.equal(await writeAsAi(app, "Good.md", "x", "write", "me", "why", () => { ran++; }), "written");
   assert.equal(ran, 1);
 });
+
+test("a chat from the AI box goes to the chosen project, stays one chat, and a deleted project falls back", async () => {
+  const { placeNow, nextPlace, cardChats, TEMP } = await import("../aipop.js");
+  const { storeThread, dropStored } = await import("../aitabs.js");
+  const settings = { aiThreads: [], aiThreadsClosed: [], aiThreadGroups: [{ id: "g1", name: "Trip", color: "blue" }], aiQuickTo: "g1" };
+  const app = { settings, setSetting: (k, v) => { settings[k] = v; } };
+  assert.equal(placeNow(app), "g1");
+  assert.deepEqual([nextPlace(app, "g1", 1), nextPlace(app, TEMP, 1), nextPlace(app, TEMP, -1)], [TEMP, "", "g1"]);
+  const msgs = [{ role: "user", content: "Where to eat?" }, { role: "assistant", content: "Here." }];
+  storeThread(app, "t1", msgs, { group: "g1" });
+  storeThread(app, "t1", [...msgs, { role: "user", content: "And drink?" }], { group: "g1" });
+  assert.deepEqual(cardChats(app).map((c) => [c.id, c.place, c.msgs.length]), [["t1", "g1", 3]]);
+  settings.aiThreadGroups = [];
+  assert.equal(placeNow(app), "");
+  assert.equal(cardChats(app)[0].place, "");
+  dropStored(app, "t1");
+  assert.equal(cardChats(app).length, 0);
+});

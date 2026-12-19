@@ -19,6 +19,7 @@ import { menu, toast, confirmDialog, askDialog, sortable } from "./ui.js";
 import { bookmarkGrounds, groupsOf, markInto } from "./webmarks.js";
 import { openAddons, storeCrx, addonButtons } from "./webaddons.js";
 import { KIND_ICON, fmtSize } from "./fileview.js";
+import { videoEditor, offersVideo } from "./videoaddon.js";
 
 // the icon kept from when the site's page was open, else `none()`: a list drawn must not contact every site in it
 const siteIcon = (host, cls, none) => { const d = faviconOf("https://" + host); return d ? h("img", { class: cls, alt: "", src: d }) : none(); };
@@ -678,7 +679,7 @@ export function mountWebTab(app, el, api) {
     board: { label: "Board", ic: "grid", key: "quickBoardDir", make: (dir) => app.newBoard({ dir }) },
     drawing: { label: "Studio", ic: "studio", key: "quickDrawingDir", make: (dir) => import("./paintmode.js").then((m) => m.newDrawing(app, { dir })) },
     animation: { label: "Animate", ic: "animate", key: "quickAnimationDir", make: (dir) => import("./paintmode.js").then((m) => m.newDrawing(app, { mode: "draw", persona: "animate", dir, preset: app.settings.animCanvas || "an-post", go: true })) },
-    video: { label: "Video", ic: "film", key: "quickVideoDir", make: (dir) => import("./videoedit.js").then((m) => m.newVideo(app, { dir })) },
+    video: { label: "Video", ic: "film", key: "quickVideoDir", make: (dir) => videoEditor(app).then((m) => m && m.newVideo(app, { dir })) },
   };
   const usualDir = (m) => app.workDir(Object.keys(MAKERS).find((k) => MAKERS[k] === m));
   function maker(kind) {
@@ -792,6 +793,7 @@ export function mountWebTab(app, el, api) {
     const hid = hiddenActs();
     const actEl = (id) => {
       if (id.startsWith("m:")) { const b = marks().find((x) => x.url === id.slice(2)); return b ? markAct(b) : null; }
+      if (id === "video" && !offersVideo(app)) return null; // the editor is an add-on (videoaddon.js)
       if (MAKERS[id]) { const el = maker(id); el.dataset.act = id; return el; }
       if (id.startsWith("v:")) {
         const v = app.views.find((x) => x.id === id.slice(2));

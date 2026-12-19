@@ -10,7 +10,7 @@
 //! local server refuses a browser origin it does not know, and a key held
 //! here never has to be handed to the page. Keys live in
 //! `~/.leonote/ai_keys.json`, each sealed with Windows DPAPI for this user on
-//! this computer; they are never in the vault, never in a backup that could
+//! this computer (on an iPhone or a Mac with a key in its Keychain); they are never in the vault, never in a backup that could
 //! be opened elsewhere, and no command returns one.
 
 use serde_json::{json, Map, Value};
@@ -71,11 +71,91 @@ pub(crate) fn seal(plain: &[u8]) -> Result<Vec<u8>, String> { Ok(plain.to_vec())
 #[cfg(target_os = "android")]
 pub(crate) fn unseal(sealed: &[u8]) -> Result<Vec<u8>, String> { Ok(sealed.to_vec()) }
 
-#[cfg(not(any(windows, target_os = "android")))]
+// An iPhone or a Mac: one key made on the device stays in its Keychain (on a phone readable only while it is unlocked, and
+// not carried to another device; on a Mac in the user's login keychain, which macOS opens for Leonote's signature), and everything saved is locked with it. So a key removed from the file is gone, with nothing
+// left over in the Keychain.
+#[cfg(any(test, target_os = "ios", target_os = "macos"))]
+type DeviceKey = age::pq::Identity;
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+fn keychain_key(make: bool) -> Result<DeviceKey, String> {
+    use age::secrecy::ExposeSecret;
+    use security_framework::passwords::{generic_password, set_generic_password_options, PasswordOptions};
+    const NOT_FOUND: i32 = -25300; // errSecItemNotFound
+    static ONE: Mutex<()> = Mutex::new(()); // two first saves at once must not each make a key
+    let _one = lock(&ONE);
+    let entry = || PasswordOptions::new_generic_password("app.leonote", "saved-keys");
+    let failed = |e: security_framework::base::Error| format!("Apple's Keychain did not answer ({})", e.code());
+    match generic_password(entry()) {
+        Ok(b) => String::from_utf8(b).ok().and_then(|s| s.parse().ok()).ok_or_else(|| "the key in Apple's Keychain cannot be read".to_string()),
+        // only a Keychain that says there is none gets a new one: any other error (a locked phone) must not replace it
+        Err(e) if e.code() == NOT_FOUND && make => {
+            let id = DeviceKey::generate();
+            #[allow(unused_mut)]
+            let mut o = entry();
+            #[cfg(target_os = "ios")] // a Mac's login keychain has no such setting
+            {
+                use security_framework::access_control::{ProtectionMode, SecAccessControl};
+                o.set_access_control(SecAccessControl::create_with_protection(Some(ProtectionMode::AccessibleWhenUnlockedThisDeviceOnly), 0).map_err(failed)?);
+            }
+            set_generic_password_options(id.to_string().expose_secret().as_bytes(), o).map_err(failed)?;
+            Ok(id)
+        }
+        Err(e) if e.code() == NOT_FOUND => Err("this key was saved on another device - enter it again".into()),
+        Err(e) => Err(failed(e)),
+    }
+}
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub(crate) fn seal(plain: &[u8]) -> Result<Vec<u8>, String> {
+    age::encrypt(&keychain_key(true)?.to_public(), plain).map_err(|e| format!("could not seal the key: {}", e))
+}
+#[cfg(any(target_os = "ios", target_os = "macos"))]
+pub(crate) fn unseal(sealed: &[u8]) -> Result<Vec<u8>, String> {
+    age::decrypt(&keychain_key(false)?, sealed).map_err(|_| "this key was saved on another device - enter it again".to_string())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn saved_keys_are_locked_with_the_keychain() {
+    let k = b"made-up-key-123";
+    let (one, two) = (seal(k).unwrap(), seal(k).unwrap());
+    assert!(!one.windows(k.len()).any(|w| w == k), "the key must not be readable in what is saved");
+    assert_eq!((unseal(&one).unwrap(), unseal(&two).unwrap()), (k.to_vec(), k.to_vec()), "the second save keeps the first one's key");
+    let other = age::encrypt(&DeviceKey::generate().to_public(), k).unwrap();
+    assert!(unseal(&other).is_err(), "saved on another device");
+}
+
+// what the Keychain holds is text: a key read back from it must open what the first one locked (runs on every system)
+#[cfg(test)]
+#[test]
+fn a_device_key_read_back_opens_what_it_locked() {
+    use age::secrecy::ExposeSecret;
+    let id = DeviceKey::generate();
+    let back: DeviceKey = id.to_string().expose_secret().parse().unwrap();
+    let sealed = age::encrypt(&id.to_public(), b"made-up").unwrap();
+    assert_eq!(age::decrypt(&back, &sealed).unwrap(), b"made-up");
+    assert!(age::decrypt(&DeviceKey::generate(), &sealed).is_err());
+}
+
+/// Simulator builds only (apple.yml): the first start saves a made-up key, the next one must read it back.
+#[cfg(all(target_os = "ios", target_abi = "sim"))]
+pub(crate) fn key_check() {
+    let Ok(want) = std::env::var("LEONOTE_KEYCHECK") else { return };
+    let said = match key_of("keycheck") {
+        Some(k) if k == want => {
+            let plain = std::fs::read(keys_path()).unwrap_or_default().windows(want.len()).any(|w| w == want.as_bytes());
+            if plain { "FAILED: the key is readable in the file".to_string() } else { "KEPT".to_string() }
+        }
+        Some(_) => "FAILED: another key came back".into(),
+        None => match key_put("keycheck", &want) { Ok(()) => "SAVED".into(), Err(e) => format!("FAILED: {e}") },
+    };
+    let _ = std::fs::write(crate::store::leonote_dir().join("keycheck.txt"), said);
+}
+
+#[cfg(not(any(windows, target_os = "android", target_os = "ios", target_os = "macos")))]
 pub(crate) fn seal(_: &[u8]) -> Result<Vec<u8>, String> {
     Err("keys can only be kept on Windows for now".into())
 }
-#[cfg(not(any(windows, target_os = "android")))]
+#[cfg(not(any(windows, target_os = "android", target_os = "ios", target_os = "macos")))]
 pub(crate) fn unseal(_: &[u8]) -> Result<Vec<u8>, String> {
     Err("keys can only be kept on Windows for now".into())
 }

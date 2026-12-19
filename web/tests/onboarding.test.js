@@ -5,9 +5,9 @@ import { USES, hiddenFor } from "../onboarding.js";
 test("onboarding: unpicked uses hide their side buttons, other hidden buttons stay hidden", () => {
   const all = new Set(USES.map((u) => u[0]));
   assert.deepEqual(hiddenFor(all, ["graph"]), ["graph"]);
-  const picked = new Set(all); picked.delete("video"); picked.delete("focus");
-  assert.deepEqual(hiddenFor(picked, ["graph", "video"]).sort(), ["fit", "focus", "graph", "timer", "video"]);
-  assert.deepEqual(hiddenFor(all, ["video", "timer"]), []);
+  const picked = new Set(all); picked.delete("draw"); picked.delete("focus");
+  assert.deepEqual(hiddenFor(picked, ["graph", "video"]).sort(), ["fit", "focus", "graph", "sketch", "timer", "video"]);
+  assert.deepEqual(hiddenFor(all, ["sketch", "timer"]), []);
 });
 
 test("minutesFor: none for no words, at least one once there is a word", async () => {

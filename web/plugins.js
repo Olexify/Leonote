@@ -11,6 +11,8 @@ import { themeVars, isDark } from "./dataview.js";
 import { noteIn } from "./proposals.js";
 import { cleanTheme, accentGrid, themeInUse } from "./themes.js";
 import { ACCENTS } from "./settingsdata.js";
+import { favs, favUrl, favNote, setFav, FAV_NAME } from "./favplugins.js";
+import { VIDEO_CARD, videoState, videoEditor, installVideo, removeVideo, sizeWords } from "./videoaddon.js";
 
 /** The frame's policy: its own script and blob: scripts, nothing from anywhere else. Edge 156 ignores the webrtc line (pluginframe.js makes it harder, not impossible - see the install dialog's warning). */
 export const frameCsp = (src) => `default-src 'none'; script-src ${src} blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; webrtc 'block'`;
@@ -252,6 +254,7 @@ export function mountPlugins(app) {
 
 /* ── the plugin store (its own view) and Settings › Plugins ── */
 
+const DOCS = "https://github.com/Olexify/leonote-plugins/blob/main/";
 /** What the Verified tag means, word for word as LIST-RULES.md says it. */
 export const VERIFIED = "Verified: the list's maintainer read the code of this exact version and file for network use it does not declare, and nothing else. Not a security audit, and no guarantee.";
 
@@ -291,6 +294,9 @@ export function pluginsPanel(app) {
 export function mountPluginStore(app, el) {
   const S = app.settings;
   let results = null, themes = [], failedLists = [], loading = false, tab = "browse";
+  // Community: public GitHub repositories with the topic leonote-plugin, asked for when its tab is opened
+  let comm = null, commErr = "", commLoading = false, commSort = "stars";
+  const opened = new Map(); // repo -> { row } | { error } | { } while it is read
   const fail = (e) => app.toast(String(e), { kind: "error", ms: 8000 });
   const again = async (id) => { if (id) app.plugins.stop(id); await app.plugins.refresh(); paint(); };
   const act = (run, id) => async () => { try { await run(); } catch (e) { fail(e); } await again(id); };
@@ -306,7 +312,7 @@ export function mountPluginStore(app, el) {
   /** Two yeses: the switch is for people who write their own plugins or like to try new ones. */
   async function allowUnchecked() {
     const { confirmDialog } = await import("./ui.js");
-    if (!(await confirmDialog("Allow unchecked plugins?", "These are plugins nobody looked at for the list: from lists you add, from a folder, or versions not checked yet. They can do anything their permissions allow, and some may be made to harm you.", { ok: "Continue", danger: false }))) return;
+    if (!(await confirmDialog("Allow unchecked plugins?", "These are plugins nobody looked at for the list: from the Community tab, from lists you add, from a folder, or versions not checked yet. They can do anything their permissions allow, and some may be made to harm you.", { ok: "Continue", danger: false }))) return;
     if (!(await confirmDialog("Allow them - sure?", "For people who write their own plugins or like to try new ones. They get a different look, and by default Leonote asks once more before each download. You can turn this off again here.", { ok: "Allow unchecked plugins", safe: true }))) return;
     app.setSetting("pluginsUnchecked", true);
     if (sources().length && results) load(); else paint(); // the lists added earlier are read now
@@ -317,8 +323,9 @@ export function mountPluginStore(app, el) {
       { header: "Plugin store" },
       { label: "Allow unchecked plugins", checked: unchecked(), run: () => (unchecked() ? (app.setSetting("pluginsUnchecked", false), paint()) : allowUnchecked()) },
       unchecked() ? { label: "Ask once more before an unchecked download", checked: S.pluginsAskUnchecked !== false, run: () => { app.setSetting("pluginsAskUnchecked", S.pluginsAskUnchecked === false); paint(); } } : null,
+      { label: "Show pictures (from GitHub)", checked: S.pluginPictures !== false, run: () => { app.setSetting("pluginPictures", S.pluginPictures === false); paint(); } },
       "sep",
-      { label: "Refresh the lists", icon: "rotateRight", run: () => load() },
+      { label: "Refresh the lists", icon: "rotateRight", run: () => { load(); if (comm || commErr) loadCommunity(); } },
     ], { anchor: e.currentTarget });
   }
 
@@ -327,12 +334,12 @@ export function mountPluginStore(app, el) {
       if (!unchecked()) return allowUnchecked();
       if (S.pluginsAskUnchecked !== false) {
         const { confirmDialog } = await import("./ui.js");
-        if (!(await confirmDialog(`Download ${entry.name}?`, `Nobody looked at ${entry.name} ${entry.version} for the list. It comes from ${entry.from || "the official list"} and github.com/${entry.repo}. Leonote still shows what it asks for before it is installed.`, { ok: "Download", danger: false }))) return;
+        if (!(await confirmDialog(`Download ${entry.name}?`, `Nobody looked at ${entry.name} ${entry.version} for the list. It comes from ${entry.community ? "the Community tab" : entry.from || "the official list"} and github.com/${entry.repo}. Leonote still shows what it asks for before it is installed.`, { ok: "Download", danger: false }))) return;
       }
     }
     app.toast(`Downloading ${entry.name} from GitHub…`, { ms: 3000 });
     try {
-      const id = await app.host.pluginInstallListed(entry.id);
+      const id = await (entry.community ? app.host.pluginInstallCommunity(entry.repo) : app.host.pluginInstallListed(entry.id));
       await again(id);
       // an update leaves a plugin that was off, off
       if (id) app.toast(app.plugins.rows().some((r) => r.id === id && r.on) ? `${entry.name} is on` : `${entry.name} is updated - still off`, { ms: 3000 });
@@ -346,8 +353,18 @@ export function mountPluginStore(app, el) {
   const MARK = {
     verified: () => tag("Verified", "is-good", VERIFIED),
     trusted: (e) => tag("Verified before", "is-trusted", `Version ${e.trusted} was verified; this version not yet. Its author has a checked version on the list.`),
-    unchecked: (e) => tag("Unchecked", "is-warn", e.from ? `From a list you added: ${e.from}. Nobody looked at it.` : "Nobody looked at this version for the list"),
+    unchecked: (e) => tag("Unchecked", "is-warn", e.community ? "From GitHub, where anyone can add a plugin. Nobody looked at it." : e.from ? `From a list you added: ${e.from}. Nobody looked at it.` : "Nobody looked at this version for the list"),
   };
+
+  // the heart: kept as a line of a note in the vault (favplugins.js)
+  function heart(x, kind) {
+    const url = x.url || favUrl(x, kind), on = favs(app).some((f) => f.url.toLowerCase() === url.toLowerCase());
+    const label = on ? "Remove from favourites" : `Add to favourites, kept in the note “${FAV_NAME}”`;
+    return h("button", { class: "icon-btn ps-fav" + (on ? " is-on" : ""), title: label, "aria-label": label, "aria-pressed": String(on), onclick: async () => {
+      try { await setFav(app, { url, name: x.name, description: x.description }); } catch (e) { fail(e); }
+      paint();
+    } }, icon("heart"));
+  }
 
   const facts = (rows) => h("dl", { class: "ps-facts" }, ...rows.filter((r) => r[1]).flatMap(([k, v]) => [h("dt", { text: k }), h("dd", { text: v })]));
 
@@ -415,11 +432,14 @@ export function mountPluginStore(app, el) {
     const update = results && !x.bad ? results.find((e) => e.id === x.id && newer(e.version, x.version) && x.source && x.source.kind === "github" && String(x.source.repo || "").toLowerCase() === String(e.repo || "").toLowerCase()) : null;
     const err = app.plugins.errorOf(x.id);
     const fromFolder = !x.source || x.source.kind !== "github";
+    const listed = !fromFolder && (results || []).find((e) => e.id === x.id && String(e.repo).toLowerCase() === String(x.source.repo).toLowerCase());
     return h("div", { class: "ps-card" + (x.on ? "" : " is-off") + (fromFolder || !x.source.verified ? " is-unchecked" : "") },
+      listed ? shots(listed, full) : null,
       h("div", { class: "ps-card-head" }, h("span", { class: "ps-name", text: x.name }), x.version ? h("span", { class: "set-addon-ver", text: x.version }) : null,
         tag(x.on ? ((app.plugins.held && app.plugins.held()) ? "Held off this start" : "On") : "Off", x.on ? "is-on" : "")),
       x.author ? h("div", { class: "plugin-sub", text: `by ${x.author}` }) : null,
       x.description ? h("div", { class: "ps-desc", text: x.description }) : null,
+      full && listed ? aboutOf(listed) : null,
       h("div", { class: "plugin-sub", text: sourceWords(x.source) }),
       x.bad ? h("div", { class: "plugin-sub is-warn", text: `It cannot run: ${x.bad}` }) : words(x),
       x.more && x.more.length ? h("div", { class: "plugin-sub is-warn", text: `Off because it now asks for more: ${x.more.join("; ")}` }) : null,
@@ -427,40 +447,159 @@ export function mountPluginStore(app, el) {
       err ? h("div", { class: "plugin-sub is-warn", text: `Last error: ${err}` }) : null,
       h("div", { class: "ps-acts" },
         update ? h("button", { class: "btn btn-sm btn-primary", title: "Downloads it from GitHub, then asks you", onclick: () => installListed(update) }, `Update to ${update.version}`) : null,
+        // one no list names: from Community, its repository is asked on this click only
+        !x.bad && !fromFolder && results && !results.some((e) => e.id === x.id && String(e.repo).toLowerCase() === String(x.source.repo).toLowerCase())
+          ? h("button", { class: "btn btn-sm", title: "Asks its repository on GitHub for the latest release", onclick: () => { opened.delete(x.source.repo); openRepo({ repo: x.source.repo, name: x.name, description: x.description }); } }, "Check for an update") : null,
         x.on ? h("button", { class: "btn btn-sm", onclick: act(() => app.host.pluginDisable(x.id), x.id) }, "Turn off")
           : x.known && !x.bad ? h("button", { class: "btn btn-sm", onclick: act(async () => { if (!(await app.host.pluginEnable(x.id))) app.toast(`${x.name} stays off`, { ms: 2500 }); }) }, x.more && x.more.length ? "Review and allow…" : "Turn on") : null,
         // its folder is deleted from this computer: asked first (Turn off keeps it)
         h("button", { class: "btn btn-sm", onclick: async () => { const { confirmDialog } = await import("./ui.js"); if (await confirmDialog(`Remove ${x.name}?`, "Its folder is deleted from this computer, and the edits it proposed and you have not looked at go with it. Turn off keeps it instead.", { ok: "Remove" })) act(async () => { await app.host.pluginRemove(x.id); await dropProposals(x); }, x.id)(); } }, "Remove")));
   }
 
-  // the list's pictures of a plugin, fetched from GitHub only once someone asks to see them
-  function shots(e) {
-    const pics = Array.isArray(e.pictures) ? e.pictures.filter((u) => /^https:\/\/raw\.githubusercontent\.com\//.test(u)).slice(0, 3) : [];
+  // a plugin's pictures, from its own repository on GitHub: the small one on its card as the card comes into view, the
+  // rest on the card opened big. Store settings › Show pictures turns them off; a big card then asks with a button.
+  const RAW = /^https:\/\/raw\.githubusercontent\.com\//;
+  function pic(u, cls, gone) {
+    const img = h("img", { class: cls, referrerpolicy: "no-referrer", loading: "lazy", decoding: "async", alt: "", src: u });
+    img.addEventListener("load", () => img.classList.add("is-in"));
+    img.addEventListener("error", () => gone(img));
+    return img;
+  }
+  function shots(e, full) {
+    const pics = Array.isArray(e.pictures) ? e.pictures.filter((u) => RAW.test(u)).slice(0, 3) : [];
+    const small = RAW.test(e.preview || "") ? e.preview : pics[0];
+    if (!full) return small && S.pluginPictures !== false ? h("div", { class: "ps-cover" }, pic(small, "", (img) => img.parentNode && img.parentNode.remove())) : null;
     if (!pics.length) return null;
     const box = h("div", { class: "ps-shots" });
-    const show = () => box.replaceChildren(...pics.map((u) => h("img", { referrerpolicy: "no-referrer", loading: "lazy", decoding: "async", alt: "", src: u })));
-    box.append(h("button", { class: "btn btn-sm", title: "Loads them from GitHub", onclick: show }, icon("image"), pics.length === 1 ? "Show picture" : `Show ${pics.length} pictures`));
+    const show = (at) => {
+      const drop = (img) => { pics.splice(pics.indexOf(img.src), 1); if (pics.length) show(0); else box.remove(); };
+      box.replaceChildren(h("div", { class: "ps-shot" }, pic(pics[at], "", drop)), ...(pics.length > 1 ? [h("div", { class: "ps-thumbs" }, ...pics.map((u, k) =>
+        h("button", { class: "ps-thumb" + (k === at ? " is-on" : ""), "aria-label": `Picture ${k + 1}`, "aria-pressed": String(k === at), onclick: () => show(k) }, pic(u, "", drop))))] : []));
+    };
+    if (S.pluginPictures !== false) show(0);
+    else box.append(h("button", { class: "btn btn-sm", title: "Loads them from GitHub", onclick: () => show(0) }, icon("image"), pics.length === 1 ? "Show picture" : `Show ${pics.length} pictures`));
     return box;
   }
+  // the longer text its author gave, a line each
+  const aboutOf = (e) => (e.about ? h("div", { class: "ps-about" }, h("div", { class: "ps-h", text: "What is in it" }), h("ul", {}, ...[e.about].flat().join("\n").split("\n").map((l) => h("li", { text: l.replace(/^[-*•]\s*/, "") })))) : null);
+
+  /** The video editor: Leonote's own add-on (videoaddon.js), not a sandboxed plugin, and says so. */
+  function videoCard(e, full) {
+    const st = videoState();
+    const get = h("button", { class: "btn btn-sm btn-primary", title: "Downloads it from GitHub", onclick: async () => { get.disabled = true; get.textContent = "Getting it…"; if (await installVideo(app)) app.toast("The video editor is ready: Video in the sidebar, or Ctrl+P › New video project", { ms: 6000 }); paint(); } }, st === "old" ? "Update" : "Install");
+    return h("div", { class: "ps-card is-verified" },
+      shots(e, full),
+      h("div", { class: "ps-card-head" }, h("span", { class: "ps-name", text: e.name }), tag("Leonote add-on", "is-good", "Part of Leonote, kept out of the download for those who do not need it"), st === "ready" ? tag("On", "is-on") : null),
+      h("div", { class: "plugin-sub" }, `by ${e.author}`, maker(e.author, true), ` · ${sizeWords()}`),
+      h("div", { class: "ps-desc", text: e.description }),
+      full ? aboutOf(e) : null,
+      full ? h("div", { class: "plugin-sub", text: "It runs as part of Leonote, not in a plugin's locked box, so it can open and save your projects. Leonote takes only the one file this version was made with. Exact export and captions use FFmpeg and Whisper, each downloaded only when you ask." }) : null,
+      h("div", { class: "ps-acts" },
+        st === "ready" ? null : get,
+        st === "ready" ? h("button", { class: "btn btn-sm", onclick: async () => { closeDetail(); const m = await videoEditor(app); if (m) m.newVideo(app); } }, "New video") : null,
+        st === "none" ? null : h("button", { class: "btn btn-sm", onclick: async () => { const { confirmDialog } = await import("./ui.js"); if (!(await confirmDialog("Remove the video editor?", "Your video projects stay in your vault. Get it again any time to open them.", { ok: "Remove" }))) return; try { await removeVideo(app); } catch (err) { fail(err); } paint(); } }, "Remove")));
+  }
+  const reportBtn = (e) => h("button", { class: "btn btn-sm", title: "Tells Leonote's maker about it, on the list's issue page on GitHub", dataset: { url: e.report }, onclick: () => app.host.openUrl(e.report).catch(fail) }, "Report");
   function foundCard(e, full) {
     const state = listState(e, app.plugins.rows());
     const mark = markOf(e);
     const stars = e.stars > 0 ? ` · ${e.stars} GitHub star${e.stars === 1 ? "" : "s"}${e.updated ? ` as of ${e.updated}` : ""}` : "";
     return h("div", { class: "ps-card is-" + mark },
-      h("div", { class: "ps-card-head" }, h("span", { class: "ps-name", text: e.name }), h("span", { class: "set-addon-ver", text: e.version }), MARK[mark](e)),
-      h("div", { class: "plugin-sub" }, `by ${e.author}`, maker(e.author, !e.from && /^Olexify\//.test(e.repo || "")), stars),
+      shots(e, full),
+      h("div", { class: "ps-card-head" }, h("span", { class: "ps-name", text: e.name }), h("span", { class: "set-addon-ver", text: e.version }), MARK[mark](e), heart(e)),
+      h("div", { class: "plugin-sub" }, e.community ? `by ${e.author} · github.com/${e.repo}` : `by ${e.author}`, maker(e.author, !e.from && !e.community && /^Olexify\//.test(e.repo || "")), stars),
       h("div", { class: "ps-desc", text: e.description }),
-      shots(e),
+      full ? aboutOf(e) : null,
       full ? h("div", { class: "ps-h", text: "What it asks for" }) : null,
       words(e),
-      full ? facts([["Check", mark === "verified" ? VERIFIED : MARK[mark](e).title], ["Plugin id", e.id], ["Version", e.version], ["Repository", `github.com/${e.repo}`], ["From", e.from || "Leonote's plugin list"],
+      full ? facts([["Check", mark === "verified" ? VERIFIED : MARK[mark](e).title], ["Plugin id", e.id], ["Version", e.version], ["Repository", `github.com/${e.repo}`], ["From", e.community ? "The Community tab (GitHub)" : e.from || "Leonote's plugin list"],
         ["GitHub stars", e.stars > 0 ? `${e.stars}${e.updated ? `, as of ${e.updated}` : ""}` : ""]]) : null,
       h("div", { class: "ps-acts" },
         state === "installed" ? h("span", { class: "plugin-sub", text: "Installed" })
           : state === "elsewhere" ? h("span", { class: "plugin-sub", text: "One by this name is installed from elsewhere - remove it first" })
           : h("button", { class: "btn btn-sm" + (mark === "unchecked" ? "" : " btn-primary"), title: "Downloads it from GitHub, then asks you", onclick: () => installListed(e) }, state === "update" ? "Update" : "Install"),
         h("button", { class: "btn btn-sm", title: "Opens its repository on GitHub", dataset: { url: `https://github.com/${e.repo}` }, onclick: () => app.host.openUrl(`https://github.com/${e.repo}`).catch(fail) }, "GitHub"),
-        e.from ? null : h("button", { class: "btn btn-sm", title: "Opens the list's issue page on GitHub", dataset: { url: e.report }, onclick: () => app.host.openUrl(e.report).catch(fail) }, "Report")));
+        e.from ? null : reportBtn(e)));
+  }
+
+  /* ── community ── */
+  /** One plugin's card by its repository, over whatever tab is open. */
+  const openRepo = (x) => openDetail("one", [{ id: x.repo, stars: 0, day: "", community: true, ...x }], 0, communityCard);
+  function readRepo(repo) {
+    opened.set(repo, {});
+    app.host.pluginCommunityOpen(repo).then((row) => opened.set(repo, { row }), (e) => opened.set(repo, { error: String(e) })).then(() => { if (detail) paint(); });
+  }
+  function communityCard(x, full) {
+    const o = opened.get(x.repo);
+    if (full && o && o.row) return foundCard({ ...o.row, stars: x.stars }, true);
+    // read only once the card has stayed open a moment: stepping through the cards asks GitHub nothing
+    if (full && !o) setTimeout(() => { if (detail && detail.list[detail.i] === x && !opened.has(x.repo)) readRepo(x.repo); }, 350);
+    const sub = [`github.com/${x.repo}`, x.stars ? `${x.stars} GitHub star${x.stars === 1 ? "" : "s"}` : "", x.day ? `changed ${x.day}` : ""].filter(Boolean).join(" · ");
+    return h("div", { class: "ps-card is-unchecked" },
+      h("div", { class: "ps-card-head" }, h("span", { class: "ps-name", text: x.name }), MARK.unchecked(x), heart(x)),
+      h("div", { class: "plugin-sub", text: sub }),
+      h("div", { class: "ps-desc", text: x.description || "Its author gave no description." }),
+      full ? (o && o.error ? h("div", { class: "plugin-sub is-warn", text: o.error }) : h("div", { class: "plugin-sub", text: "Reading what it asks for from GitHub…" })) : null,
+      h("div", { class: "ps-acts" },
+        full ? (o && o.error ? h("button", { class: "btn btn-sm", onclick: () => { opened.delete(x.repo); fillDetail(); } }, "Try again") : null)
+          : h("button", { class: "btn btn-sm", title: "Reads what it asks for from GitHub; nothing is installed yet", onclick: () => openRepo(x) }, "See what it asks for"),
+        h("button", { class: "btn btn-sm", title: "Opens its repository on GitHub", dataset: { url: `https://github.com/${x.repo}` }, onclick: () => app.host.openUrl(`https://github.com/${x.repo}`).catch(fail) }, "GitHub"),
+        x.report ? reportBtn(x) : null));
+  }
+  async function loadCommunity(page = 1) {
+    if (commLoading) return;
+    commLoading = true; commErr = "";
+    if (page === 1) { comm = null; opened.clear(); }
+    paint();
+    try {
+      const r = await app.host.pluginCommunity(page);
+      const had = comm ? comm.rows : [];
+      comm = { rows: [...had, ...r.rows.filter((x) => !had.some((y) => y.repo === x.repo))], more: r.more, page };
+    } catch (e) { commErr = String(e); }
+    commLoading = false;
+    paint();
+  }
+  function communityPage() {
+    const intro = h("div", { class: "ps-foot-sub", text: "Plugins anyone has put on GitHub with the topic leonote-plugin. Nobody looked at them for you: look at who made one and what it asks for before you install it." });
+    const head = h("div", { class: "ps-h", text: "Community" });
+    const doc = (label, file) => h("button", { class: "btn btn-sm", title: "Opens it on GitHub", dataset: { url: DOCS + file }, onclick: () => app.host.openUrl(DOCS + file).catch(fail) }, label);
+    const docs = h("div", { class: "ps-acts ps-docs" }, doc("Rules", "LIST-RULES.md"), doc("How to make a plugin", "MAKE-A-PLUGIN.md"));
+    if (!unchecked()) return [head, intro, docs, h("div", { class: "ps-hidden" }, icon("lock"), h("span", { text: "Community plugins are unchecked, so they are shown only once you allow unchecked plugins." }), h("button", { class: "btn btn-sm", onclick: async () => { await allowUnchecked(); paint(); } }, "Allow unchecked plugins…"))];
+    const again = h("button", { class: "btn btn-sm", onclick: () => loadCommunity(comm ? comm.page + 1 : 1) }, "Try again");
+    if (!comm && !commErr) { if (!commLoading) queueMicrotask(() => loadCommunity()); return [head, intro, docs, h("div", { class: "ps-empty", text: "Asking GitHub…" })]; }
+    if (!comm) return [head, intro, docs, h("div", { class: "ps-empty" }, commErr, " ", again)];
+    const by = { stars: (a, b) => b.stars - a.stars, day: (a, b) => b.day.localeCompare(a.day), name: (a, b) => a.name.localeCompare(b.name) }[commSort];
+    const list = comm.rows.filter((x) => match({ ...x, author: x.repo })).sort(by);
+    const sort = (id, label) => h("button", { class: "ps-tab" + (commSort === id ? " is-on" : ""), "aria-pressed": String(commSort === id), onclick: () => { commSort = id; paint(); } }, label);
+    return [head, intro, docs,
+      comm.rows.length > 1 ? h("div", { class: "ps-tabs" }, sort("stars", "Most stars"), sort("day", "Last changed"), sort("name", "Name")) : null,
+      list.length ? h("div", { class: "ps-grid" }, ...cards("community", list, communityCard)) : h("div", { class: "ps-empty", text: comm.rows.length ? "Nothing matches" : "No community plugins yet. The first one could be yours." }),
+      commErr ? h("div", { class: "ps-empty" }, commErr, " ", again)
+        : comm.more ? h("div", { class: "ps-empty" }, h("button", { class: "btn btn-sm", disabled: commLoading, onclick: () => loadCommunity(comm.page + 1) }, commLoading ? "Asking GitHub…" : "Show more")) : null];
+  }
+
+  /* ── favourites: what the note in the vault says, shown as the store's own cards when a list has them ── */
+  function favCard(f, full) {
+    const u = f.url.toLowerCase();
+    const theme = themes.find((t) => favUrl(t, "theme").toLowerCase() === u);
+    if (theme) return themeCard(theme, false, full);
+    const row = (results || []).find((e) => favUrl(e).toLowerCase() === u);
+    if (row) return foundCard(row, full);
+    const repo = (/^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)$/.exec(f.url) || [])[1];
+    return h("div", { class: "ps-card" },
+      h("div", { class: "ps-card-head" }, h("span", { class: "ps-name", text: f.name }), heart(f)),
+      h("div", { class: "plugin-sub", text: f.url.replace(/^https:\/\//, "") }),
+      f.description ? h("div", { class: "ps-desc", text: f.description }) : null,
+      h("div", { class: "ps-acts" },
+        repo && unchecked() ? h("button", { class: "btn btn-sm", title: "Reads what it asks for from GitHub; nothing is installed yet", onclick: () => openRepo({ repo, name: f.name, description: f.description }) }, "See what it asks for") : null,
+        h("button", { class: "btn btn-sm", title: f.url, dataset: { url: f.url }, onclick: () => app.host.openUrl(f.url).catch(fail) }, "Open its page")));
+  }
+  function favPage() {
+    const mine = favs(app), list = mine.filter(match), note = favNote(app);
+    return [h("div", { class: "ps-h", text: "Favourites" }),
+      h("div", { class: "ps-foot-sub", text: `The plugins and themes you marked with the heart. They are kept in your vault, in the note “${FAV_NAME}”, as plain links.` }),
+      note ? h("button", { class: "btn btn-sm ps-fav-note", onclick: () => app.openNote(note.path) }, icon("note"), "Open the note") : null,
+      list.length ? h("div", { class: "ps-grid" }, ...cards("favs", list, favCard)) : h("div", { class: "ps-empty", text: mine.length ? "Nothing matches" : "No favourites yet. Click the heart on a plugin or a theme." })];
   }
 
   /* ── the lists the user added (only with unchecked plugins allowed: what they list is unchecked) ── */
@@ -513,7 +652,7 @@ export function mountPluginStore(app, el) {
     return h("div", { class: "ps-card ps-theme" + (using ? " is-using" : "") },
       h("div", { class: "ps-swatches" }, swatch(t, "dark"), swatch(t, "light")),
       h("div", { class: "ps-card-head" }, h("span", { class: "ps-name", text: t.name }), t.version ? h("span", { class: "set-addon-ver", text: t.version }) : null,
-        using ? tag("In use", "is-on") : null, t.from ? tag("From your list", "", t.from) : null),
+        using ? tag("In use", "is-on") : null, t.from ? tag("From your list", "", t.from) : null, t.id ? heart(t, "theme") : null),
       t.author ? h("div", { class: "plugin-sub" }, `by ${t.author}`, maker(t.author, !t.from)) : null,
       t.description ? h("div", { class: "ps-desc", text: t.description }) : null,
       full ? facts([["Colours for", !t.id || (t.dark && t.light) ? "dark and light" : t.dark ? "dark only" : "light only"], ["Version", t.version], ["From", t.from || (t.id ? "Leonote's plugin list" : "Leonote itself")]]) : null,
@@ -550,7 +689,8 @@ export function mountPluginStore(app, el) {
   function paint() {
     seen.clear();
     paintPage();
-    if (detail && !seen.has(detail.key)) closeDetail();
+    if (detail && detail.key === "one") fillDetail(); // opened by its repository, not from the page under it
+    else if (detail && !seen.has(detail.key)) closeDetail();
   }
   function paintPage() {
     const rows = app.plugins.rows();
@@ -559,7 +699,9 @@ export function mountPluginStore(app, el) {
     const shown = all.filter((e) => unchecked() || markOf(e) !== "unchecked");
     const hidden = all.length - shown.length;
     const mineThemes = installedThemes();
-    tabs.replaceChildren(tabBtn("browse", "Plugins", results ? shown.length : null), tabBtn("themes", "Themes", results ? themes.length : null), tabBtn("installed", "Installed", rows.length + mineThemes.length));
+    tabs.replaceChildren(tabBtn("browse", "Plugins", results ? shown.length + 1 : null), tabBtn("themes", "Themes", results ? themes.length : null), tabBtn("community", "Community", comm ? comm.rows.length : null), tabBtn("favs", "Favourites", favs(app).length), tabBtn("installed", "Installed", rows.length + mineThemes.length + (videoState() === "none" ? 0 : 1)));
+    if (tab === "community") return body.replaceChildren(...communityPage().filter(Boolean));
+    if (tab === "favs") return body.replaceChildren(...favPage().filter(Boolean));
     if (tab === "themes") {
       if (loading && !results) return body.replaceChildren(h("div", { class: "ps-empty", text: "Loading the lists from GitHub…" }));
       if (!results) return body.replaceChildren(h("div", { class: "ps-empty" }, "The lists could not be loaded. You may be offline.", " ", h("button", { class: "btn btn-sm", onclick: () => load() }, "Try again")));
@@ -578,19 +720,22 @@ export function mountPluginStore(app, el) {
         ? h("div", { class: "set-note" }, "Held off this start: the last one did not get past the plugins. Turn off the one at fault, then ",
             h("button", { class: "btn btn-sm", onclick: async () => { app.startPlugins(); paint(); } }, "start the rest"))
         : null;
+      const ours = videoState() === "none" ? [] : [VIDEO_CARD].filter(match);
       const mine = rows.filter(match), myThemes = mineThemes.filter(match);
       body.replaceChildren(...(held ? [held] : []), ...(failed ? [h("div", { class: "set-note", text: failed })] : []),
-        mine.length ? h("div", { class: "ps-grid" }, ...cards("installed", mine, installedCard)) : h("div", { class: "ps-empty", text: rows.length ? "Nothing matches" : "No plugins yet. The Plugins tab finds some." }),
+        mine.length || ours.length ? h("div", { class: "ps-grid" }, ...cards("leonote", ours, videoCard), ...cards("installed", mine, installedCard)) : h("div", { class: "ps-empty", text: rows.length ? "Nothing matches" : "No plugins yet. The Plugins tab finds some." }),
         ...(myThemes.length ? [h("div", { class: "ps-h ps-h-gap", text: "Theme colours" }), h("div", { class: "ps-grid" }, ...cards("mythemes", myThemes, (t, full) => themeCard(t, true, full)))] : []));
       return;
     }
-    if (loading && !results) return body.replaceChildren(h("div", { class: "ps-empty", text: "Loading the lists from GitHub…" }));
-    if (!results) return body.replaceChildren(h("div", { class: "ps-empty" }, "The plugin list could not be loaded. You may be offline, or the list may not be up yet. ", h("button", { class: "btn btn-sm", onclick: () => load() }, "Try again")));
+    const own = cards("leonote", [VIDEO_CARD].filter(match), videoCard); // Leonote's own add-on: there without the list too
+    const alone = own.length ? [h("div", { class: "ps-grid" }, ...own)] : [];
+    if (loading && !results) return body.replaceChildren(...alone, h("div", { class: "ps-empty", text: "Loading the lists from GitHub…" }));
+    if (!results) return body.replaceChildren(...alone, h("div", { class: "ps-empty" }, "The plugin list could not be loaded. You may be offline, or the list may not be up yet. ", h("button", { class: "btn btn-sm", onclick: () => load() }, "Try again")));
     const list = shown.filter(match);
     const order = { verified: 0, trusted: 1, unchecked: 2 };
     list.sort((a, b) => order[markOf(a)] - order[markOf(b)] || (b.stars || 0) - (a.stars || 0));
     body.replaceChildren(...[ // (replaceChildren would show a null as the word "null")
-      list.length ? h("div", { class: "ps-grid" }, ...cards("found", list, foundCard)) : h("div", { class: "ps-empty", text: all.length ? "Nothing matches" : "The list is empty." }),
+      list.length || own.length ? h("div", { class: "ps-grid" }, ...own, ...cards("found", list, foundCard)) : h("div", { class: "ps-empty", text: all.length ? "Nothing matches" : "The list is empty." }),
       hidden ? h("div", { class: "ps-hidden" }, icon("lock"), h("span", { text: `${hidden} unchecked plugin${hidden === 1 ? " is" : "s are"} hidden: nobody looked at ${hidden === 1 ? "it" : "them"} for the list.` }), h("button", { class: "btn btn-sm", onclick: allowUnchecked }, "Allow unchecked plugins…")) : null,
       h("div", { class: "ps-foot" },
         h("div", { class: "ps-legend" }, h("div", { class: "ps-h", text: "What the marks mean" }),
@@ -612,6 +757,7 @@ export function mountPluginStore(app, el) {
   }
   // the switch can change in another window or by Ctrl+Z: the page follows it
   if (app.bus) app.bus.on("settings", (k) => { if (/^plugin/.test(k || "")) paint(); });
+  if (app.bus) app.bus.on("video-addon", () => paint());
   let loaded = false;
   return { show: () => { if (app.storeTab) { tab = app.storeTab; app.storeTab = null; } // Ctrl+P › Themes, Settings › More themes
     if (!loaded) { loaded = true; load(); } else paint(); } };

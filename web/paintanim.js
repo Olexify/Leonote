@@ -15,6 +15,7 @@
 
 import * as D from "./paintdoc.js";
 import { menu, toast, sortable, confirmDialog, askDialog } from "./ui.js";
+import { videoEditor } from "./videoaddon.js";
 
 const FPS = [6, 8, 12, 15, 24, 30];
 
@@ -509,8 +510,8 @@ export function mountAnim(ed) {
     const r = doc.width / doc.height;
     const format = r < 0.7 ? "reel" : r < 0.9 ? "post" : r < 1.2 ? "square" : "wide";
     const dur = Math.max(n / fps, Math.min(15, Math.max(3, (conf().minSec ?? 3))));
-    const m = await import("./videoedit.js");
-    m.newVideo(app, { name: ed.path.slice(ed.path.lastIndexOf("/") + 1).replace(/\.(leostudio|leopaint)$/i, ""), format, clips: [{ track: "v1", type: "studio", src: ed.path, dur, fit: "contain" }] });
+    const m = await videoEditor(app);
+    if (m) m.newVideo(app, { name: ed.path.slice(ed.path.lastIndexOf("/") + 1).replace(/\.(leostudio|leopaint)$/i, ""), format, clips: [{ track: "v1", type: "studio", src: ed.path, dur, fit: "contain" }] });
   }
 
   /* ── the timeline ────────────────────────────────────────────────────── */
