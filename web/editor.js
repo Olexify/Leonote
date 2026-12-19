@@ -409,6 +409,9 @@ export function createEditor(parent, o) {
         const line = v.state.doc.lineAt(at);
         if (sel.from <= line.to && sel.to >= line.from) { on = true; break; }
       }
+      // CodeMirror measures its full-width bars from the first line on screen: when that one is indented (a list, a
+      // quote), every bar would shift right, so the browser's highlight is used then too
+      if (!sel.empty && !on) { const l = v.contentDOM.querySelector(".cm-line"); if (l) { const st = getComputedStyle(l); on = parseFloat(st.paddingLeft) !== 0 || parseFloat(st.textIndent) < 0; } }
       v.dom.classList.toggle("sel-native", on);
     }),
     EditorView.updateListener.of((u) => {
