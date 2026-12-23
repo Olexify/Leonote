@@ -1,6 +1,6 @@
 [package]
 name = "leonote-rs"
-version = "1.1.3"
+version = "1.1.4"
 description = "Leonote - instant local-first notes and tasks"
 authors = ["Olexify"]
 license-file = "../LICENSE"
@@ -57,6 +57,8 @@ lofty = "0.25"
 md-5 = "0.10"
 sha2 = "0.10"
 getrandom = "0.2"
+# already in the tree through age
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 
 # Android's file pickers give content links; this opens them (the dialog plugin already brings it, so nothing new is downloaded)
 [target.'cfg(target_os = "android")'.dependencies]

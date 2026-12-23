@@ -170,9 +170,10 @@ export function customizeGroup(rect, g, { onChange, title = "" }) {
     h("div", { class: "tab-cust-label", text: "Group" }), h("div", { class: "tab-cust-row" }, toggles.slice(3)),
     h("div", { class: "tab-cust-label", text: "Icon" }), icons);
   function fit() { el.style.top = Math.max(6, Math.min(rect.bottom + 6, innerHeight - el.offsetHeight - 8)) + "px"; }
+  const had = document.activeElement; // the keys go back there once the group is named
   const onDown = (e) => { if (!el.contains(e.target)) shut(); };
   const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); shut(); } };
-  shut = () => { document.removeEventListener("mousedown", onDown, true); document.removeEventListener("keydown", onKey, true); g.name = (g.name || "").trim(); el.remove(); shut = null; onChange(); };
+  shut = () => { document.removeEventListener("mousedown", onDown, true); document.removeEventListener("keydown", onKey, true); g.name = (g.name || "").trim(); el.remove(); shut = null; onChange(); if (document.activeElement === document.body && had?.isConnected) had.focus({ preventScroll: true }); };
   setTimeout(() => { document.addEventListener("mousedown", onDown, true); document.addEventListener("keydown", onKey, true); });
   paint();
   document.getElementById("overlay-root").append(el);

@@ -18,7 +18,7 @@ export function createZettel(app) {
   const folderOf = (key, fallback) => clean(S()[key] || fallback);
   const ideaDir = () => folderOf("zettelFolder", Z.FOLDERS.zettel);
   // templates and the diary are workflow, not ideas: they never count as orphans
-  const ignored = () => [folderOf("templateFolder", Z.FOLDERS.templates), clean(S().dailyFolder), dirname(clean(S().yearlyPath))].filter(Boolean);
+  const ignored = () => [folderOf("templateFolder", Z.FOLDERS.templates), clean(S().dailyFolder), dirname(clean(S().yearlyPath)), dirname(clean(S().onePath || ""))].filter(Boolean);
   const index = () => nodes || (nodes = Z.buildIndex(vault.notes.values(), (t, f) => vault.resolve(t, f), { ignore: ignored() }));
 
   let topicMemo = null; // emerging topics: a whole-vault link scan, done again only after a change

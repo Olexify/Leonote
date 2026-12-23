@@ -57,7 +57,7 @@ fn make(app: &AppHandle, label: String, path: &str) -> Result<(), String> {
     crate::lock(&START).get_or_insert_with(HashMap::new).insert(label.clone(), path.to_string());
     let name = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     WebviewWindowBuilder::new(app, &label, WebviewUrl::App("viewer.html".into()))
-        .additional_browser_args(crate::webwin::BROWSER_ARGS).disable_drag_drop_handler()
+        .additional_browser_args(crate::webwin::BROWSER_ARGS).disable_drag_drop_handler().general_autofill_enabled(false)
         .title(name)
         .decorations(false)
         .inner_size(1100.0, 760.0)

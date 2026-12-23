@@ -8,6 +8,7 @@ import { h, pressable, plainError } from "./util.js";
 import { icon } from "./icons.js";
 import { confirmDialog, menu, foldSections } from "./ui.js";
 
+
 const PHOTO = /\.(jpe?g|png|heic|heif|webp|gif|dng|bmp)$/i;
 const VIDEO = /\.(mp4|mov|3gp|mkv|webm|m4v)$/i;
 // what Search can narrow to, by the file's ending
@@ -152,6 +153,7 @@ export function mountPhone(app, el) {
   }
   const panel = h("div", { class: "ph-panel", hidden: true });
   const drawer = h("nav", { class: "ph-drawer" });
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => fitDrawer()).observe(el);
   inner.append(panel, drawer);
   el.replaceChildren(inner);
   applyOpt();
@@ -190,7 +192,7 @@ export function mountPhone(app, el) {
   const fileUrl = (it) => { const T = window.__TAURI__; const base = T && T.core ? T.core.convertFileSrc("", "phone") : ""; return base ? `${base}file?d=${encodeURIComponent(dev.id)}&o=${encodeURIComponent(it.id)}&n=${encodeURIComponent(it.name)}&s=2400` : thumbUrl(it); };
   const phoneBase = () => { const T = window.__TAURI__; return T && T.core ? T.core.convertFileSrc("", "phone") : ""; };
   const vthumbUrl = (it, quick) => (phoneBase() ? `${phoneBase()}vthumb?d=${encodeURIComponent(dev.id)}&o=${encodeURIComponent(it.id)}&n=${encodeURIComponent(it.name)}&z=${it.size || 0}${quick ? "&quick=1" : ""}` : thumbUrl(it));
-  const previewUrl = (it, secs) => (phoneBase() ? `${phoneBase()}preview?d=${encodeURIComponent(dev.id)}&o=${encodeURIComponent(it.id)}&n=${encodeURIComponent(it.name)}&secs=${secs < 0 ? 0 : secs}` : "");
+  const previewUrl = (it, secs) => (phoneBase() ? `${phoneBase()}preview?d=${encodeURIComponent(dev.id)}&o=${encodeURIComponent(it.id)}&n=${encodeURIComponent(it.name)}&secs=${secs < 0 ? 0 : secs}&z=${it.size || 0}` : "");
   const kindOf = (it) => (it.dir ? "dir" : PHOTO.test(it.name) ? "photo" : VIDEO.test(it.name) ? "video" : "other");
 
   // thumbnails only for the tiles in sight: the phone answers one at a time - and none during a scan, which
@@ -275,7 +277,7 @@ export function mountPhone(app, el) {
       if (gone.size) { for (const it of [...items, ...(index || [])]) if (gone.has(it.id)) it.deleted = true; for (const id of gone) sel.delete(id); }
       const show = { label: "Show", run: () => host.externalReveal && host.externalReveal(d.dir) };
       if (d.done) app.toast(`${b.remove ? "Moved" : "Copied"} ${d.done - stay} of ${d.total} to ${d.dir}${stay ? ` · ${stay} copied, but still on the phone` : ""}`, { ms: 7000, action: show });
-      if (d.failed || d.error) app.toast((b.remove ? `${d.failed || d.total} of ${d.total} could not be moved${d.error ? ": " + d.error : " - each says why on its tile"}` : `${d.failed || d.total} of ${d.total} could not be copied${d.error ? ": " + d.error : " - each says why on its tile"}`), { kind: "error", ms: 9000 });
+      if (d.failed || d.error) app.toast((b.remove ? `${d.failed || d.total} of ${d.total} could not be moved` : `${d.failed || d.total} of ${d.total} could not be copied`) + (d.error ? ": " + d.error : ". " + "Each says why on its tile."), { kind: "error", ms: 9000 });
       else if (app.sound) app.sound("done");
       paint();
     } else if (d.id) retag(d.id);
@@ -308,7 +310,14 @@ export function mountPhone(app, el) {
   const MODES = [["folders", "Folders", "folder"], ["all", "Everything", "list"], ["search", "Search", "search"], ["photos", "Photos", "image"], ["videos", "Videos", "film"], ["media", "Photos + videos", "camera"], ["largest", "Largest", "chart"], ["dupes", "Duplicates", "layers"], ["compress", "Compress", "shrink"]];
   function paintDrawer() {
     const count = (m) => (!index ? "" : m === "photos" ? index.filter((x) => kindOf(x) === "photo").length : m === "videos" ? index.filter((x) => kindOf(x) === "video").length : m === "media" ? index.filter((x) => kindOf(x) === "photo" || kindOf(x) === "video").length : m === "dupes" ? dupes().length : "");
-    drawer.replaceChildren(...MODES.map(([m, n, ic]) => h("button", { class: "ph-dtab" + (mode === m ? " is-on" : ""), onclick: () => setMode(m) }, icon(ic), h("span", { text: n }), count(m) !== "" ? h("span", { class: "ph-dcount", text: String(count(m)) }) : null)));
+    // three groups (where, what kind, tidy up) with a thin line between; too narrow for one row: icons only, but the open one
+    drawer.replaceChildren(...MODES.flatMap(([m, n, ic]) => [m === "photos" || m === "largest" ? h("span", { class: "ph-dsep" }) : null,
+      h("button", { class: "ph-dtab" + (mode === m ? " is-on" : ""), title: n, "aria-label": n, onclick: () => setMode(m) }, icon(ic), h("span", { class: "ph-dname", text: n }), count(m) !== "" ? h("span", { class: "ph-dcount", text: Number(count(m)).toLocaleString() }) : null)]).filter(Boolean));
+    fitDrawer();
+  }
+  function fitDrawer() {
+    drawer.classList.remove("is-tight");
+    if (drawer.scrollWidth > drawer.clientWidth + 1 || drawer.offsetHeight > 60) drawer.classList.add("is-tight");
   }
   function setMode(m) {
     mode = m;
@@ -446,7 +455,7 @@ export function mountPhone(app, el) {
           let unchecked = 0;
           for (const g of dupes()) { if (g.some((x) => !x.fp)) { unchecked++; continue; } const live = g.filter((x) => !x.deleted); for (const x of live.slice(1)) sel.add(x.id); }
           paintSel();
-          if (unchecked) app.toast(`${unchecked} group${unchecked === 1 ? " was" : "s were"} left out: press "Check they are really the same" first - same size is not always the same file`, { ms: 7000 });
+          if (unchecked) app.toast(unchecked === 1 ? '1 group was left out: press "Check they are really the same" first - same size is not always the same file' : `${unchecked} groups were left out: press "Check they are really the same" first - same size is not always the same file`, { ms: 7000 });
         } }, "Pick the extra copies") : null,
         mode === "dupes" && index ? h("button", { class: "link-btn", title: "Every file of every group, the originals too", onclick: () => { for (const g of dupes()) for (const x of g) if (!x.deleted) sel.add(x.id); paintSel(); } }, "Pick all") : null,
         mode === "dupes" && index && sel.size ? h("button", { class: "link-btn", onclick: () => { sel.clear(); paintSel(); } }, "Unpick all") : null,
@@ -686,45 +695,68 @@ export function mountPhone(app, el) {
     if (!media.some((x) => x.id === it.id)) return app.toast("This kind of file opens after copying it to the computer", { ms: 2600 });
     let cur = it;
     const stage = h("div", { class: "ph-preview-stage" });
-    const name = h("div", { class: "ph-preview-name" });
-    const back = h("div", { class: "ph-preview" }, stage, name);
+    const name = h("b"), facts = h("span", { class: "ph-preview-facts" }), state = h("span", { class: "ph-preview-state", role: "status" });
+    const btn = (ic, label, run, danger) => h("button", { class: "ph-preview-btn" + (danger ? " is-danger" : ""), title: label, "aria-label": label.replace(/ \(.*/, ""), onclick: run }, icon(ic));
+    const prev = btn("back", "Previous (←)", () => step(-1)), next = btn("chevron", "Next (→)", () => step(1));
+    const bar = h("div", { class: "ph-preview-bar" }, h("div", { class: "ph-preview-what" }, name, facts), state,
+      h("div", { class: "ph-preview-btns" }, prev, next, btn("download", "Copy to computer…", () => one(() => transfer(false))), btn("trash", "Delete from the phone (Del)", () => one(remove), true), btn("x", "Close (Esc)", () => close())));
+    const back = h("div", { class: "ph-preview", role: "dialog", "aria-label": "Preview" }, stage, bar);
+    const say = (text, ic, busyNow) => { state.classList.toggle("is-busy", !!busyNow); state.replaceChildren(...(text ? [icon(ic), h("span", { text })] : [])); };
+    // this file alone, back in the list: what the button does is asked there
+    const one = (run) => { sel.clear(); sel.add(cur.id); paintSel(); close(); run(); };
+    /** In place of what could not be shown: what happened, and the button that helps. */
+    const sorry = (ic, title, text, ...btns) => { say(""); stage.replaceChildren(h("div", { class: "ph-sorry" }, h("div", { class: "ph-sorry-ico" }, icon(ic)), h("b", { text: title }), h("p", { text }), h("div", { class: "ph-sorry-btns" }, ...btns))); };
+    const copyBtn = (main) => h("button", { class: "btn" + (main ? " btn-primary" : ""), onclick: () => one(() => transfer(false)) }, "Copy to computer…");
+    async function noPreview(it) {
+      const [tools, why] = await Promise.all([host.onlineTools ? host.onlineTools().catch(() => null) : null,
+        phoneBase() ? fetch(`${phoneBase()}previewwhy?o=${encodeURIComponent(it.id)}`).then((r) => (r.ok ? r.text() : "")).catch(() => "") : ""]);
+      if (cur !== it || !back.isConnected) return; // stepped on meanwhile
+      if (tools && !tools.ffmpeg) sorry("film", "Video previews need ffmpeg", "A free program that turns any phone video into one that plays here.",
+        h("button", { class: "btn btn-primary", onclick: async () => { const ff = await (await import("./tools.js")).ensureTool(app, "ffmpeg", "Video previews"); if (ff && cur === it && back.isConnected) show(); } }, icon("download"), h("span", { text: "Get ffmpeg…" })), copyBtn());
+      else sorry("film", "No preview of this video", why === "there is not enough free space on that disk" ? "The whole video is copied to this computer first, and its Windows drive has no room for it." : why ? plainError(why) : "It could not be read from the phone just now, or its format is not one ffmpeg knows.",
+        h("button", { class: "btn btn-primary", onclick: () => show() }, icon("play"), h("span", { text: "Try again" })), copyBtn());
+    }
     const show = () => {
-      const k = kindOf(cur);
-      const o = opt();
-      const playing = k === "video" && !!o.video;
-      name.textContent = `${cur.name} · ${size(cur.size)} · ${day(cur.mtime)}${playing ? ` · making a preview of ${o.video < 0 ? "all of it" : "the first " + o.video + " s"}…` : k === "video" ? " · its thumbnail (video previews are off - ⚙)" : !o.full ? " · its thumbnail" : ""}  ·  ← → next  ·  Del deletes  ·  Esc closes`;
-      const ext = (cur.name.split(".").pop() || "").toLowerCase();
+      const it = cur, k = kindOf(it), o = opt();
+      const here = (fn) => () => { if (cur === it && back.isConnected) fn(); }; // not for a file already stepped past
+      const i = media.findIndex((x) => x.id === it.id);
+      name.textContent = it.name; name.title = it.name;
+      facts.textContent = [size(it.size), day(it.mtime)].filter(Boolean).join(" · ");
+      prev.disabled = i <= 0; next.disabled = i >= media.length - 1;
+      say("");
+      const ext = (it.name.split(".").pop() || "").toLowerCase();
       if (/^(mp3|m4a|aac|ogg|opus|wav|flac)$/.test(ext)) {
-        name.textContent = `${cur.name} · ${size(cur.size)} · ${day(cur.mtime)}  ·  ← → next  ·  Del deletes  ·  Esc closes`;
-        stage.replaceChildren(h("div", { class: "ph-audio" }, icon("music"), h("div", { class: "ph-audio-name", text: cur.name.replace(/\.[^.]+$/, "") }),
-          h("audio", { src: fileUrl(cur), controls: true, autoplay: true, onerror: () => { name.textContent = `${cur.name} · this sound does not play here`; } })));
+        stage.replaceChildren(h("div", { class: "ph-audio" }, icon("music"), h("div", { class: "ph-audio-name", text: it.name.replace(/\.[^.]+$/, "") }),
+          h("audio", { src: fileUrl(it), controls: true, autoplay: true, onerror: here(() => sorry("music", "This sound does not play here", "Copied to the computer, another player may open it.", copyBtn(true))) })));
         return;
       }
-      if (ext === "pdf") { stage.replaceChildren(h("iframe", { class: "ph-doc", src: fileUrl(cur), title: cur.name })); name.textContent = `${cur.name} · ${size(cur.size)}  ·  ← → next  ·  Esc closes`; return; }
+      if (ext === "pdf") { stage.replaceChildren(h("iframe", { class: "ph-doc", src: fileUrl(it), title: it.name })); return; }
       if (/^(txt|md|csv|json|log|srt)$/.test(ext)) {
+        // the phone hands over the whole file before a line shows: a big log stays on the phone
+        if (it.size > 4 << 20) { sorry("fileText", "Too big to show here", "Copy it to the computer to read it.", copyBtn(true)); return; }
         const pre = h("pre", { class: "ph-text", text: "Reading…" });
         stage.replaceChildren(pre);
-        name.textContent = `${cur.name} · ${size(cur.size)}  ·  ← → next  ·  Esc closes`;
-        // the phone hands over the whole file before a line shows: a big log stays on the phone
-        if (cur.size > 4 << 20) { pre.textContent = `Too big to show here (${size(cur.size)}) - copy it to the computer to read it`; return; }
-        fetch(fileUrl(cur)).then((rq) => rq.text()).then((txt) => { pre.textContent = txt.length > 400000 ? txt.slice(0, 400000) + "\n…" : txt; }).catch(() => { pre.textContent = "Could not read it"; });
+        fetch(fileUrl(it)).then((rq) => rq.text()).then((txt) => { pre.textContent = txt.length > 400000 ? txt.slice(0, 400000) + "\n…" : txt; }).catch(() => { pre.textContent = "Could not read it"; });
         return;
       }
-      const el2 = k === "video" && playing ? h("video", { src: previewUrl(cur, o.video), controls: true, autoplay: true, playsInline: true, onloadeddata: () => { name.textContent = name.textContent.replace(/ · making a preview of [^·]+…/, ""); }, onerror: () => { name.textContent = `${cur.name} · no preview (is ffmpeg installed? ⚙ Video previews offers it)`; } })
-        : k === "video" ? h("img", { src: o.vthumb === "made" ? vthumbUrl(cur) : thumbUrl(cur), alt: cur.name, class: "is-tiny" })
-        : k === "photo" && !o.full ? h("img", { src: thumbUrl(cur), alt: cur.name, class: "is-tiny" })
-        : k === "video"
-        ? h("video", { src: fileUrl(cur), controls: true, autoplay: true, playsInline: true, onloadeddata: () => { name.textContent = name.textContent.replace(" · reading it from the phone…", ""); }, onerror: () => { name.textContent = `${cur.name} · this video does not play here (too big, or a format Windows cannot show) - copy it to the computer`; } })
-        : h("img", { src: fileUrl(cur), alt: cur.name });
-      stage.replaceChildren(el2);
+      if (k === "video" && o.video) {
+        say(o.video < 0 ? "Making a preview of all of it…" : `Making a preview of the first ${o.video} s…`, "film", true);
+        stage.replaceChildren(h("video", { src: previewUrl(it, o.video), controls: true, autoplay: true, playsInline: true, onloadeddata: here(() => say("")), onerror: here(() => noPreview(it)) }));
+        return;
+      }
+      const tiny = k === "video" || !o.full;
+      if (tiny) say(k === "video" ? "Thumbnail · video previews are off" : "Thumbnail", "image");
+      stage.replaceChildren(h("img", { src: !tiny ? fileUrl(it) : k === "video" && o.vthumb === "made" ? vthumbUrl(it) : thumbUrl(it), alt: it.name, class: tiny ? "is-tiny" : "",
+        onerror: here(() => sorry(k === "video" ? "film" : "image", "No picture to show", "The phone gave none for this file.", copyBtn(true))) }));
     };
     const close = () => { const v = stage.querySelector("video, audio"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); } back.remove(); document.removeEventListener("keydown", keys, true); inner.focus({ preventScroll: true }); };
     const step = (d) => { const i = media.findIndex((x) => x.id === cur.id); const n = media[i + d]; if (n) { const v = stage.querySelector("video, audio"); if (v) { v.pause(); v.removeAttribute("src"); v.load(); } cur = n; show(); } };
     const keys = (e) => {
+      if (document.querySelector("#overlay-root .dlg-back")) return; // a question on top has the keys
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
       else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
       else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
-      else if (e.key === "Delete") { e.preventDefault(); e.stopPropagation(); sel.clear(); sel.add(cur.id); paintSel(); close(); remove(); }
+      else if (e.key === "Delete") { e.preventDefault(); e.stopPropagation(); one(remove); }
     };
     back.addEventListener("click", (e) => { if (e.target === back || e.target === stage) close(); });
     document.getElementById("overlay-root").append(back);

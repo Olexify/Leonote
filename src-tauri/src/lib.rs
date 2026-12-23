@@ -44,6 +44,7 @@ mod pcsearch;
 mod phone;
 mod keep;
 mod videoexport;
+mod videosqueeze;
 mod videoai;
 mod videoaddon;
 mod project;
@@ -780,16 +781,11 @@ async fn file_import(request: tauri::ipc::Request<'_>, state: State<'_, AppState
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected raw bytes".into());
     };
-    if bytes.len() > 1024 * 1024 * 1024 {
-        return Err("file is larger than 1 GB".into());
-    }
     let wanted = vault::resolve(&state.paths.vault, &rel)?;
     let dir = wanted.parent().ok_or("no folder")?.to_path_buf();
     let name = wanted.file_name().and_then(|n| n.to_str()).ok_or("no name")?.to_string();
-    let _paste = lock(&clip::PASTE);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
-    let to = clip::free_name(&dir, &name);
-    std::fs::write(&to, bytes).map_err(|e| format!("write {}: {}", name, e))?;
+    let Some(to) = clip::land(request.headers(), bytes, &dir, &name)? else { return Ok(String::new()) };
     let got = to.file_name().and_then(|n| n.to_str()).unwrap_or(&name).to_string();
     Ok(match rel.rfind('/') { Some(i) => format!("{}/{}", &rel[..i], got), None => got })
 }
@@ -2344,6 +2340,8 @@ pub fn run() {
             videoexport::video_export_frame,
             videoexport::video_export_end,
             videoexport::video_export_cancel,
+            videosqueeze::video_squeeze,
+            videosqueeze::video_squeeze_cancel,
             library::library_add,
             outpost::outpost_add,
             outpost::outpost_forget,
@@ -2465,6 +2463,7 @@ pub fn run() {
         tauri::RunEvent::ExitRequested { .. } => trace("exit requested"),
         tauri::RunEvent::Exit => {
             trace("exit");
+            videosqueeze::stop();
             on_exit(handle);
         }
         _ => {}

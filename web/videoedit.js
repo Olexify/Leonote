@@ -11,7 +11,7 @@
 
 import { h, debounce, keyOf, plainError } from "./util.js";
 import { icon } from "./icons.js";
-import { menu, toast, inlineEdit, askDialog, foldSections } from "./ui.js";
+import { menu, toast, inlineEdit, askDialog, foldSections, copyingNote } from "./ui.js";
 import { mountLibrary, sameInVault, reuseDirFor } from "./videolib.js";
 import { mountCanvasTools } from "./videocanvas.js";
 import { colorBlock } from "./treestyle.js";
@@ -1656,12 +1656,13 @@ export async function mountVideo(el, text, { app, path, onChange }) {
   const poolDir = () => { const stem = base(path).replace(/\.leovideo$/i, ""); const dir = path.startsWith("@guest/") ? (app.workDir ? app.workDir("video") : "Workplace/Videos") : path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : ""; return (dir ? dir + "/" : "") + stem + " media"; };
   /** A file from outside the vault: one already in the vault (same name and size) is used as it is; else copied into `dir`. */
   async function importDropped(f, dir = null) {
-    if (f.size > 1024 * 1024 * 1024) { toast(`${f.name} is larger than 1 GB - put it in the vault through the file tree first`, { kind: "error", ms: 5000 }); return null; }
     if (!MEDIA_RE.test(f.name)) { toast(`${f.name} is not a video, picture, GIF, sound or animation`, { ms: 2600 }); return null; }
     const have = sameInVault(app, f.name, f.size);
     if (have) return have.path;
     const name = f.name.replace(/[\\/:*?"<>|]+/g, " ");
-    const p = await app.host.importFile((dir || poolDir()) + "/" + name, new Uint8Array(await f.arrayBuffer()));
+    const busy = copyingNote([f], "Copying into the vault…", Infinity);
+    let p;
+    try { p = await app.host.importFile((dir || poolDir()) + "/" + name, f, busy && busy.part); } finally { if (busy) busy(); }
     app.vault.putFile({ path: p, size: f.size, mtime: Date.now(), kind: kindOfPath(p) === "audio" || kindOfPath(p) === "video" ? "media" : "image" });
     return p;
   }
@@ -2465,9 +2466,7 @@ export async function mountVideo(el, text, { app, path, onChange }) {
       if (target === tlScroll) at = Math.max(0, (e.clientX - lanes.getBoundingClientRect().left) / pxs);
       const paths = raw ? JSON.parse(raw) : [];
       if (!raw && files.length) {
-        const busy = files.some((f) => f.size > 30 * 1024 * 1024) ? toast("Copying into the vault…", { ms: 60000 }) : null;
         for (const f of files) { try { const p = await importDropped(f); if (p) paths.push(p); } catch (err) { toast("Could not add the file: " + err, { kind: "error" }); } }
-        if (busy) busy();
       }
       for (const p of paths) { await addFile(p, at); const c = clipOf(sel); if (c) at = c.start + c.dur; }
     });

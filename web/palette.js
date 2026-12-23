@@ -523,7 +523,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
         : all.map((f) => [null, f]);
       const out = scored.map(([x, f]) => ({
         icon: "folder",
-        title: f ? (x ? highlight(f, x.hits) : f) : "/ (vault root)",
+        title: f ? (x ? highlight(f, x.hits) : f) : "Vault root",
         run: () => (opts.onPick ? opts.onPick(f) : app.moveNote(opts.path, f)),
       }));
       // typed names may hold what a folder name cannot (a colon, a question mark): made safe and shown so; a part with
@@ -720,6 +720,7 @@ export function openPalette(app, mode = "switcher", opts = {}) {
     else { renderNow(); render(); }
   });
 
+  panel.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }); // from its buttons too
   input.addEventListener("keydown", (e) => {
     e.stopPropagation();
     renderNow();

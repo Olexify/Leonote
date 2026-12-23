@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 
 const web = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Z]:)/, "$1")), "..", "web");
-const SKIP_FILES = new Set(["mock.js", "build.mjs", "i18n.js"]);
+const SKIP_FILES = new Set(["mock.js", "build.mjs", "i18n.js", "fences.js"]);
 
 import { isWords } from "./i18n-words.mjs";
 import { displayStrings } from "./i18n-ast.mjs";

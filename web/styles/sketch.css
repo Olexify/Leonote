@@ -43,14 +43,14 @@
 }
 .sk-tool .ico { width: 18px; height: 18px; }
 .sk-tool:hover { background: var(--hover); color: var(--text); }
-.sk-tool.is-on { background: var(--accent-wash); color: var(--accent); }
+.sk-tool.is-on { background: var(--accent-wash); color: var(--accent-text); }
 .sk-tool.is-on .sk-tool-num { color: color-mix(in srgb, var(--accent) 70%, transparent); }
 .sk-tool-num {
   position: absolute; right: 3px; bottom: 2px; font: 600 8.5px/1 var(--font);
   color: var(--text-4); font-variant-numeric: tabular-nums; pointer-events: none;
 }
 .sk-tool-sep { width: 1px; height: 20px; background: var(--line-strong); margin: 0 4px; flex: none; }
-.sk-lock.is-on { color: var(--accent); }
+.sk-lock.is-on { color: var(--accent-text); }
 .sk-toolbar.is-readonly .sk-tool:not(.sk-lock) { opacity: 0.4; }
 
 .sk-hint {
@@ -85,7 +85,7 @@
 }
 .sk-opt .ico { width: 17px; height: 17px; }
 .sk-opt:hover { background: var(--active); color: var(--text); }
-.sk-opt.is-on { background: var(--accent-wash); color: var(--accent); border-color: var(--accent-soft); }
+.sk-opt.is-on { background: var(--accent-wash); color: var(--accent-text); border-color: var(--accent-soft); }
 .sk-opt.is-flip .ico svg { transform: scaleX(-1); }
 .sk-opt.is-danger:hover { color: var(--danger); }
 .sk-opt-text { font-size: 11.5px; font-weight: 650; letter-spacing: 0.02em; }
@@ -133,7 +133,7 @@
 .sk-map { position: absolute; right: 12px; bottom: 56px; z-index: 4; overflow: hidden; width: 196px; height: 128px; }
 .sk-map-canvas { display: block; width: 196px; height: 128px; cursor: pointer; }
 .sk-map-btn { position: absolute; right: 12px; bottom: 12px; z-index: 4; width: 36px; height: 36px; }
-.sk-map-btn.is-on { color: var(--accent); }
+.sk-map-btn.is-on { color: var(--accent-text); }
 
 .sk-empty {
   position: absolute; top: 46%; left: 50%; transform: translate(-50%, -50%); z-index: 1;
@@ -229,7 +229,7 @@
 }
 .sk-cbtn .ico { width: 17px; height: 17px; }
 .sk-cbtn:hover { background: var(--hover); color: var(--text); }
-.sk-cbtn.is-on { color: var(--accent); background: var(--accent-wash); }
+.sk-cbtn.is-on { color: var(--accent-text); background: var(--accent-wash); }
 .sk-cbtn.is-danger:hover { color: var(--danger); }
 .sk-cswatch::after {
   content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--c);
@@ -260,7 +260,7 @@
 }
 .sk-bt-tab .ico { width: 18px; height: 18px; }
 .sk-bt-tab:hover { background: var(--hover); color: var(--text); }
-.sk-bt-tab.is-on { background: var(--accent-wash); color: var(--accent); }
+.sk-bt-tab.is-on { background: var(--accent-wash); color: var(--accent-text); }
 .sk-bt-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; min-height: 72px; }
 .sk-bt {
   position: relative; flex-direction: column; align-items: stretch; gap: 1px; padding: 3px 3px 5px; border-radius: 9px;
@@ -271,7 +271,7 @@
 .sk-bt.is-last { border-color: var(--line-strong); border-style: dashed; }
 .sk-bt-prev { display: block; width: 100%; height: 38px; }
 .sk-bt-name { font-size: 11px; color: var(--text-2); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sk-bt.is-on .sk-bt-name { color: var(--accent); }
+.sk-bt.is-on .sk-bt-name { color: var(--accent-text); }
 .sk-bt-del {
   position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; display: none; place-items: center;
   border-radius: 5px; color: var(--text-3); background: var(--surface-2);
@@ -349,7 +349,7 @@
 .sk-q-tool { height: 38px; justify-content: center; border-radius: 8px; color: var(--text-2); transition: background 0.12s, color 0.12s; }
 .sk-q-tool .ico { width: 18px; height: 18px; }
 .sk-q-tool:hover { background: var(--hover); color: var(--text); }
-.sk-q-tool.is-on { background: var(--accent-wash); color: var(--accent); }
+.sk-q-tool.is-on { background: var(--accent-wash); color: var(--accent-text); }
 .sk-q-list { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .sk-q-item, .sk-np-row, .sk-search-row, .sk-ol-row, .sk-brush-btn { justify-content: flex-start; }
 .sk-q-item {
@@ -387,7 +387,7 @@
 .sk-ol-title { font-size: 12px; font-weight: 650; color: var(--text); }
 .sk-ol-group { font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-4); margin: 8px 8px 3px; }
 .sk-ol-empty { font-size: 12px; line-height: 1.5; color: var(--text-3); padding: 6px 8px 4px; }
-.sk-btn.is-on { color: var(--accent); }
+.sk-btn.is-on { color: var(--accent-text); }
 
 /* ── note picker ─────────────────────────────────────────────────────────── */
 .sk-np-pop { width: 360px; padding: 6px; }
@@ -427,7 +427,7 @@
   border-right: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong);
   background: var(--surface); color: var(--text-3); font: 600 9px/1 var(--font); letter-spacing: -0.02em;
 }
-.sk-ruler-corner:hover { color: var(--accent); background: var(--accent-wash); }
+.sk-ruler-corner:hover { color: var(--accent-text); background: var(--accent-wash); }
 /* the rulers take the top-left edge, so what lived there moves in a little */
 .sk.has-rulers .sk-panel { left: 34px; top: 66px; }
 .sk.has-rulers .sk-foot { left: 34px; }
@@ -451,7 +451,7 @@
 }
 .sk-mb-modes .sk-textbtn { background: none; color: var(--text-3); height: 22px; }
 .sk-textbtn:hover { background: var(--hover); color: var(--text); }
-.sk-textbtn.is-on { background: var(--surface); color: var(--accent); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
+.sk-textbtn.is-on { background: var(--surface); color: var(--accent-text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); }
 .sk-textbtn.is-primary { background: var(--accent); color: var(--on-accent, #1a1408); font-weight: 600; }
 .sk-textbtn.is-units { color: #15aabf; background: rgba(21, 170, 191, 0.12); font-variant-numeric: tabular-nums; }
 .sk-textbtn.is-units:hover { background: rgba(21, 170, 191, 0.22); color: #15aabf; }
@@ -495,7 +495,7 @@
 }
 .sk-mode .ico { width: 14px; height: 14px; }
 .sk-mode:hover { color: var(--text); background: color-mix(in srgb, var(--text) 6%, transparent); }
-.sk-mode.is-on { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
+.sk-mode.is-on { background: var(--surface); color: var(--accent-text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); }
 .sk-toolbar.is-readonly .sk-modes { opacity: 1; }
 
 /* every brush at once: family by family, scrolling inside the picker */
@@ -514,7 +514,7 @@
 .sk-pen-cell { position: relative; width: 62px; padding: 8px 2px 6px; border-radius: 9px; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text-2); font-size: 10.5px; }
 .sk-pen-cell .ico { width: 20px; height: 20px; }
 .sk-pen-cell:hover, .sk-pen-all:hover { background: var(--hover); color: var(--text); }
-.sk-pen-cell.is-on { background: var(--accent-wash); color: var(--accent); }
+.sk-pen-cell.is-on { background: var(--accent-wash); color: var(--accent-text); }
 .sk-pen-key { font-size: 9.5px; font-weight: 600; color: var(--text-4); font-variant-numeric: tabular-nums; }
 .sk-pen-cell .sk-pen-key { position: absolute; top: 3px; right: 5px; }
 .sk-pen-all { width: 100%; margin-top: 4px; padding: 7px 8px; border-radius: 8px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); border-top: 1px solid var(--line); border-top-left-radius: 0; border-top-right-radius: 0; }

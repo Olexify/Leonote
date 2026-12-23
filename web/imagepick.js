@@ -197,7 +197,7 @@ function unlinkPicked(view, opts) {
   if (!removePicked(view)) return false;
   // chosen: a picture just pasted is not taken to the trash behind the user's back
   if (opts.keepFiles) opts.keepFiles(paths);
-  if (opts.toast) opts.toast(`${n > 1 ? `${n} picture links` : "The picture link"} left the note - the file${n > 1 ? "s stay" : " stays"}`, { ms: 7000, actions: [{ label: "Undo", run: () => { undo(view); view.focus(); } }, deleteAction(paths, opts.trashFiles && ((p) => opts.trashFiles(p, view)))] });
+  if (opts.toast) opts.toast(n > 1 ? `${n} picture links left the note - the files stay` : "The picture link left the note - the file stays", { ms: 7000, actions: [{ label: "Undo", run: () => { undo(view); view.focus(); } }, deleteAction(paths, opts.trashFiles && ((p) => opts.trashFiles(p, view)))] });
   return true;
 }
 const pickedPaths = (view, opts) => [...new Set(picks(view).map((r) => (opts.picturePath && opts.picturePath(targetOf(r))) || "").filter(Boolean))];

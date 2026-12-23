@@ -12,6 +12,9 @@ class El {
   focus() { document.activeElement = this; }
   select() {}
   contains() { return true; }
+  closest() { return null; }
+  getClientRects() { return [1]; }
+  hasAttribute() { return false; }
   find(f) { for (const k of this.kids) { if (!(k instanceof El)) continue; if (f(k)) return k; const r = k.find(f); if (r) return r; } return null; }
 }
 const keys = [];
@@ -48,7 +51,7 @@ test("askDialog: Enter on a button is left to that button, in a field it submits
 
 test("any dialog's own Enter handler is kept from a focused button, so its click decides", () => {
   const guard = keys[1], box = new El("div"), btn = new El("button");
-  backs = [{ querySelector: () => box }];
+  backs = [box];
   btn.focus();
   let stopped = 0;
   const key = (extra) => guard({ key: "Enter", stopImmediatePropagation() { stopped++; }, ...extra });
@@ -59,6 +62,22 @@ test("any dialog's own Enter handler is kept from a focused button, so its click
   key(); // on the box or in a field, Enter is the dialog's too
   backs = [];
   assert.equal(stopped, 1);
+});
+
+test("Tab stays inside whatever says it is modal, and comes back from the app behind it", () => {
+  const tab = keys[0], first = new El("input"), last = new El("button"), behind = new El("div");
+  const box = Object.assign(new El("div"), { contains: (e) => e === first || e === last, querySelectorAll: () => [first, last] });
+  behind.closest = (q) => (q === "#app" ? behind : null);
+  backs = [box];
+  let held = 0;
+  const press = (from, shiftKey = false) => { from.focus(); tab({ key: "Tab", shiftKey, preventDefault() { held++; } }); return document.activeElement; };
+  assert.equal(press(last), first);
+  assert.equal(press(first, true), last);
+  assert.equal(press(behind), first);
+  assert.equal(held, 3);
+  press(first); // in the middle the browser moves it
+  assert.equal(held, 3);
+  backs = [];
 });
 
 test("a dialog about a loss that nothing brings back starts on Cancel", () => {

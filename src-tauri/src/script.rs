@@ -28,7 +28,7 @@ pub async fn script_open(app: AppHandle, path: String, title: String, text: Stri
     }
     if update.unwrap_or(false) { return Ok(()); }
     WebviewWindowBuilder::new(&app, "script", WebviewUrl::App("script.html".into()))
-        .additional_browser_args(crate::webwin::BROWSER_ARGS).disable_drag_drop_handler()
+        .additional_browser_args(crate::webwin::BROWSER_ARGS).disable_drag_drop_handler().general_autofill_enabled(false)
         .title(format!("Script - {title}"))
         .decorations(false)
         .always_on_top(true)

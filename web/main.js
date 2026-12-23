@@ -3,7 +3,7 @@
 // first frame is painted, so there is never a loading screen to look at.
 
 import { host } from "./host.js";
-import { h, $, debounce, dayKey, addDays, parseDay, basename, dirname, joinPath, safeName, isTyping, emitter, relTime, clamp, resolveMotion, motionOk, motionFull, minutesFor, plainError, PICTURE_RE } from "./util.js";
+import { h, uuid, $, debounce, dayKey, addDays, parseDay, basename, dirname, joinPath, safeName, isTyping, emitter, relTime, clamp, resolveMotion, motionOk, motionFull, minutesFor, plainError, PICTURE_RE, WEB_OUTSIDE } from "./util.js";
 import { undo as cmUndo } from "@codemirror/commands";
 import { mountSpaces } from "./spaces.js";
 import * as TG from "./tabgroups.js";
@@ -16,6 +16,8 @@ import { pickWriter } from "./savepick.js";
 import { syncCopy } from "./synccopy.js";
 import { createTaskStore } from "./taskstore.js";
 import { createEditor } from "./editor.js";
+import { mountDayCal } from "./daycal.js";
+import { headKey as dayHead, daySection as sectionOf } from "./dailynote.js";
 import { mountSidebar } from "./sidebar.js";
 import { mountRightPanel } from "./rightpanel.js";
 import { mountTasks } from "./tasksview.js";
@@ -45,7 +47,7 @@ import { mountCalendar } from "./calendarview.js";
 import { voiceButton } from "./voice.js";
 import { createGcal } from "./gcal.js";
 import { openPalette, closePalette } from "./palette.js";
-import { toast, menu, closeMenu, confirmDialog, askDialog, cornerCard } from "./ui.js";
+import { toast, menu, closeMenu, confirmDialog, askDialog, cornerCard, copyingNote } from "./ui.js";
 import { frontMatter } from "./frontmatter.js";
 import { mountTrash } from "./trash.js";
 import { mountNoteIds } from "./noteids.js";
@@ -173,6 +175,12 @@ async function start() {
       if (S0.dailyMode === "daily") S0.dailyMode = "yearly";
       if (!(S0.folderStyles || {}).Diary) S0.folderStyles = { ...(S0.folderStyles || {}), Diary: { dim: true, size: "xs" } };
       S0.migrations = [...done, "diary-1"];
+      host.saveSettings(S0).catch(() => {});
+    }
+    // the Phone button is new and optional: hidden until it is ticked
+    if (!done.has("nav-phone")) {
+      S0.navHidden = [...new Set([...(S0.navHidden || []), "phone"])];
+      S0.migrations = [...(S0.migrations || []), "nav-phone"];
       host.saveSettings(S0).catch(() => {});
     }
   }
@@ -477,8 +485,8 @@ async function start() {
       }).catch((e) => toast(String(e), { kind: "error" })) } : null,
       span && span.title != null ? { label: "Show the bare address instead", icon: "link", run: () => span.view.dispatch({ changes: { from: span.from, to: span.to, insert: span.url }, userEvent: "input" }) } : null,
       span ? "sep" : null,
-      { label: "Open in a Leonote tab", icon: "globe", run: () => app.newWebTab(/^www\./i.test(url) ? "https://" + url : url) },
-      { label: "Open in its own Leonote window", icon: "layers", run: () => host.webOpen({ id: "l" + Math.abs([...url].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)).toString(36), url: /^www\./i.test(url) ? "https://" + url : url }).catch((e) => toast(String(e), { kind: "error" })) },
+      WEB_OUTSIDE ? null : { label: "Open in a Leonote tab", icon: "globe", run: () => app.newWebTab(/^www\./i.test(url) ? "https://" + url : url) },
+      WEB_OUTSIDE ? null : { label: "Open in its own Leonote window", icon: "layers", run: () => host.webOpen({ id: "l" + Math.abs([...url].reduce((a, c) => (a * 31 + c.charCodeAt(0)) | 0, 7)).toString(36), url: /^www\./i.test(url) ? "https://" + url : url }).catch((e) => toast(String(e), { kind: "error" })) },
       { label: "Open in your browser", icon: "outside", run: () => app.openUrl(/^www\./i.test(url) ? "https://" + url : url) },
       "sep",
       { label: "Copy the address", icon: "link", run: () => navigator.clipboard.writeText(url).then(() => toast("Address copied", { ms: 1600 })) },
@@ -517,6 +525,7 @@ async function start() {
     resolveAnyFile: (target) => !!app.vault.resolveFile(target, ed().path),
     notePlayer: () => app.settings.notePlayer || {},
     playInPlayer: (path, t) => { app.media.playList([path], 0); if (t) setTimeout(() => app.media.seek && app.media.seek(t), 400); },
+    shrinkVideo: (path, x, y) => shrinkVideo(path, { x, y }),
     setNotePlayer: (k, v) => app.setSetting("notePlayer", { ...(app.settings.notePlayer || {}), [k]: v }),
     onImageOpen: (view, from, extra) => viewImages(view, from, ed().path, extra),
     menu: (x, y, items) => app.menu(x, y, items),
@@ -575,9 +584,16 @@ async function start() {
   editor = createEditor($("#editor"), noteEditorOptions(() => editor, $("#note-scroll"), {
     onCursor: (state) => { app.cursorLine = state.doc.lineAt(state.selection.main.head).number - 1; cursorEmit(); statusSoon(); },
   }));
+  mountDayCal(app, document.querySelector("#view-note .note-head"), () => editor);
 
   const imageVersion = new Map(); // path -> stamp, after a picture is rewritten
   const assetOf = (path) => host.assetUrl(path) + (imageVersion.has(path) ? `?v=${imageVersion.get(path)}` : "");
+  /** A file has new contents under its old name: the notes show those, not the ones held from before. */
+  app.fileChanged = (path) => {
+    imageVersion.set(path, Date.now());
+    for (const ed of allEditors()) if (ed.view) ed.view.dispatch({ selection: ed.view.state.selection });
+  };
+  const shrinkVideo = (path, at) => import("./videoshrink.js").then((m) => m.videoMenu(app, path, at));
   const urlPaths = new Map(); // asset url -> vault path, for the pictures shown in notes
   function resolveImage(target, from = editor.path) {
     if (/^(https?:|data:)/i.test(target)) return target;
@@ -728,29 +744,29 @@ async function start() {
     const links = [];
     const saved = []; // { path, audio, name } for the chip's "move to…"
     let bytesAll = 0;
-    const busy = files.some((f) => f.size > 40 * 1024 * 1024) ? toast("Copying into the vault…", { ms: 60000 }) : null;
+    const busy = copyingNote(files, "Copying into the vault…", Infinity);
     for (const f of files) {
       try {
-        if (f.size > 1024 * 1024 * 1024) { toast(`${f.name} is larger than 1 GB - add it through the file tree instead`, { kind: "error", ms: 5000 }); continue; }
         const audio = /^audio\//.test(f.type) || AUDIO_NAME.test(f.name);
         const dir = attachmentDir(mediaFolderOf(audio), note);
         const name = safeFileName(f.name || (audio ? "sound.mp3" : "video.mp4"));
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        const path = await host.importFile(dir ? dir + "/" + name : name, bytes);
+        const path = await host.importFile(dir ? dir + "/" + name : name, f, busy && busy.part);
         // known at once, so the embed plays without waiting for the watcher
-        app.vault.putFile({ path, size: bytes.length, mtime: Date.now(), kind: "media" });
+        app.vault.putFile({ path, size: f.size, mtime: Date.now(), kind: "media" });
         const got = path.slice(path.lastIndexOf("/") + 1);
         links.push(`![[${got}]]`);
-        saved.push({ path, audio, name: got });
+        saved.push({ path, audio, name: got, size: f.size });
         // undone right away (Ctrl+Z), the copy goes to the trash with its embed, as a pasted picture does
         recentPastes.push({ note, path, name: got, at: Date.now(), gone: false, media: audio ? "audio" : "video" });
-        bytesAll += bytes.length;
+        bytesAll += f.size;
       } catch (err) {
         toast("Could not add the file: " + err, { kind: "error" });
       }
     }
-    if (busy && busy.remove) busy.remove();
-    if (!links.length || ed.path !== note) return;
+    if (busy) busy();
+    if (!links.length) return;
+    // another note was opened while a long copy ran: the card still says where the file went
+    if (ed.path !== note) return mediaChip(saved, bytesAll, note);
     const NLc = String.fromCharCode(10);
     const at = Math.min(pos, view.state.doc.length);
     const line = view.state.doc.lineAt(at);
@@ -764,15 +780,17 @@ async function start() {
   const cardMs = () => Math.max(2, Number(app.settings.cornerSecs) || 6) * 1000;
   function mediaChip(saved, bytes, note) {
     const vids = saved.filter((s) => !s.audio).length;
+    const big = saved.find((s) => !s.audio && s.size > 100 * 1024 * 1024); // a huge one: made smaller right away, if wanted
     const auds = saved.length - vids;
     const what = [vids ? `${vids} video${vids > 1 ? "s" : ""}` : "", auds ? `${auds} song${auds > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ");
     const dirs = [...new Set(saved.map((s) => (s.path.includes("/") ? s.path.slice(0, s.path.lastIndexOf("/")) : "vault root")))];
     const el = h("div", { class: "saved-chip is-flat", role: "status" },
       icon(vids ? "film" : "music"),
       h("span", { text: `${what} · ${fmtSize(bytes)} → ${dirs.join(", ")}` }),
+      big ? h("button", { class: "saved-undo", title: "Make a smaller copy now, and choose what happens to the big one", onclick: (e) => { e.stopPropagation(); shrinkVideo(big.path, { anchor: e.currentTarget }); } }, "Compress…") : null,
       h("button", { class: "saved-gear", title: "Where videos and music pasted into notes are kept", onclick: (e) => { e.stopPropagation(); mediaSettings(el, saved, note); } }, icon("settings")));
     chipEl = el;
-    cornerCard(el, { ms: cardMs(), reset: app.settings.cornerHoverResets !== false, hold: () => !!document.querySelector(".saved-pop") });
+    cornerCard(el, { ms: big ? Math.max(20000, cardMs()) : cardMs(), reset: app.settings.cornerHoverResets !== false, hold: () => !!document.querySelector(".saved-pop, .menu") });
   }
   function mediaSettings(chip, saved, note) {
     const old = document.querySelector(".saved-pop");
@@ -921,7 +939,7 @@ async function start() {
             h("h3", { class: "dlg-title", text: n > 1 ? `Remove ${n} pictures?` : "Remove this picture?" }),
             h("div", { class: "pic-del-name", title: paths.join("\n"), text: n > 1 ? paths.slice(0, 3).map((p) => basename(p)).join(", ") + (n > 3 ? "…" : "") : basename(paths[0]) }))),
         h("ul", { class: "pic-del-text" },
-          h("li", {}, h("b", { text: n > 1 ? "Remove the links" : "Remove the link" }), ` - the file${n > 1 ? "s stay" : " stays"} in the vault`),
+          h("li", {}, h("b", { text: n > 1 ? "Remove the links" : "Remove the link" }), n > 1 ? " - the files stay in the vault" : " - the file stays in the vault"),
           h("li", {}, h("b", { text: "Move to trash" }), " - the file goes too; Ctrl+Z brings both back")),
         h("div", { class: "dlg-btns" },
           // one picture can be swapped instead: its link stays and shows another picture
@@ -1418,7 +1436,7 @@ async function start() {
       say();
       return h("div", { class: "slider-wrap" }, input, out);
     };
-    const q = h("label", { class: "saved-pop-row" }, h("span", { text: "Quality" }), slide("imageQuality", 10, 100, "%", 5));
+    const q = h("label", { class: "saved-pop-row" }, h("span", { text: "Quality" }), slide("imageQuality", 5, 100, "%", 5));
     const m = h("label", { class: "saved-pop-row" }, h("span", { text: "Largest side" }), slide("imageMaxSide", 0, 4000, "px", 100, "as it is"));
     const paint = () => { for (const b of fmt.children) b.classList.toggle("is-active", (S.imageFormat || "webp") === b.dataset.v); q.classList.toggle("is-off", !on()); m.classList.toggle("is-off", !on()); };
     const pop = h("div", { class: "saved-pop" },
@@ -1691,7 +1709,7 @@ async function start() {
     fit: (a, el) => { let v = null; let want = null; const ready = import("./fitview.js").then((m) => { v = m.mountFit(a, el); v.show(want || {}); }); return { show: (o) => (v ? v.show(o) : ((want = o || want), ready)) }; },
     // the assistant loads on first use; what was asked of it before it was up waits for it
     // the AI home: the box, then Chat (the Assistant), Activity, Skills, Access, Setup
-    assistant: (a, el) => { let v = null; let wait = null; const ready = import("./aihome.js").then((m) => { v = m.mountAiHome(a, el); if (wait) v.ask(wait); else v.show(); }); return { show: () => (v ? v.show() : ready), ask: (o) => (v ? v.ask(o) : (wait = o)), adopt: (m) => (v ? v.adopt(m) : ready.then(() => v.adopt(m))), project: (o) => (v ? v.project(o) : ready.then(() => v.project(o))), open: (id) => (v ? v.open(id) : ready.then(() => v.open(id))) }; },
+    assistant: (a, el) => { let v = null; let wait = null; const ready = import("./aihome.js").then((m) => { v = m.mountAiHome(a, el); if (wait) v.ask(wait); else v.show(); }); return { show: () => (v ? v.show() : ready), ask: (o) => (v ? v.ask(o) : (wait = o)), adopt: (m) => (v ? v.adopt(m) : ready.then(() => v.adopt(m))), project: (o) => (v ? v.project(o) : ready.then(() => v.project(o))), open: (id) => (v ? v.open(id) : ready.then(() => v.open(id))), tell: (t) => (v ? v.tell(t) : ready.then(() => v.tell(t))) }; },
     // a project seen as a whole: its brief, files, map, board, tasks and chats (projectroom.js)
     room: (a, el) => { let v = null; let wait = null; const ready = import("./projectroom.js").then((m) => { v = m.mountRoom(a, el); v.open(...(wait || [])); }); return { show: () => (v ? v.show() : ready), open: (f, l) => (v ? v.open(f, l) : (wait = [f, l])) }; },
     // a space's project: find and replace across a folder, go to file, git
@@ -3078,13 +3096,11 @@ async function start() {
   async function copyInAndOpen(dt, plan) {
     const files = [...(dt.files || [])];
     if (!files.length) return;
-    const close = files.length > 2 ? toast(`Opening ${files.length} files…`, { ms: 60000 }) : null;
+    const close = files.length > 2 ? toast(`Opening ${files.length} files…`, { ms: 6 * 3600 * 1000 }) : copyingNote(files, "Copying…");
     const staged = [];
     for (const f of files.slice(0, 24)) {
-      // said before the whole file is read into the window; Open a file from your computer reads it where it lies
-      if (f.size > 1024 ** 3) { toast(`${f.name} is over 1 GB - open it with Ctrl+P › Open a file from your computer instead`, { kind: "error", ms: 6000 }); continue; }
       try {
-        staged.push(await host.stageExternal(f.name, new Uint8Array(await f.arrayBuffer())));
+        staged.push(await host.stageExternal(f.name, f, close && close.part));
       } catch (e) {
         toast(`Could not open ${f.name}: ${e}`, { kind: "error" });
       }
@@ -3253,9 +3269,13 @@ async function start() {
   app.addToVaultCard = (paths) => addToVaultCard([].concat(paths));
   const dirnameOf = (p) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 
-  function activate(i) {
+  // the last step along the strip (a click, Ctrl+Tab, Ctrl+PageUp/Down) and the tab it landed on: closing that tab
+  // goes on the same way. A tab reached otherwise (a link, a new tab) closes back to where you were.
+  let inertia = { dir: 0, id: 0 };
+  function activate(i, dir = 0) {
     if (i < 0 || i >= tabs.length || i === active) return;
     flushCur();
+    inertia = { dir: dir || (active < 0 ? 0 : Math.sign(i - active)), id: tabs[i].id };
     active = i;
     show();
   }
@@ -3358,6 +3378,13 @@ async function start() {
     tabs.splice(i, 1);
     // whoever was opened from the closed tab now counts as opened from ITS opener
     for (const x of tabs) if (x.from === t.id) x.from = t.from;
+    const onward = i === active && inertia.dir && inertia.id === t.id ? TG.onwardTab(tabs, groups, i, inertia.dir) : -1;
+    if (onward >= 0) {
+      active = onward;
+      inertia.id = tabs[onward].id;
+      dropTabPane(t);
+      return show();
+    }
     // the tab you were on before this one, in this space, still open: back to it - and Forward from there opens
     // the closed tab again (Back no longer brings it back, it was just the step before)
     const prev = i === active ? prevVisited(t) : null;
@@ -3953,7 +3980,7 @@ async function start() {
         inSide || active < 0 ? null : { label: "Move this note to the side", icon: "forward", run: () => moveToSplit(active) },
         split.isOpen ? null : { label: "Split with the previous tab", icon: "columns", keys: "Ctrl Alt \\", run: () => toggleSplit() },
         { label: "Pick a note for the side…", icon: "search", run: () => pickForSplit() },
-        { label: "Browser in the side pane", icon: "globe", run: () => split.openWeb("") },
+        WEB_OUTSIDE ? null : { label: "Browser in the side pane", icon: "globe", run: () => split.openWeb("") },
         { label: "Search the web for the selection", icon: "search", run: () => { const r = editor.view.state.selection.main; const q = editor.view.state.sliceDoc(r.from, r.to).trim().slice(0, 200); split.openWeb(q || basename(path)); } },
         split.isOpen ? "sep" : null,
         split.isOpen ? { label: "Side pane on every tab", icon: "pin", checked: shown === "all", run: () => setShared(shown !== "all") } : null,
@@ -4806,7 +4833,7 @@ Click to copy the path · right-click for the name`,
     toast(`Drawings renamed: ${n1 ? `${n1} Studio drawing${n1 === 1 ? " is" : "s are"} .leostudio` : ""}${n1 && n2 ? ", " : ""}${n2 ? `${n2} Leopaint drawing${n2 === 1 ? " is" : "s are"} .leopaint` : ""}${relinked ? ` · links fixed in ${relinked} note${relinked === 1 ? "" : "s"}` : ""}`, { ms: 9000 });
   }
 
-  app.newWebTab = (url = "", { background } = {}) => navigate({ kind: "web", path: url || "", wid: "w" + Date.now().toString(36) + (++webSeq).toString(36) }, { newTab: true, atEnd: (url ? app.settings.linkTabAt : app.settings.newTabAt) === "end", background: background ?? (!!url && app.settings.linkTabBackground !== false) });
+  app.newWebTab = (url = "", { background } = {}) => WEB_OUTSIDE && /^(https?:|www\.)/i.test(url) ? app.openUrl(url.replace(/^www\./i, "https://www.")).catch(() => {}) : navigate({ kind: "web", path: url || "", wid: "w" + Date.now().toString(36) + (++webSeq).toString(36) }, { newTab: true, atEnd: (url ? app.settings.linkTabAt : app.settings.newTabAt) === "end", background: background ?? (!!url && app.settings.linkTabBackground !== false) });
 
   /** Settings, opened at one group, unfolded (the page mounts on first use, so this waits a frame). */
   app.openSettingsAt = (title) => {
@@ -4876,6 +4903,8 @@ Click to copy the path · right-click for the name`,
     if (v && v.project) v.project(opts);
   };
   /** A chat in the AI home by its id, open or closed. */
+  /** The Assistant's box, set to sort what is said into tasks, food, habits… */
+  app.tellDay = (text = "") => { app.openView("assistant"); views.assistant.tell(text); };
   app.openChat = (id) => { app.openView("assistant"); views.assistant.open(id); };
   /** The project room, on a project folder (or the one it was on). */
   app.openRoom = (folder, lens) => {
@@ -5426,7 +5455,7 @@ Click to copy the path · right-click for the name`,
   };
 
   // settings that name a vault folder or a file in one
-  const FOLDER_KEYS = ["dailyFolder", "yearlyPath", "newNoteFolder", "templateFolder", "zettelFolder", "referenceFolder", "boardsFolder", "workFolder", "docsFolder", "imageFolder", "compressedImageFolder", "videoFolder", "audioFolder", "docFolder", "playlistFolder"];
+  const FOLDER_KEYS = ["dailyFolder", "yearlyPath", "onePath", "newNoteFolder", "templateFolder", "zettelFolder", "referenceFolder", "boardsFolder", "workFolder", "docsFolder", "imageFolder", "compressedImageFolder", "videoFolder", "audioFolder", "docFolder", "playlistFolder"];
   const MEDIA_KEYS = new Set(["imageFolder", "compressedImageFolder", "videoFolder", "audioFolder", "docFolder", "playlistFolder"]);
   app.renameFolder = async (path, name, parent) => {
     // a folder moved keeps its own name ("C#" stays "C#"); only a new name is made safe
@@ -5475,7 +5504,8 @@ Click to copy the path · right-click for the name`,
     return expandTemplate(t.content, { title: k, date: parseDay(k) });
   };
   const pad2 = (n) => String(n).padStart(2, "0");
-  const yearly = () => app.settings.dailyMode === "yearly";
+  // "one": every day in one note that never ends - the yearly note's way, with a file of its own
+  const yearly = () => app.settings.dailyMode === "yearly" || app.settings.dailyMode === "one";
   function fillDate(tpl, d) {
     return String(tpl).replace(/\{(YYYY|MM|DD|dddd|ddd)\}/g, (_, k) =>
       k === "YYYY" ? String(d.getFullYear()) : k === "MM" ? pad2(d.getMonth() + 1) : k === "DD" ? pad2(d.getDate())
@@ -5485,11 +5515,50 @@ Click to copy the path · right-click for the name`,
 
   app.dailyPath = (k) => {
     if (yearly()) {
-      let p = fillDate(app.settings.yearlyPath || "Daily/{YYYY}.md", parseDay(k)).trim().replace(/\\/g, "/").replace(/^\/+/, "");
+      let p = fillDate(app.settings.dailyMode === "one" ? app.settings.onePath || "Diary/Diary.md" : app.settings.yearlyPath || "Daily/{YYYY}.md", parseDay(k)).trim().replace(/\\/g, "/").replace(/^\/+/, "");
       if (!/\.md$/i.test(p)) p += ".md";
       return p;
     }
     return joinPath((app.settings.dailyFolder || "").trim(), k + ".md");
+  };
+
+  const headKey = (line, year) => dayHead(app.settings.dailyHeading, line, year);
+  /** The day a note (at a line) is about: a note of the day, or the day's section the line is in. null: no day's note. */
+  app.dayAt = (path, line = 0) => {
+    if (!path) return null;
+    if (!yearly()) { const m = /(\d{4}-\d{2}-\d{2})\.md$/.exec(path); return m && app.dailyPath(m[1]) === path ? m[1] : null; }
+    const n = app.vault.get(path);
+    if (!n) return null;
+    // read upwards from the line, straight from the open note: this runs at every move of the caret
+    const doc = editor && editor.path === path ? editor.doc(path) : null, own = doc ? null : n.content.split("\n");
+    const count = doc ? doc.lines : own.length;
+    const y = Number((/(\d{4})/.exec(basename(path)) || [])[1]) || new Date().getFullYear();
+    for (let i = Math.min(line, count - 1); i >= 0; i--) {
+      const k = headKey(doc ? doc.line(i + 1).text : own[i], y);
+      if (k) return app.dailyPath(k) === path ? k : null;
+    }
+    const t = dayKey();
+    return app.dailyPath(t) === path ? t : null;
+  };
+  /** How much was written each day of a year: day -> characters (one pass over the note, never one read a day). */
+  app.dailyWritten = (year) => {
+    const out = new Map();
+    if (!yearly()) {
+      for (const d = new Date(year, 0, 1); d.getFullYear() === year; d.setDate(d.getDate() + 1)) {
+        const k = dayKey(d), n = app.vault.get(app.dailyPath(k));
+        if (n) out.set(k, n.content.trim().length);
+      }
+      return out;
+    }
+    const n = app.vault.get(app.dailyPath(dayKey(new Date(year, 6, 1))));
+    if (!n) return out;
+    let cur = null;
+    for (const l of n.content.split("\n")) {
+      const k = headKey(l, year);
+      if (k) { cur = k.startsWith(year + "-") ? k : null; if (cur) out.set(cur, 0); continue; }
+      if (cur) out.set(cur, out.get(cur) + l.trim().length);
+    }
+    return out;
   };
 
   async function ensureNoteAt(p, initial) {
@@ -5501,43 +5570,14 @@ Click to copy the path · right-click for the name`,
 
   const offsetOfLine = (lines, idx) => lines.slice(0, idx).reduce((s, l) => s + l.length + 1, 0);
 
-  /** Find the day's heading in a yearly note, adding it at the top (after the
-   *  note's own title) or at the bottom when it is not there yet. */
-  function daySection(content, heading) {
-    const lines = content.split("\n");
-    let idx = lines.findIndex((l) => l.trim() === heading);
-    if (idx >= 0) return { lines, idx, changed: false };
-    if (app.settings.dailyInsert === "top") {
-      let at = 0;
-      // after the front matter (a day put above the --- would break it), then after the note's own title
-      // (a note saved with Windows line ends or a byte-order mark has its --- too)
-      const fm = String(lines[0] || "").replace(/^﻿/, "").trim() === "---" ? lines.findIndex((l, i) => i > 0 && l.trim() === "---") : -1;
-      if (fm > 0) { at = fm + 1; while (at < lines.length && lines[at].trim() === "") at++; }
-      // a title, not another day's heading: a note with none would get today between yesterday's heading and its text
-      // each date code as what it writes (digits, a weekday's letters), the rest of the heading as it is
-      const CODE = { "{YYYY}": "\\d{4}", "{MM}": "\\d{2}", "{DD}": "\\d{2}", "{dddd}": "[A-Za-z]+", "{ddd}": "[A-Za-z]+" };
-      const dayLike = new RegExp("^" + (app.settings.dailyHeading || "# {DD}.{MM}.{YYYY}").trim().split(/(\{(?:YYYY|MM|DD|dddd|ddd)\})/)
-        .map((part) => CODE[part] || part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "$");
-      if (lines[at] && /^#{1,6}\s/.test(lines[at]) && lines[at].trim() !== heading && !dayLike.test(lines[at].trim())) {
-        at++;
-        while (at < lines.length && lines[at].trim() === "") at++;
-      }
-      lines.splice(at, 0, heading, "", "");
-      idx = at;
-    } else {
-      while (lines.length && lines[lines.length - 1].trim() === "") lines.pop();
-      if (lines.length) lines.push("");
-      lines.push(heading, "", "");
-      idx = lines.length - 3;
-    }
-    return { lines, idx, changed: true };
-  }
+  /** The day's place in a yearly (or endless) note's text, its heading added when it is not there yet. */
+  const daySection = (content, d) => sectionOf(content, { heading: dayHeading(d), tpl: app.settings.dailyHeading, top: app.settings.dailyInsert === "top", day: dayKey(d) });
 
   async function yearlyNote(d) {
-    const p = await ensureNoteAt(app.dailyPath(dayKey(d)), `# ${d.getFullYear()}\n`);
+    const p = await ensureNoteAt(app.dailyPath(dayKey(d)), app.settings.dailyMode === "one" ? "# Diary\n" : `# ${d.getFullYear()}\n`);
     await flushSave(p);
     const base = editor.content(p) ?? app.vault.get(p).content;
-    const sec = daySection(base, dayHeading(d));
+    const sec = daySection(base, d);
     if (sec.changed) {
       const next = sec.lines.join("\n");
       app.vault.write(p, next);
@@ -5575,7 +5615,7 @@ Click to copy the path · right-click for the name`,
 
   /** A yearly note's text with `block` at the end of day d's section (its heading added if it is not there yet). */
   function underDay(content, d, block) {
-    const sec = daySection(content || `# ${d.getFullYear()}\n`, dayHeading(d));
+    const sec = daySection(content || `# ${d.getFullYear()}\n`, d);
     const lines = sec.lines;
     // the day's section ends at the next heading of the same or a higher level
     const level = (/^(#{1,6})\s/.exec(lines[sec.idx]) || [0, "#"])[1].length;
@@ -5607,6 +5647,23 @@ Click to copy the path · right-click for the name`,
     editor.applyExternal(p, next);
     return takeBack(p, `- ${text}`);
   };
+  /** A line at the end of a note, by its path or its name; a name no note has makes one. -> its undo */
+  app.appendToNote = async (target, line) => {
+    const there = app.vault.notes.has(target) ? target : app.vault.resolve(target);
+    const p = there || (await app.vault.create("", safeName(target).replace(/\.md$/i, ""), ""));
+    await flushSave(p);
+    const base = (editor.content(p) ?? app.vault.get(p).content).replace(/\s*$/, "");
+    const next = (base ? base + "\n" : "") + line + "\n";
+    app.vault.write(p, next);
+    editor.applyExternal(p, next);
+    const undo = takeBack(p, line);
+    // a note made for this line goes with it (to the trash), unless something else is in it by now
+    return there ? undo : async () => {
+      const ok = await undo();
+      if (ok && !(app.vault.get(p) || { content: "x" }).content.trim()) await app.vault.trash(p);
+      return ok;
+    };
+  };
   /** The undo of a line added to a note: the last one that still reads the same goes, the rest stays as it is now. */
   const takeBack = (p, line) => async () => {
     await flushSave(p);
@@ -5622,6 +5679,21 @@ Click to copy the path · right-click for the name`,
   /* ── habits ───────────────────────────────────────────────────────────── */
   const persistHabits = debounce(() => host.saveHabits(app.habits).catch((e) => toast("Could not save habits: " + e, { kind: "error" })), 250);
   app.saveHabits = () => { persistHabits(); app.bus.emit("habits"); };
+  app.addHabit = (name) => {
+    if (!app.habits || typeof app.habits !== "object") app.habits = { habits: [], log: {} };
+    if (!Array.isArray(app.habits.habits)) app.habits.habits = [];
+    const id = uuid();
+    app.habits.habits.push({ id, name, created: dayKey() });
+    app.saveHabits();
+    return id;
+  };
+  /** The undo of addHabit: gone again, unless it was done since. */
+  app.dropHabit = (id) => {
+    if (Object.values(app.habits.log || {}).some((d) => (d || []).includes(id))) return false;
+    app.habits.habits = app.habits.habits.filter((x) => x.id !== id);
+    app.saveHabits();
+    return true;
+  };
   app.toggleHabit = (id, k) => {
     if (!app.habits || typeof app.habits !== "object") app.habits = { habits: [], log: {} };
     if (!app.habits.log) app.habits.log = {};
@@ -6129,7 +6201,7 @@ Click to copy the path · right-click for the name`,
   const cycle = (d) => {
     if (!tabs.length || cycling) return;
     cycling = true; requestAnimationFrame(() => { cycling = false; });
-    activate(active < 0 ? (d > 0 ? 0 : tabs.length - 1) : (active + d + tabs.length) % tabs.length);
+    activate(active < 0 ? (d > 0 ? 0 : tabs.length - 1) : (active + d + tabs.length) % tabs.length, d);
   };
   app.commands = [
     { id: "switcher", name: "Quick switcher", keys: "Ctrl O", icon: "search", run: () => openPalette(app, "switcher") },
@@ -6157,7 +6229,7 @@ Click to copy the path · right-click for the name`,
       const order = ["column", "wide", "collage"];
       const next = order[(order.indexOf(app.settings.imageLayout || "column") + 1) % order.length];
       app.setSetting("imageLayout", next);
-      toast(`Pictures: ${{ column: "in the text column", wide: "wide", collage: "full-width collage" }[next]}${noteLayout ? " (this note sets its own)" : ""}`, { ms: 2000 });
+      toast(`Pictures: ${{ column: "in the text column", wide: "Wide", collage: "Collage" }[next]}${noteLayout ? " (this note sets its own)" : ""}`, { ms: 2000 });
     } },
     { id: "insert-sketch", name: "Insert a new sketch here", icon: "brush", run: () => { if (inNote()) newSketch({ view: editor.view }); else newSketch({}); } },
     { id: "insert-drawing", name: "Insert a new drawing here", icon: "palette", run: () => import("./paintmode.js").then((m) => m.newDrawing(app, { mode: "draw", view: inNote() ? editor.view : null, at: inNote() ? editor.view.state.selection.main.head : null })) },
@@ -6229,6 +6301,7 @@ Click to copy the path · right-click for the name`,
     { id: "project-files", name: "Project: go to file", keys: "Ctrl Alt O", icon: "file", run: () => { app.openView("project"); views.project.show({ tab: "files" }); } },
     { id: "project-settings", name: "Project: this project's settings", icon: "settings", run: () => { app.openView("project"); views.project.show({ settings: true }); } },
     { id: "project-git", name: "Project: git - changes, commit, push, pull", keys: "Ctrl Alt K", icon: "code", run: () => { app.openView("project"); views.project.show({ tab: "git" }); } },
+    { id: "tell-day", name: "Tell my day: sort what I did, ate or need to do", icon: "sparkles", run: () => app.tellDay() },
     { id: "assistant", name: "Assistant: ask a model about your notes", keys: "Alt 0", icon: "sparkles", run: () => app.askAssistant() },
     { id: "assistant-beside", name: "Assistant: open beside this note", icon: "columns", run: () => app.assistantBeside() },
     { id: "assistant-summarise", name: "Assistant: summarize this note or selection", icon: "sparkles", run: () => app.askAssistant({ prompt: "Summarize this in a few plain sentences, then the key points as a short list." }) },
@@ -6541,7 +6614,7 @@ Click to copy the path · right-click for the name`,
     e.preventDefault(); e.stopPropagation();
     menu(e.clientX, e.clientY, [
       { header: url.replace(/^https?:\/\//i, "").replace(/\/$/, ""), plain: true },
-      { label: "Open in a Leonote tab", icon: "globe", run: () => app.newWebTab(url) },
+      WEB_OUTSIDE ? null : { label: "Open in a Leonote tab", icon: "globe", run: () => app.newWebTab(url) },
       { label: "Open in your browser", icon: "outside", run: () => app.openUrl(url) },
       "sep",
       { label: "Copy the address", icon: "link", run: () => navigator.clipboard.writeText(url).then(() => toast("Address copied", { ms: 1600 })) },
@@ -6644,7 +6717,7 @@ Click to copy the path · right-click for the name`,
     // an iPhone leaves bare strips above and below the page unless it asks for the whole screen (the bars already keep clear of the notch)
     if (/iPhone|iPad/i.test(navigator.userAgent)) document.querySelector('meta[name="viewport"]').content += ", viewport-fit=cover";
     // commands only a computer can carry out (a tray, window zoom, Explorer, tabs, a second window) are not offered
-    const COMPUTER_ONLY = new Set(["to-tray", "zoom-window-reset", "reveal", "pin-tab", "read-script", "phone"]);
+    const COMPUTER_ONLY = new Set(["to-tray", "zoom-window-reset", "reveal", "pin-tab", "read-script", "phone", "split-web", "web-bookmarks", "web-history"]);
     for (const c of app.commands) if (COMPUTER_ONLY.has(c.id)) c.when = () => false;
     const drawer = (open) => app.setSetting("sidebar", open);
     const nav = h("nav", { class: "phone-nav", "aria-label": "Views" });

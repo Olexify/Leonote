@@ -612,8 +612,8 @@ export function fmtDate(d, today) {
   return s;
 }
 
-/** Cadence label: "Weekly · Tu", "Every 3 days", "Monthly · day 31 (last)". */
-export function describe(r) {
+/** Cadence label: "Weekly · Tu", "Every 3 days", "Monthly · day 31 (last)". `wd`: the weekdays' names, Monday first. */
+export function describe(r, wd = REC_WD_SHORT) {
   const rule = get(r, "rule", {});
   const k = get(rule, "kind");
   const iv = get(rule, "interval", 1);
@@ -625,7 +625,7 @@ export function describe(r) {
     if (!Array.isArray(days)) throw new TypeError("days must be a list");
     const names = days.slice().sort((a, b) => a - b).map((d) => {
       const i = pyInt(d);
-      const name = REC_WD_SHORT[i < 0 ? i + 7 : i];
+      const name = wd[i < 0 ? i + 7 : i];
       if (name === undefined) throw new RangeError("tuple index out of range");
       return name;
     }).join(", ");

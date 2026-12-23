@@ -84,7 +84,7 @@ export function setIcon(app, id, clear = false) {
 export async function setAddonSites(app, x, sites) {
   try {
     const kept = await app.host.webExtSites(x.id, sites);
-    toast(kept ? `${x.name} works on ${kept.length ? kept.join(", ") : "no site"} - reload a page that is open` : `${x.name} works on every site it asks for`, { ms: 3500 });
+    toast(kept ? kept.length ? `${x.name} works on ${kept.join(", ")} - reload a page that is open` : `${x.name} works on no site - reload a page that is open` : `${x.name} works on every site it asks for`, { ms: 3500 });
   } catch (e) { toast(String(e), { kind: "error" }); }
   app.bus.emit("addons");
 }
@@ -111,7 +111,7 @@ export function addonMenu(app, x, at, after) {
     (app.settings.webExtIcons || {})[x.id] ? { label: "Its own icon again", icon: "undo", run: () => setIcon(app, x.id, true) } : null,
     { label: "Works on", icon: "globe", sub: [
       { label: "Every site it asks for", checked: !x.sites, run: () => setAddonSites(app, x, null).then(() => after && after()) },
-      { label: x.sites ? `Only ${x.sites.length ? x.sites.join(", ") : "no site"}…` : "Only sites I choose…", checked: !!x.sites, run: () => chooseSites(app, x).then(() => after && after()) },
+      { label: x.sites ? (x.sites.length ? `Only ${x.sites.join(", ")}…` : "On no site…") : "Only sites I choose…", checked: !!x.sites, run: () => chooseSites(app, x).then(() => after && after()) },
     ] },
     "sep",
     { label: x.enabled ? "Turn off" : "Turn on", icon: "bolt", run: async () => { try { await app.host.webExtSet(x.id, !x.enabled); } catch (e) { toast(String(e), { kind: "error" }); } done(); } },

@@ -330,14 +330,22 @@ mod gradual_tests {
 #[tauri::command(async)]
 pub fn drive_space(app: tauri::AppHandle, path: String) -> Result<Value, String> {
     crate::grant::allow_far_look(&app, Path::new(&path), "count what takes the room in this folder on another computer (looking only)")?;
+    if cfg!(not(windows)) { return Err("not on this system".into()); }
+    let (free, total) = space(&path).ok_or("Windows did not say")?;
+    Ok(json!({ "free": free, "total": total }))
+}
+
+/// Free and whole space in bytes; None where it is not known.
+fn space(path: &str) -> Option<(u64, u64)> {
     #[cfg(windows)]
     {
         extern "system" { fn GetDiskFreeSpaceExW(dir: *const u16, free_to_caller: *mut u64, total: *mut u64, total_free: *mut u64) -> i32; }
         let w: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
         let (mut free, mut total, mut all_free) = (0u64, 0u64, 0u64);
-        if unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, &mut total, &mut all_free) } == 0 { return Err("Windows did not say".into()); }
-        Ok(json!({ "free": free, "total": total }))
+        if unsafe { GetDiskFreeSpaceExW(w.as_ptr(), &mut free, &mut total, &mut all_free) } == 0 { return None; }
+        Some((free, total))
     }
     #[cfg(not(windows))]
-    { let _ = path; Err("not on this system".into()) }
+    { let _ = path; None }
 }
+pub fn free_on(dir: &Path) -> Option<u64> { space(&dir.to_string_lossy()).map(|(free, _)| free) }

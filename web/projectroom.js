@@ -763,7 +763,7 @@ export function mountRoom(app, el) {
   /* ── new sources: a link or a file in, a summarized note out ── */
   let reading = []; // { name, state: "reading" | "summing" | "done" | "error", path?, error? }
   function addSource(p, anchor) {
-    const back = h("div", { class: "room-add-back", onclick: (e) => { if (e.target === back) back.remove(); } });
+    const back = h("div", { class: "room-add-back", onclick: (e) => { if (e.target === back) back.remove(); }, onkeydown: (e) => { if (e.key === "Escape") { e.stopPropagation(); back.remove(); } } });
     const input = h("input", { class: "input", placeholder: "Paste a link to a page or a PDF", spellcheck: false });
     const picker = h("input", { type: "file", multiple: true, hidden: true, accept: ".pdf,.epub,.txt,.md,.html,.htm,.docx" });
     const go = () => { const v = input.value.trim(); if (!v) return; back.remove(); capture(p, { url: /^https?:\/\//i.test(v) ? v : "https://" + v }); };

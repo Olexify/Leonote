@@ -9,6 +9,7 @@ import { icon } from "./icons.js";
 import { menu, confirmDialog } from "./ui.js";
 import { fmtSize } from "./fileview.js";
 
+const VIDEO = /\.(mp4|webm|mkv|mov|avi|m4v)$/i;
 const nameOf = (p) => String(p).split(/[\\/]/).filter(Boolean).pop() || p;
 const parentOf = (p) => { const i = Math.max(p.lastIndexOf("\\"), p.lastIndexOf("/")); return i > 0 ? p.slice(0, i) : p; };
 const isDriveRoot = (p) => /^[a-z]:[\\/]?$/i.test(p) || p === "/";
@@ -137,22 +138,27 @@ export function mountSpace(app, el) {
     const rel = relOf(p);
     // a vault item follows the trash setting: the Recycle Bin gives back notes only to Undo, the rest from Windows
     const bin = rel == null || app.settings.trashMode === "bin";
-    const ok = await confirmDialog(`Move “${nameOf(p)}” to the ${bin ? "Recycle Bin" : "trash"}?`,
+    const ok = await confirmDialog(bin ? `Move “${nameOf(p)}” to the Recycle Bin?` : `Move “${nameOf(p)}” to the trash?`,
       bin ? "It goes to the Windows Recycle Bin; you can restore it from there." : "You can bring it back with Undo, or from the trash later.", { ok: bin ? "Move to Recycle Bin" : "Move to trash" });
     if (!ok) return;
     try {
       // a vault item goes the app's own way: a note is saved first, Undo is offered, the trash setting is followed
       if (rel == null) await app.host.outpostTrash([p]);
       else await app.trashItems([[rel, dir ? "folder" : app.vault.notes.has(rel) ? "note" : "file"]]);
-      load();
+      recount();
     } catch (e) { fail(e); }
   }
+  // something here changed: what was counted before (the largest files too) no longer holds. In the vault that is
+  // counted again at once; a whole drive takes long, so there the Count again button does it.
+  function recount() { if (el.isConnected) load(relOf(at) != null); }
   function rowMenu(e, p, dir) {
     e.preventDefault();
     menu(e.clientX, e.clientY, [
       { header: p },
       { label: dir ? "Look inside" : "Open", icon: dir ? "folder" : "play", run: () => openIt(p, dir) },
       { label: "Show in Explorer", icon: "reveal", run: () => app.host.externalReveal(p).catch(fail) },
+      // a video of the vault, made smaller from here
+      !dir && VIDEO.test(p) && app.vault.files.has(relOf(p)) ? { label: "Compress…", icon: "shrink", run: () => import("./videoshrink.js").then((m) => m.videoMenu(app, relOf(p), { x: e.clientX, y: e.clientY }, { onDone: recount })) } : null,
       { label: "Copy path", icon: "link", run: () => app.copyOut(p, "Path copied") },
       "sep",
       { label: relOf(p) == null ? "Move to Recycle Bin…" : "Move to trash…", icon: "trash", danger: true, run: () => trashIt(p, dir) },

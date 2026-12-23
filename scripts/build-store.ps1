@@ -143,6 +143,10 @@ $msix = Join-Path $dir ("Leonote_{0}_x64.msix" -f $msixVersion)
 & $makeappx pack /d $stage /p $msix /o /h SHA256 | Out-Null
 if ($LASTEXITCODE -ne 0) { & $makeappx pack /d $stage /p $msix /o /h SHA256; throw "MakeAppx could not pack it ($LASTEXITCODE)" }
 Write-Done "Store package (upload this in Partner Center)" $msix
+# the app takes only the video editor file it was built with, from its public release: without that release nobody can get the editor
+$editor = Get-ChildItem (Join-Path $Root "release\addons") -Filter "video-editor-*.js" | Select-Object -First 1
+try { Invoke-WebRequest "https://github.com/Olexify/leonote-olexify-plugins/releases/download/$($editor.BaseName)/$($editor.Name)" -Method Head -UseBasicParsing | Out-Null; Write-Host "  Video editor: $($editor.BaseName) is public." }
+catch { Write-Host "  DO NOT UPLOAD YET: $($editor.Name) is not public (or GitHub was not reachable) - release it in leonote-olexify-plugins first." -ForegroundColor Red }
 
 if ($Sign) {
     # a test certificate with the same publisher, to install the package on this PC; the Store's own signing replaces it

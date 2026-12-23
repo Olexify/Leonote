@@ -5,7 +5,7 @@
 // keep their tabs per space, and main.js supplies the editor and file view
 // they show them in.
 
-import { h, basename, motionOk, plainError } from "./util.js";
+import { h, basename, motionOk, plainError, WEB_OUTSIDE } from "./util.js";
 import { icon } from "./icons.js";
 import { menu } from "./ui.js";
 // the browser tab's engines (webtab.js pulls in the editor, so it comes after this file; main.js has it loaded long before a click)
@@ -219,6 +219,7 @@ function mountPane(app, el, hooks, id) {
   /** A browser tab in the pane (one page at a time: a second call reuses it). */
   function openWeb(text, { focus = true } = {}) {
     const url = toUrl(text);
+    if (WEB_OUTSIDE && text) return app.openUrl(url).catch(() => {});
     const k = tabs.findIndex((t) => t.kind === "web");
     if (k >= 0) { tabs[k].path = url; active = k; }
     else { tabs.splice(active + 1, 0, { kind: "web", path: url }); active = active + 1; }

@@ -79,7 +79,7 @@ export function createYtPush(app, M) {
     app.setSetting("youtubeAuth", {}); app.setSetting("ytPushQueue", []); app.host.aiKeySet("google-youtube", "").catch(() => {}); app.bus.emit("ytpush");
     // playlists read through this sign-in: offered for removal here, YouTube itself left as it is
     const mine = (M && M.playlists ? M.playlists.all() : []).filter((p) => p.ytSignedIn);
-    if (mine.length && await confirmDialog(`Also remove the ${mine.length === 1 ? "playlist" : mine.length + " playlists"} read through this sign-in?`,
+    if (mine.length && await confirmDialog(mine.length === 1 ? "Also remove the playlist read through this sign-in?" : `Also remove the ${mine.length} playlists read through this sign-in?`,
       "Only Leonote's copies go. Nothing on YouTube is touched.", { ok: "Remove" })) for (const p of mine) M.playlists.remove(p.id);
   }
 

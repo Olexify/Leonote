@@ -6,7 +6,7 @@
 // the AI box's answers are notes in the vault (aipop.js). A deleted chat can be put back until the trash's
 // own time is up (Settings › Trash), like a note.
 
-import { h, debounce } from "./util.js";
+import { h, debounce, dayKey } from "./util.js";
 import { icon } from "./icons.js";
 import { menu, confirmDialog, askDialog } from "./ui.js";
 import { makeGroup, colorVar } from "./tabgroups.js";
@@ -15,7 +15,8 @@ import { agoText, timeLeft } from "./trash.js";
 import { chatsDir } from "./aipop.js";
 import { chatHit, textOf } from "./aitabs.js";
 import { voiceButton } from "./voice.js";
-import { readLog, askLog, logContext, logActs, actText, dayLine } from "./companion.js";
+import { askLog, logContext, logActs, actText, dayLine, linesOf, MAX_LINES } from "./companion.js";
+import { sorter, KINDS } from "./sorter.js";
 
 const CLOSED = 30; // closed chats kept at hand, in the settings; older ones go to the archive
 const PAGE = 100;
@@ -67,11 +68,8 @@ export async function tidyClosed(app) {
 // what the box does with a line: ask it, or write it down (companion.js) - as whatever it is, or as one thing
 const MODES = [
   ["", "Ask", "chat", "Ask anything, or say what you did…"],
-  ["log", "Tell my day", "sparkles", "Did 3x10 push-ups and ran 5 km, then had two eggs…"],
-  ["set", "Workout", "dumbbell", "3x10 push-ups, run 5 km 28 min"],
-  ["food", "Food", "apple", "2 eggs 150 kcal, a banana"],
-  ["task", "Task", "checkSquare", "Call mum @tomorrow !high"],
-  ["note", "Note", "today", "A line for today's note"],
+  ["log", "Tell my day", "sparkles", "Ran 2 km, ate 3 pancakes… or paste a list"],
+  ...KINDS.map(([k, label, ic]) => [k, label, ic, { set: "3x10 push-ups, run 5 km 28 min", food: "2 eggs 150 kcal, a banana", habit: "Go for a walk", task: "Call mum @tomorrow !high", list: "Shopping: milk, bread", note: "A line for today's note" }[k]]),
 ];
 
 /** `project()`: "*" (every chat), "" (without a project) or a project's id. */
@@ -93,6 +91,9 @@ export function mountChats(app, pane, { tabs, openSetup, toChat, project = () =>
   const mic = voiceButton({ title: "Say it - it goes as soon as you stop talking", onText: (said) => { if (reading) return; input.value = said; submit(); } });
   const modes = h("div", { class: "aich-modes", role: "group", "aria-label": "What to do with it" });
   const preview = h("div", { class: "aich-preview", hidden: true });
+  const sort = sorter(app, () => { paintBox(); input.focus(); });
+  let model = false; // a provider is set up: it reads what no rule knows
+  let batch = 0;     // how many the last Enter wrote
   const feed = h("div", { class: "aich-feed", "aria-live": "polite" });
   const head = h("div", { class: "aich-head" });
   const list = h("div", { class: "aich-list" });
@@ -100,7 +101,7 @@ export function mountChats(app, pane, { tabs, openSetup, toChat, project = () =>
   pane.append(
     h("div", { class: "aich-hero" }, h("h2", { text: "What's on your mind?" }), h("p", { text: "Ask anything, or just say what you did, ate or need to remember." })),
     h("div", { class: "ai-composer aich-box", onclick: (e) => { if (!e.target.closest("button")) input.focus(); } }, input, h("div", { class: "ai-bar" }, chips, h("span", { class: "fit-fill" }), mic, send)),
-    preview, modes, feed, head, list, store);
+    sort.el, preview, modes, feed, head, list, store);
 
   const nameOf = (p) => p.slice(p.lastIndexOf("/") + 1).replace(/\.md$/i, "");
   const days = () => { const n = Number(S.trashKeepDays); return Number.isFinite(n) && n >= 0 ? Math.round(n) : 30; };
@@ -119,8 +120,8 @@ export function mountChats(app, pane, { tabs, openSetup, toChat, project = () =>
     input.setAttribute("aria-label", hint);
     input.style.height = "auto";
     input.style.height = Math.min(input.scrollHeight, 220) + "px";
-    const acts = found();
-    const logs = mode || acts.length;
+    const rows = found();
+    const logs = mode || rows.length;
     send.disabled = !input.value.trim() || reading;
     send.title = logs ? "Write it down (Enter)" : "Ask in a new chat (Enter)";
     send.setAttribute("aria-label", send.title);
@@ -128,12 +129,23 @@ export function mountChats(app, pane, { tabs, openSetup, toChat, project = () =>
     chips.hidden = !!mode;
     for (const b of modes.children) { const on = b.dataset.mode === mode; b.classList.toggle("is-on", on); b.setAttribute("aria-pressed", String(on)); }
     // what Enter would write down, before it does
-    preview.hidden = !acts.length && !reading;
-    preview.replaceChildren(...(reading ? [h("span", { class: "aich-reading", text: "Reading it…" })] : [h("span", { text: "Enter writes down" }), ...acts.map((x) => { const t = actText(x); return h("span", { class: "aich-act" }, icon(t.icon), h("b", { text: t.label }), t.sub ? h("span", { text: t.sub }) : null); }),
-      mode ? null : h("button", { class: "link-btn", onclick: () => ask() }, "Ask it instead")].filter(Boolean)));
+    sort.paint(reading ? [] : rows);
+    const lines = !mode && !rows.length ? linesOf(input.value).length : 0;
+    const say = reading ? h("span", { class: "aich-reading", text: "Reading it…" })
+      : rows.length ? h("span", { text: model && rows.some((r) => r.unsure) ? "Enter writes it down. The model in use reads the rows with a dotted edge first." : "Enter writes it down" })
+      : lines > 1 && lines <= MAX_LINES ? h("button", { class: "link-btn", onclick: () => { mode = "log"; paintBox(); input.focus(); } }, `Sort these ${lines} lines into tasks, food, notes…`) : null;
+    preview.hidden = !say;
+    preview.replaceChildren(...[say, rows.length && !mode && !reading ? h("button", { class: "link-btn aich-instead", onclick: () => ask() }, "Ask it instead") : null].filter(Boolean));
+    paintCounts();
   }
-  modes.replaceChildren(...MODES.map(([k, label, ic]) => h("button", { class: "aich-mode", dataset: { mode: k }, onclick: () => { mode = k; paintBox(); paint(); input.focus(); } }, icon(ic), h("span", { text: label }))));
-  const found = () => readLog(input.value, ctx, mode === "log" ? "" : mode);
+  /** What today has of each kind, in the corner of its button. */
+  function paintCounts() {
+    const t = ctx.today || {}, open = app.tasks.all.filter((x) => !x.done && !x.deleted && x.due_date && x.due_date <= dayKey()).length;
+    const n = { set: t.sets ? `${t.sets} set${t.sets === 1 ? "" : "s"}` : "", food: t.kcal ? `${t.kcal} kcal` : t.foods ? `${t.foods} logged` : "", habit: app.habitsBadge ? app.habitsBadge() : "", task: open ? `${open} due` : "" };
+    for (const b of modes.children) b.querySelector(".aich-count").textContent = n[b.dataset.mode] || "";
+  }
+  modes.replaceChildren(...MODES.map(([k, label, ic]) => h("button", { class: "aich-mode", dataset: { mode: k }, onclick: () => { mode = k; paintBox(); paint(); input.focus(); } }, icon(ic), h("span", { class: "aich-count" }), h("span", { class: "aich-name", text: label }))));
+  const found = () => sort.read(input.value, ctx, { kind: mode === "log" ? "" : mode, loose: mode === "log" });
 
   async function ask() {
     const q = input.value.trim();
@@ -150,36 +162,46 @@ export function mountChats(app, pane, { tabs, openSetup, toChat, project = () =>
   async function submit() {
     const said = input.value.trim();
     if (!said || reading) return;
-    let acts = found(), note = "";
-    if (!acts.length && !mode) return ask();
-    if (!acts.length) {
-      // free speech: the model in use reads it; without one it is kept as a line in today's note
-      reading = true; paintBox();
-      try {
-        const chat = mode === "log" ? await tabs.ready : null;
-        if (chat && chat.providers().length) ({ acts, reply: note } = await askLog(app, said, ctx));
-        else if (mode === "log") { acts = readLog(said, ctx, "note"); note = "Kept in today's note. With a provider set up, Leonote can sort a longer story into workouts, food and tasks."; }
-        else note = "Nothing to write down there yet - try it like the example in the box.";
-      } catch (e) { fail(e); reading = false; paintBox(); return; }
-      reading = false;
-      if (!acts.length) { reply = note || "Nothing to write down there."; paintBox(); paintFeed(); return; }
+    const rows = found();
+    let acts = rows.filter((r) => !r.unsure).map((r) => r.act), note = "";
+    const unsure = rows.filter((r) => r.unsure);
+    if (!rows.length && !mode) return ask();
+    if (!rows.length) {
+      reply = linesOf(said).length > MAX_LINES ? `That is a lot at once - up to ${MAX_LINES} lines at a time.` : "Nothing to write down there yet - try it like the example in the box.";
+      batch = 0; paintFeed(); return;
+    }
+    if (unsure.length) {
+      // what no rule knows: the model in use reads it; without one, or when it finds nothing, it is a line in today's note
+      let got = [];
+      const chat = await tabs.ready;
+      if (chat.providers().length) {
+        reading = true; paintBox();
+        try { ({ acts: got, reply: note } = await askLog(app, unsure.map((r) => r.raw).join("\n"), ctx)); }
+        catch (e) { fail(e); reading = false; paintBox(); return; }
+        reading = false;
+      }
+      acts = got.length ? [...acts, ...got] : rows.map((r) => r.act);
     }
     input.value = "";
     const done = await logActs(app, acts);
-    logged = [...done.reverse(), ...logged].slice(0, 30);
-    reply = [note, await dayLine(app, acts)].filter(Boolean).join(" ");
+    sort.done(acts);
+    batch = done.length;
+    logged = [...done, ...logged].slice(0, Math.max(30, batch));
+    reply = [note, [batch > 1 ? `${batch} things written down` : "", await dayLine(app, acts)].filter(Boolean).join(" · ")].filter(Boolean).join(" ");
     ctx = await logContext(app);
     paintBox(); paintFeed(); paint();
     input.focus();
   }
+  const takeBack = async (list) => { try { for (const x of [...list].reverse()) if (x.undo && !x.gone) { await x.undo(); x.gone = true; } } catch (e) { fail(e); } reply = ""; batch = 0; ctx = await logContext(app); paintBox(); paintFeed(); };
   function paintFeed() {
+    const last = logged.slice(0, batch);
     feed.replaceChildren(...[
-      reply ? h("p", { class: "aich-reply" }, icon("sparkles"), h("span", { text: reply })) : null,
-      ...logged.slice(0, 6).map((x) => {
+      reply ? h("div", { class: "aich-reply" }, icon("sparkles"), h("span", { text: reply }), last.filter((x) => x.undo && !x.gone).length > 1 ? h("button", { class: "link-btn", onclick: () => takeBack(last) }, "Undo all") : null) : null,
+      ...logged.slice(0, Math.max(6, batch)).map((x) => {
         const t = actText(x.act);
         return h("div", { class: "aich-log" + (x.gone ? " is-gone" : "") + (x.error ? " is-error" : "") },
           h("button", { class: "aich-log-open", title: "Show it", onclick: () => x.open() }, icon(t.icon), h("b", { text: t.label }), h("span", { text: x.error || (x.gone ? "Taken back" : t.sub) })),
-          x.undo && !x.gone ? h("button", { class: "btn btn-sm", onclick: async () => { try { await x.undo(); x.gone = true; } catch (e) { fail(e); } reply = ""; paintFeed(); } }, icon("undo"), "Undo") : null);
+          x.undo && !x.gone ? h("button", { class: "btn btn-sm", onclick: () => takeBack([x]) }, icon("undo"), "Undo") : null);
       })].filter(Boolean));
   }
   input.addEventListener("input", () => { limit = firstPage(); paintBox(); paint(); });
@@ -379,17 +401,20 @@ export function mountChats(app, pane, { tabs, openSetup, toChat, project = () =>
     const notes = live.filter((r) => r.kind === "note");
     store.replaceChildren(...[h("summary", {}, icon("chevronDown"), h("span", { text: "Where your chats are kept" }), h("span", { class: "fit-fill" }), h("span", { class: "aih-row-sub", text: `${fmtBytes(sum([...live, ...kept]))} in all` })),
       place("Open and recently closed: the app's settings", live.filter((r) => r.kind !== "note"), "open", "Show in Explorer"),
-      place("Archive and trash: the chats folder", kept, "archived", dir || "Show in Explorer"),
+      place("Archive and trash: the chats folder", kept, "archived", !dir ? "Show in Explorer" : dir),
       notes.length ? place("Answers kept as notes: your vault", notes, "note", chatsDir(app)) : null].filter(Boolean));
   }
   const later = debounce(paint, 200);
   app.bus.on("settings", (k) => { if (k === "aiThreads" || k === "aiThreadsClosed" || k === "aiThreadGroups") later(); });
-  app.bus.on("fit", () => { logContext(app).then((c) => { ctx = c; }); });
+  app.bus.on("fit", () => { logContext(app).then((c) => { ctx = c; paintCounts(); }); });
+  app.bus.on("habits", () => { logContext(app).then((c) => { ctx = c; paintCounts(); }); });
   return {
+    /** The box with this in it, to be sorted: from Home, a command. */
+    tell(text) { mode = "log"; if (text) input.value = text; paintBox(); paint(); requestAnimationFrame(() => input.focus()); },
     /** The chats in the settings, as rows; and what the panel does with one of them. */
     rows: inSettings, menu: rowMenu, open, trash: (r) => trash([r]), repaint: () => { limit = firstPage(); paint(); },
     /** The Home on one of its lists: chats, archived or trash. */
     list(k) { show = k; limit = firstPage(); picked.clear(); paint(); },
-    show() { tabs.save(); limit = firstPage(); paintBox(); paintFeed(); paint(); load(); logContext(app).then((c) => { ctx = c; paintBox(); }); requestAnimationFrame(() => { if (!document.documentElement.classList.contains("is-phone")) input.focus(); }); },
+    show() { tabs.save(); limit = firstPage(); paintBox(); paintFeed(); paint(); load(); logContext(app).then((c) => { ctx = c; paintBox(); }); tabs.ready.then((c) => { model = c.providers().length > 0; }); requestAnimationFrame(() => { if (!document.documentElement.classList.contains("is-phone")) input.focus(); }); },
   };
 }

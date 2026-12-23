@@ -199,7 +199,7 @@ export async function mountBoard(el, text, opts = {}) {
     h("div", { class: "bd-empty-title", text: "A blank research board" }),
     h("div", { class: "bd-empty-sub", text: "Drag notes in from the sidebar, search above to add them, or double-click anywhere to write a sticky." }));
   empty.hidden = true;
-  const colorInput = h("input", { type: "color", class: "bd-color-in", tabindex: "-1" });
+  const colorInput = h("input", { type: "color", class: "bd-color-in", tabindex: "-1", "aria-label": "Pick a colour" });
   const root = h("div", { class: "board", tabindex: "0" }, stage, toolbar, zoombar, minimap, selbar, notice, empty, colorInput);
   root.style.setProperty("--bc-text", String(textScale));
   root.classList.toggle("lod-titles", S.boardLodTitles === true);

@@ -226,14 +226,17 @@ export function exportDialog(ed) {
   paintPreview();
 }
 
+/** "Sketch · Today": each part a text of its own, so each is translated. */
+const subline = (el, ...parts) => { el.replaceChildren(...parts.flatMap((p, i) => [i ? " · " : "", h("span", { text: p })])); return el; };
+
 /* ── the library ─────────────────────────────────────────────────────────── */
 
 const when = (ms) => {
   if (!ms) return "";
   const d = new Date(ms);
   const days = Math.floor((Date.now() - ms) / 86400000);
-  if (days < 1) return "today";
-  if (days < 2) return "yesterday";
+  if (days < 1) return "Today";
+  if (days < 2) return "Yesterday";
   if (days < 7) return `${days} days ago`;
   return d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
 };
@@ -259,7 +262,7 @@ export function libraryDialog(app, { pick = false, current = null, tab: startTab
     const search = h("input", { class: "pt-input pt-lib-search", placeholder: "Find by name…", spellcheck: false, oninput: (e) => { query = e.target.value.trim().toLowerCase(); draw(); } });
     const tabs = h("div", { class: "pt-seg" });
     const bar = h("div", { class: "pt-lib-bar" }, pick ? null : tabs, search,
-      h("select", { class: "pt-select", onchange: (e) => { sort = e.target.value; draw(); } }, h("option", { value: "new", text: "Newest first" }), h("option", { value: "name", text: "By name" }), h("option", { value: "big", text: "Biggest first" })),
+      h("select", { class: "pt-select", "aria-label": "Sort by", onchange: (e) => { sort = e.target.value; draw(); } }, h("option", { value: "new", text: "Newest first" }), h("option", { value: "name", text: "By name" }), h("option", { value: "big", text: "Biggest first" })),
       count,
       pick ? null : h("button", { class: "btn btn-primary", onclick: () => { shell.close(null); import("./paintmode.js").then((m) => m.newDrawing(app, {})); } }, "New drawing"));
     shell.sheet.append(bar, grid);
@@ -275,7 +278,7 @@ export function libraryDialog(app, { pick = false, current = null, tab: startTab
           const img = card.querySelector(".pt-lib-thumb");
           if (info.thumb && img) img.style.backgroundImage = `url(data:image/png;base64,${info.thumb})`;
           const sub = card.querySelector(".pt-lib-sub");
-          if (sub) sub.textContent = `${info.width} × ${info.height} · ${info.layers} layer${info.layers === 1 ? "" : "s"} · ${sub.dataset.when}`;
+          if (sub) subline(sub, `${info.width} × ${info.height}`, `${info.layers} layer${info.layers === 1 ? "" : "s"}`, sub.dataset.when);
         }).catch(() => {});
       }
     }, { root: grid, rootMargin: "200px" });
@@ -294,7 +297,7 @@ export function libraryDialog(app, { pick = false, current = null, tab: startTab
         onclick: () => open(f),
       }, thumb,
         h("span", { class: "pt-lib-name", text: name.replace(/\.(leostudio|leocanvas|leopaint|leovector|excalidraw)$/i, "") }),
-        h("span", { class: "pt-lib-sub", dataset: { when: when(f.mtime) }, text: `${isSketch ? "Sketch" : isPaint ? "Drawing" : kb(f.size || 0)} · ${when(f.mtime)}` }));
+        subline(h("span", { class: "pt-lib-sub", dataset: { when: when(f.mtime) } }), isSketch ? "Sketch" : isPaint ? "Drawing" : kb(f.size || 0), when(f.mtime)));
       if (isPaint) io.observe(el);
       return el;
     }

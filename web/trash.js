@@ -154,7 +154,7 @@ export function mountTrash(app, { raw }) {
       const nLoose = items.length - nFolders;
       const nInside = [...counts.values()].reduce((a, b) => a + b, 0);
       const what = one ? (one[1] === "folder" ? `folder “${nameOf(one[0])}” and the ${`${nInside} file${nInside === 1 ? "" : "s"}`} in it` : `“${nameOf(one[0])}”`)
-        : nFolders ? `${`${nFolders} folder${nFolders === 1 ? "" : "s"}`}${nLoose ? " and " + `${nLoose} file${nLoose === 1 ? "" : "s"}` : ""} - ${`${(nInside + nLoose)} file${(nInside + nLoose) === 1 ? "" : "s"}`} in all`
+        : nFolders ? `${`${nFolders} folder${nFolders === 1 ? "" : "s"}`}${nLoose ? ", " + `${nLoose} file${nLoose === 1 ? "" : "s"}` : ""} - ${`${(nInside + nLoose)} file${(nInside + nLoose) === 1 ? "" : "s"}`} in all`
         : `${items.length} file${items.length === 1 ? "" : "s"}`;
       const done = async (yes) => {
         hidePeek(); peek.remove();

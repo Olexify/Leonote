@@ -9,6 +9,8 @@ import { parseQuickAdd } from "./taskstore.js";
 import { dueLabel } from "./tasksview.js";
 import { taskMenu, trashTask, priorityMenu, dateMenu } from "./taskmenu.js";
 import { KIND_ICON } from "./fileview.js";
+import { logContext, logActs, dayLine } from "./companion.js";
+import { sorter } from "./sorter.js";
 
 /* ── what you open most ─────────────────────────────────────────────────
    A count per note or file that fades with time (half every two weeks), so
@@ -51,28 +53,54 @@ export function mountHome(app, el) {
   let stale = true;
   let kind = "task";
 
-  const kindBtn = h("button", { class: "cap-kind", title: "Tab switches between task and daily note" });
+  const kindBtn = h("button", { class: "cap-kind", title: "Tab switches between a task, today's note and anything" });
   const capInput = h("input", { class: "cap-input", spellcheck: false });
   const cap = h("div", { class: "capture" }, kindBtn, capInput, h("kbd", { text: "Enter" }));
+  // "anything": what is typed is sorted into rows under the box (sorter.js), as on the Assistant's Home
+  let ctx = null;
+  const rows = () => (kind === "any" && ctx ? sort.read(capInput.value, ctx, { loose: true }) : []);
+  const sort = sorter(app, () => { sort.paint(rows()); capInput.focus(); });
   const body = h("div", { class: "home-grid" });
   const greet = h("h1", { class: "home-greet" });
   const date = h("div", { class: "home-date" });
   const stats = h("div", { class: "home-stats" });
 
-  el.append(h("div", { class: "view-inner home" }, h("header", { class: "home-head" }, h("div", {}, date, greet), stats), cap, body));
+  el.append(h("div", { class: "view-inner home" }, h("header", { class: "home-head" }, h("div", {}, date, greet), stats), cap, sort.el, body));
 
   function setKind(k) {
     kind = k;
-    kindBtn.replaceChildren(icon(k === "task" ? "checkSquare" : "today"), k === "task" ? "Task" : "Today's note");
-    capInput.placeholder = k === "task" ? (TOUCH ? "What needs doing?" : "What needs doing?   !h  @tomorrow  ^fri") : "Jot something into today's note…";
+    if (k === "any") logContext(app).then((c) => { ctx = c; sort.paint(rows()); });
+    sort.paint(rows());
+    kindBtn.replaceChildren(icon({ task: "checkSquare", note: "today", any: "sparkles" }[k]), { task: "Task", note: "Today's note", any: "Tell my day" }[k]);
+    capInput.placeholder = k === "task" ? (TOUCH ? "What needs doing?" : "What needs doing?   !h  @tomorrow  ^fri") : k === "note" ? "Jot something into today's note…" : "Ran 2 km, ate 3 pancakes, call mum tomorrow…";
   }
   setKind("task");
-  kindBtn.addEventListener("click", () => { setKind(kind === "task" ? "note" : "task"); capInput.focus(); });
+  const nextKind = () => setKind({ task: "note", note: "any", any: "task" }[kind]);
+  kindBtn.addEventListener("click", () => { nextKind(); capInput.focus(); });
+  capInput.addEventListener("input", () => { if (kind === "any") sort.paint(rows()); });
+  // several lines do not fit in here: the Assistant's box sorts them
+  capInput.addEventListener("paste", (e) => {
+    const t = e.clipboardData && e.clipboardData.getData("text/plain");
+    if (kind !== "any" || !t || !/\S\s*\n\s*\S/.test(t)) return;
+    e.preventDefault();
+    app.tellDay((capInput.value + " " + t).trim());
+    capInput.value = ""; sort.paint([]);
+  });
+  async function writeAny() {
+    const acts = rows().map((r) => r.act);
+    if (!acts.length) return;
+    capInput.value = "";
+    const done = await logActs(app, acts), bad = done.find((x) => x.error);
+    sort.done(acts); sort.paint([]);
+    app.toast(bad ? bad.error : `Written down. ${await dayLine(app, acts)}`, { ms: 8000, action: { label: "Undo", run: async () => { for (const x of done) if (x.undo) await x.undo(); } } });
+    ctx = await logContext(app);
+  }
   capInput.addEventListener("keydown", (e) => {
     e.stopPropagation();
-    if (e.key === "Tab") { e.preventDefault(); setKind(kind === "task" ? "note" : "task"); return; }
-    if (e.key === "Escape") { capInput.value = ""; capInput.blur(); return; }
+    if (e.key === "Tab") { e.preventDefault(); nextKind(); return; }
+    if (e.key === "Escape") { capInput.value = ""; sort.paint([]); capInput.blur(); return; }
     if (e.key !== "Enter" || !capInput.value.trim()) return;
+    if (kind === "any") return void writeAny();
     if (kind === "task") {
       const p = parseQuickAdd(capInput.value, new Date(), (s) => app.areas.find(s));
       // only "!h @tomorrow" with no words: nothing to add, and what was typed stays to be finished
@@ -193,9 +221,10 @@ export function mountHome(app, el) {
       { header: "Daily notes", plain: true },
       { label: "A note per day", icon: "fileText", checked: S.dailyMode !== "yearly", run: () => app.setSetting("dailyMode", "daily") },
       { label: "One note a year", icon: "calendar", checked: S.dailyMode === "yearly", run: () => app.setSetting("dailyMode", "yearly") },
-      S.dailyMode === "yearly" ? "sep" : null,
-      S.dailyMode === "yearly" ? { label: "New days at the top", icon: "arrowUp", checked: S.dailyInsert === "top", run: () => app.setSetting("dailyInsert", "top") } : null,
-      S.dailyMode === "yearly" ? { label: "New days at the bottom", icon: "arrowDown", checked: S.dailyInsert !== "top", run: () => app.setSetting("dailyInsert", "bottom") } : null,
+      { label: "One endless note", icon: "infinity", checked: S.dailyMode === "one", run: () => app.setSetting("dailyMode", "one") },
+      S.dailyMode !== "daily" ? "sep" : null,
+      S.dailyMode !== "daily" ? { label: "New days at the top", icon: "arrowUp", checked: S.dailyInsert === "top", run: () => app.setSetting("dailyInsert", "top") } : null,
+      S.dailyMode !== "daily" ? { label: "New days at the bottom", icon: "arrowDown", checked: S.dailyInsert !== "top", run: () => app.setSetting("dailyInsert", "bottom") } : null,
       "sep",
       { label: "Folder, file and day heading…", icon: "settings", run: () => app.openSettings("Daily notes") },
     ], { anchor: e.currentTarget });
@@ -382,7 +411,7 @@ export function mountHome(app, el) {
   app.bus.on("areas", soon);
   app.bus.on("activity", soon);
   app.vault.bus.on("structure", soon);
-  app.bus.on("settings", (k) => { if (k === "pinned" || /^(dailyMode|dailyInsert|dailyHeading|yearlyPath|dailyFolder)$/.test(k)) soon(); });
+  app.bus.on("settings", (k) => { if (k === "pinned" || /^(dailyMode|dailyInsert|dailyHeading|yearlyPath|onePath|dailyFolder)$/.test(k)) soon(); });
 
   return {
     show() { if (stale) render(); else soon(); },

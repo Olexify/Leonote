@@ -166,7 +166,7 @@ test("menus on a phone: Show in Explorer and Paste files here are left out, also
   assert.deepEqual(out.map((x) => x && x.label), ["Open", null, undefined, "More"]);
   assert.deepEqual(out[3].sub.map((x) => x.label), ["Rename"]);
   const fs = await import("node:fs");
-  assert.match(fs.readFileSync(new URL("../main.js", import.meta.url), "utf8"), /"read-script", "phone"\]\)/);
+  assert.match(fs.readFileSync(new URL("../main.js", import.meta.url), "utf8"), /"read-script", "phone", "split-web", "web-bookmarks", "web-history"\]\)/);
   assert.match(fs.readFileSync(new URL("../sidebar.js", import.meta.url), "utf8"), /phoneBtn\.hidden = onPhone \|\|/);
 });
 

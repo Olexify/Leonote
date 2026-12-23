@@ -4,7 +4,7 @@
 
 import { h, basename, dirname, joinPath, naturalCompare, debounce, dayKey, motionFull } from "./util.js";
 import { icon } from "./icons.js";
-import { menu, closeMenu, inlineEdit, sortable, confirmDialog, askDialog, kbd } from "./ui.js";
+import { menu, closeMenu, inlineEdit, sortable, confirmDialog, askDialog, kbd, copyingNote } from "./ui.js";
 import { openPalette } from "./palette.js";
 import { KIND_ICON } from "./fileview.js";
 import { folderLook, groundOf, customizeFolder, extColor } from "./treestyle.js";
@@ -293,6 +293,8 @@ export function mountSidebar(app, el) {
     { id: "sketch", name: "Drawing", icon: "brush", keys: "Paint, Studio, Filter or Animate - new, or a recent one" },
     { id: "video", name: "Video", icon: "film", keys: "a reel or meme: new, or a recent one" },
     { id: "plugins", name: "Plugins", icon: "puzzle", keys: "find, install, turn on or off" },
+    // off until it is ticked in the buttons' menu (navHidden starts with it)
+    ...(onPhone ? [] : [{ id: "phone", name: "Phone", icon: "phone", keys: "photos and files on a phone plugged in by USB" }]),
   ];
   const recentSketches = () => [...vault.files.values()].filter((f) => /\.(leocanvas|leopaint|leovector|excalidraw)$/i.test(f.path)).sort((a, b) => (b.mtime || 0) - (a.mtime || 0)).slice(0, 40);
   /** The recent sketches in a box `rows` tall that scrolls; `done` is called before one opens. */
@@ -1205,11 +1207,11 @@ export function mountSidebar(app, el) {
       notes.length ? { label: "Add notes to research board…", icon: "grid", run: () => boardPicker(x, y, notes.slice(0, 60)) } : null,
       docs.length ? { label: "Pin", icon: "pin", run: () => { const s = new Set(app.settings.pinned || []); for (const [p] of docs) s.add(p); app.setSetting("pinned", [...s]); } } : null,
       docs.some(([p]) => (app.settings.pinned || []).includes(p)) ? { label: "Unpin", icon: "pin", run: () => { const off = new Set(docs.map(([p]) => p)); app.setSetting("pinned", (app.settings.pinned || []).filter((p) => !off.has(p))); } } : null,
-      notes.length ? { label: `Copy ${notes.length === 1 ? "link" : notes.length + " links"}`, icon: "link", run: () => navigator.clipboard.writeText(notes.map((p) => `- [[${vault.linkText(p)}]]`).join("\n") + "\n").then(() => app.toast("Copied", { ms: 1400 })) } : null,
+      notes.length ? { label: notes.length === 1 ? "Copy link" : `Copy ${notes.length} links`, icon: "link", run: () => navigator.clipboard.writeText(notes.map((p) => `- [[${vault.linkText(p)}]]`).join("\n") + "\n").then(() => app.toast("Copied", { ms: 1400 })) } : null,
       "sep",
       docs.length ? { label: `Search in these ${docs.length} files…`, icon: "search", run: () => app.openSearch({ paths: docs.map(([p]) => p) }) } : null,
       { label: "Move to…", icon: "folder", run: () => openPalette(app, "move", { onPick: moveAll }) },
-      folders.length ? { label: `Customize ${folders.length === 1 ? "folder" : folders.length + " folders"}…`, icon: "palette", run: () => customizeFolder(row, `${folders.length} folders`, () => (app.settings.folderStyles || {})[folders[0]], (st) => { for (const f of folders) setFolderStyle(f, st); }) } : null,
+      folders.length ? { label: folders.length === 1 ? "Customize folder…" : `Customize ${folders.length} folders…`, icon: "palette", run: () => customizeFolder(row, `${folders.length} folders`, () => (app.settings.folderStyles || {})[folders[0]], (st) => { for (const f of folders) setFolderStyle(f, st); }) } : null,
       folders.length ? { label: "Expand all", icon: "chevronDown", run: () => { for (const f of folders) expanded.add(f); app.setSetting("expanded", [...expanded]); schedule(); } } : null,
       { label: "Hide", icon: "eye", run: () => { const s = hiddenSet(); for (const [p] of items) s.add(p); app.setSetting("hiddenPaths", [...s]); clearPicked(); } },
       "sep",
@@ -1547,13 +1549,11 @@ export function mountSidebar(app, el) {
   async function importDropped(dt, dir) {
     const jobs = await droppedFiles(dt);
     if (!jobs.length) return;
-    const close = jobs.length > 3 ? app.toast(`Copying ${jobs.length} files…`, { ms: 60000 }) : null;
+    const close = copyingNote(jobs.map((j) => j[1]), jobs.length > 1 ? `Copying ${jobs.length} files…` : "Copying…");
     let ok = 0;
     for (const [rel, f] of jobs) {
-      // the copy refuses over 1 GB anyway: said before the whole file is read into the window
-      if (f.size > 1024 ** 3) { app.toast(`${rel} is over 1 GB - copy it in Explorer instead`, { kind: "error", ms: 5000 }); continue; }
       try {
-        await app.host.importFile((dir ? dir + "/" : "") + rel, new Uint8Array(await f.arrayBuffer()));
+        await app.host.importFile((dir ? dir + "/" : "") + rel, f, close && close.part);
         ok++;
       } catch (e) {
         app.toast(`Could not copy ${rel}: ${e}`, { kind: "error" });
@@ -1821,7 +1821,7 @@ export function mountSidebar(app, el) {
   function tagMenu(t, e) {
     const paths = [...vault.notes.values()].filter((n) => (n.tags || []).some((x) => x === t || x.startsWith(t + "/"))).map((n) => n.path);
     menu(e.clientX, e.clientY, [
-      { header: `#${t} · ${paths.length} note${paths.length === 1 ? "" : "s"}`, plain: true },
+      { header: `#${t} · ` + `${paths.length} note${paths.length === 1 ? "" : "s"}`, plain: true },
       { label: "Search for it", icon: "search", run: () => openPalette(app, "search", { query: "#" + t, force: true }) },
       app.zettel ? { label: "Map of these notes", icon: "map", run: () => app.zettel.newMoc({ title: `${t.replace(/\//g, " - ")} map`, links: paths.map((p) => vault.linkText(p)) }) } : null,
       { label: "Board of these notes", icon: "grid", run: () => app.newBoard({ name: t.replace(/\//g, " - "), notes: paths.slice(0, 60) }) },

@@ -118,6 +118,7 @@ const options = {
   plugins: [i18nPlugin],
 };
 
+
 options.define.__VIDEO_ADDON__ = JSON.stringify(await buildVideoAddon());
 if (serve) {
   const ctx = await esbuild.context(options);
@@ -129,6 +130,6 @@ if (serve) {
   // LEONOTE_META=<file>: what went into each output file, for looking at sizes
   if (process.env.LEONOTE_META) (await import("node:fs")).writeFileSync(process.env.LEONOTE_META, JSON.stringify(result.metafile));
   // the open-source notices travel with the app (Settings › About › Open-source licences)
-  const n = writeNotices({ metafile: result.metafile, repo: path.join(root, ".."), dist });
+  const n = writeNotices({ metafile: { inputs: result.metafile.inputs }, repo: path.join(root, ".."), dist });
   console.log(`licenses.txt: ${n.js} JavaScript packages, ${n.rust} Rust crates, ${n.texts} licence texts`);
 }

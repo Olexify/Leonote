@@ -1,6 +1,6 @@
 // Passwords behind a master password (pw.rs keeps them encrypted, and unlocked only in memory).
 // The list never holds a password: one is asked for when it is shown or copied. Closing locks it.
-import { h, plainError } from "./util.js";
+import { h, plainError, secretHidden, showSecret } from "./util.js";
 import { icon } from "./icons.js";
 import { confirmDialog, menu } from "./ui.js";
 
@@ -95,13 +95,13 @@ export async function openPasswords(app, { onUnlock } = {}) {
     pass.oncopy = pass.oncut = (e) => {
       e.preventDefault();
       const t = pass.value.slice(pass.selectionStart, pass.selectionEnd);
-      if (!t || pass.type === "password") return;
+      if (!t || secretHidden(pass)) return;
       call(host.pwCopyText(t)).then(() => { if (e.type === "cut") pass.setRangeText(""); app.toast("Password copied - for 30 seconds", { ms: 2000 }); }).catch(() => {});
     };
-    const gen = () => { const a = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*?"; const r = crypto.getRandomValues(new Uint32Array(20)); pass.value = [...r].map((n) => a[n % a.length]).join(""); pass.type = "text"; };
+    const gen = () => { const a = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%&*?"; const r = crypto.getRandomValues(new Uint32Array(20)); pass.value = [...r].map((n) => a[n % a.length]).join(""); showSecret(pass, true); };
     const save = async () => { items = await call(host.pwPut({ id: x.id || "", site: site.value.trim(), user: user.value.trim(), note: note.value.trim(), password: pass.value || (x.id ? null : "") })); list(); };
     body.replaceChildren(h("div", { class: "pw-edit" }, site, user,
-      h("div", { class: "pw-bar" }, pass, h("button", { class: "btn", title: "Make a strong one", onclick: gen }, "Generate"), h("button", { class: "icon-btn", title: "Show what is typed", onclick: () => (pass.type = pass.type === "password" ? "text" : "password") }, icon("eye"))),
+      h("div", { class: "pw-bar" }, pass, h("button", { class: "btn", title: "Make a strong one", onclick: gen }, "Generate"), h("button", { class: "icon-btn", title: "Show what is typed", onclick: () => showSecret(pass) }, icon("eye"))),
       note,
       h("div", { class: "dlg-btns" }, h("button", { class: "btn", onclick: list }, "Cancel"), h("button", { class: "btn btn-primary", onclick: save }, "Save"))));
     keys = { Escape: list, Enter: save };

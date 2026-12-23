@@ -150,7 +150,7 @@ export const DEFAULTS = {
   tabColorStyle: "glow",
   tabGroupOnDrop: "hold",
   showAllFiles: true,
-  navHidden: [],
+  navHidden: ["phone"],
   pluginPictures: true, // the plugin store shows the plugins' pictures (from GitHub)
   imageFormat: "webp",
   imageQuality: 80,
@@ -182,6 +182,7 @@ export const DEFAULTS = {
   aiPanel: true, // its left panel is open
   aiHomeProject: "*", // the project chosen there: "*" every chat, "" those without one, or a project's id
   aiQuickTo: "", // where a new chat from the AI box goes: "" (no project), "temp", or a project's id
+  sortLists: [], // the notes a checkbox was last put in from "Tell my day", newest first
   aiQuickNote: true, // the note on screen goes along with what is asked in the AI box
   aiBubbleAt: null, // where the chat bubble was left, as parts of the window { x, y }
   webMemWarnGB: 2, // a page using more than this many GB is pointed out, with a way to stop it; 0 = never
@@ -192,6 +193,8 @@ export const DEFAULTS = {
   imageLayout: "column",
   uiSounds: true,
   compressReplace: false,
+  videoCustom: null, // the last Custom… choice for a video: { short, crf, fps, sound, slow }
+  videoOriginal: "keep", // a compressed video's original: "keep", "trash" or "forever"
   uiSoundVolume: 35,
   cornerSecs: 6,
   gameNotices: false, // messages for a level, a challenge met, the day's streak
@@ -236,6 +239,8 @@ export const DEFAULTS = {
   historyCopies: 60, // task-list history folders kept (one per compaction; a launch and an exit each make one) // where plans put their zips; empty = a Leonote Backups folder beside the vault
   dailyMode: "yearly",
   yearlyPath: "Diary/{YYYY}.md",
+  onePath: "Diary/Diary.md",
+  dailyCal: "week",
   dailyHeading: "# {DD}.{MM}.{YYYY}",
   dailyInsert: "bottom",
   launchAtLogin: false,

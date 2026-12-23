@@ -356,7 +356,7 @@ export function mountDeskBreaks(app) {
   // reps, seconds or weight: before the break what to do, once ticked what you did (the Workout log takes it)
   const STEP = { reps: 1, dur: 5, w: 2.5 };
   const num = (b, key, unit) => dbStep({ value: b[key] || 0, unit: key === "reps" ? "reps" : unit, step: STEP[key], max: key === "dur" ? 3600 : 999,
-    label: `${b.name}: ${{ reps: "reps", w: "weight", dur: "seconds" }[key]}`, onSet: (v) => tweak(b.id, key, v) });
+    label: `${b.name}: ${{ reps: "Reps", w: "Weight", dur: "Seconds" }[key]}`, onSet: (v) => tweak(b.id, key, v) });
   // Spoken, when "Say it out loud" is on: short lines recorded once (web/voice/<the words>.ogg), one after another;
   // a line with no recording stays silent
   const voiceOn = () => S.deskVoice !== false;

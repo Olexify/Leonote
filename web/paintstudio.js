@@ -506,7 +506,7 @@ export function mountStudio(ed) {
       const p = px();
       const bad = tooBig(p.w, p.h);
       const mm = D.printSize(p.w, p.h, curDpi());
-      info.textContent = bad || `${p.w} × ${p.h} px · prints at ${mm.w} × ${mm.h} mm · was ${doc.width} × ${doc.height}${p.w > doc.width ? ". Bigger than the original: it will be softer, not sharper." : ""}`;
+      info.textContent = bad || `${p.w} × ${p.h} px · prints at ${mm.w} × ${mm.h} mm · was ${doc.width} × ${doc.height}` + (p.w > doc.width ? ". " + "Bigger than the original: it will be softer, not sharper." : "");
       info.classList.toggle("pt-warn", !!bad);
     };
     w.input.addEventListener("input", () => { if (lock) hh.input.value = round3((Number(w.input.value) || 0) / ratio); refresh(); });

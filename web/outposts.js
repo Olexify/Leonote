@@ -9,7 +9,7 @@
 
 import { h, naturalCompare, debounce } from "./util.js";
 import { icon } from "./icons.js";
-import { menu, inlineEdit, confirmDialog } from "./ui.js";
+import { menu, inlineEdit, confirmDialog, copyingNote } from "./ui.js";
 import { KIND_ICON, fmtSize } from "./fileview.js";
 import { extColor } from "./treestyle.js";
 import { openSizes } from "./sizes.js";
@@ -214,12 +214,10 @@ export function mountOutposts(app, { section, act }) {
     const dir = r.dataset.path;
     const jobs = await droppedFiles(e.dataTransfer);
     if (!jobs.length) return;
-    const close = jobs.length > 3 ? app.toast(`Copying ${jobs.length} files…`, { ms: 60000 }) : null;
+    const close = copyingNote(jobs.map((j) => j[1]), jobs.length > 1 ? `Copying ${jobs.length} files…` : "Copying…");
     let ok = 0;
     for (const [rel, f] of jobs) {
-      // the copy refuses over 1 GB anyway: said before the whole file is read into the window
-      if (f.size > 1024 ** 3) { app.toast(`${rel} is over 1 GB - copy it in Explorer instead`, { kind: "error", ms: 5000 }); continue; }
-      try { await app.host.outpostImport(dir, rel, new Uint8Array(await f.arrayBuffer())); ok++; }
+      try { await app.host.outpostImport(dir, rel, f, close && close.part); ok++; }
       catch (err) { app.toast(`Could not copy ${rel}: ${err}`, { kind: "error" }); }
     }
     if (close) close();

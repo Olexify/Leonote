@@ -971,6 +971,11 @@ pub fn serve(scheme: &str, uri: &str) -> (u16, &'static str, Vec<u8>) {
             let low = f.to_string_lossy().to_ascii_lowercase();
             return match std::fs::read(&f) { Ok(b) => { let t = if low.ends_with(".mp4") || low.ends_with(".mov") || low.ends_with(".m4v") { "video/mp4" } else { sniff(&b) }; ok(b, t) } Err(e) => fail(e.to_string()) };
         }
+        // why the last video preview did not come: a <video> only learns that it failed
+        if scheme == "phone" && path.ends_with("/previewwhy") {
+            let w = crate::lock(&PREVIEW_WHY).clone();
+            return ok(if w.0 == q.get("o").cloned().unwrap_or_default() { w.1.into_bytes() } else { Vec::new() }, "text/plain");
+        }
         if scheme == "phone" && (path.ends_with("/preview") || path.ends_with("/vthumb")) {
             // a video made watchable (H.264, small, the first seconds) or one frame of it, with ffmpeg; the
             // video is fetched to a temporary file for that (a phone's MP4 keeps its index at the end) and removed at once
@@ -1005,7 +1010,10 @@ pub fn serve(scheme: &str, uri: &str) -> (u16, &'static str, Vec<u8>) {
             // the phone had to finish before a delete or a move could start (a frame for a tile is not affected)
             let want = (!vthumb).then(|| { let n = PREVIEW_WANT.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1; n });
             let still = move || want.map_or(true, |n| PREVIEW_WANT.load(std::sync::atomic::Ordering::SeqCst) == n);
-            let r = win::fetch_if(d, o, size, src.clone(), still).and_then(|got| {
+            // the whole video lands on this computer first
+            let room = crate::sizes::free_on(&tmp).is_none_or(|free| free > size.saturating_add(100 << 20));
+            let asked = o.clone();
+            let r = if !room { Err("there is not enough free space on that disk".to_string()) } else { win::fetch_if(d, o, size, src.clone(), still) }.and_then(|got| {
                 if got == 0 && size > 0 { return Err("a newer preview was asked for".to_string()); }
                 let out = tmp.join(if vthumb { "t.jpg" } else { "p.mp4" });
                 let mut cmd = std::process::Command::new(&ff);
@@ -1023,7 +1031,7 @@ pub fn serve(scheme: &str, uri: &str) -> (u16, &'static str, Vec<u8>) {
                 std::fs::read(&out).map_err(|e| e.to_string())
             });
             let _ = std::fs::remove_dir_all(&tmp);
-            return match r { Ok(b) => { made_cache(&key, Some(b.clone())); ok(b, if path.ends_with("/vthumb") { "image/jpeg" } else { "video/mp4" }) } Err(e) => fail(e) };
+            return match r { Ok(b) => { made_cache(&key, Some(b.clone())); ok(b, if path.ends_with("/vthumb") { "image/jpeg" } else { "video/mp4" }) } Err(e) => { if !vthumb { *crate::lock(&PREVIEW_WHY) = (asked, e.clone()); } fail(e) } };
         }
         if scheme == "phone" {
             let (d, o) = (q.get("d").cloned().unwrap_or_default(), q.get("o").cloned().unwrap_or_default());
@@ -1046,6 +1054,8 @@ pub fn serve(scheme: &str, uri: &str) -> (u16, &'static str, Vec<u8>) {
 }
 
 static NEXT_TMP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+/// The last video preview that failed: its object id and the reason, for the page to say.
+static PREVIEW_WHY: std::sync::Mutex<(String, String)> = std::sync::Mutex::new((String::new(), String::new()));
 /// The number of the newest video preview asked for (see `fetch_if`).
 static PREVIEW_WANT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// The phone's own thumbnails this session (at most 120 MB - tens of thousands of tiles), so a grid drawn again

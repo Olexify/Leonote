@@ -4,7 +4,7 @@
 import { h, dayKey } from "./util.js";
 import { icon } from "./icons.js";
 import { XP, RANKS, rankOf, costOf, badgesOf, dayBonus, CHALLENGE_ALL, RANK_COLORS } from "./stats.js";
-import { ACCENTS, ACCENT_UNLOCKS } from "./settingsdata.js";
+import { ACCENTS, ACCENT_NAMES, ACCENT_UNLOCKS } from "./settingsdata.js";
 
 const EARN = [
   ["Finish a task", XP.taskDone], ["Add a task", XP.taskCreated], ["Tick a step of a task", XP.subtaskDone],
@@ -167,13 +167,13 @@ function body(app, year, setYear) {
   const paintColours = () => colours.replaceChildren(...Object.entries(ACCENT_UNLOCKS).filter((e) => coloursAll || near(e)).map(([k, [rk, lv]]) => {
     const shut = p.level < lv;
     return h("button", { class: "lv-colour" + (shut ? " is-locked" : "") + (app.settings.accent === k ? " is-on" : ""), style: { "--c": ACCENTS[k] }, disabled: shut,
-      title: shut ? `Unlocked at ${rk} (level ${lv})` : `${k} - wear it`, onclick: () => { app.setSetting("accent", k); paintColours(); } },
-      h("i"), h("small", { text: shut ? `${rk}` : k }));
+      title: shut ? `Unlocked at ${rk} (level ${lv})` : `${ACCENT_NAMES[k] || k} - wear it`, onclick: () => { app.setSetting("accent", k); paintColours(); } },
+      h("i"), h("small", { text: shut ? `${rk}` : ACCENT_NAMES[k] || k }));
   }), Object.entries(ACCENT_UNLOCKS).some((e) => !near(e)) ? h("button", { class: "swatch-more", onclick: () => { coloursAll = !coloursAll; paintColours(); } }, coloursAll ? "Fewer" : `+${Object.entries(ACCENT_UNLOCKS).filter((e) => !near(e)).length} more`) : "");
   const colours = h("div", { class: "lv-colours" });
   paintColours();
 
-  return h("div", { class: "lv lv-in" },
+  const page = h("div", { class: "lv lv-in" },
     h("div", { class: "lv-top" },
       h("div", { class: "lv-level" }, h("small", { text: "Level" }), h("b", { text: n(p.level) })),
       h("div", { class: "lv-who" },
@@ -205,4 +205,25 @@ function body(app, year, setYear) {
       h("section", { class: "lv-card" },
         h("h3", {}, icon("trophy"), "Badges"),
         badges)));
+  if (document.documentElement.classList.contains("is-phone")) foldCards(page.querySelector(".lv-grid"));
+  return page;
+}
+
+/** On a phone each card folds to its name: Today is open at first, and what is opened is remembered. */
+export function foldCards(grid) {
+  const KEY = "leonote.levels.open", IDS = ["today", "year", "colours", "streak", "earn", "levels", "badges"];
+  let open;
+  try { open = new Set(JSON.parse(localStorage.getItem(KEY)) || ["today"]); } catch { open = new Set(["today"]); }
+  [...grid.children].forEach((card, i) => {
+    const id = IDS[i], head = card.querySelector("h3");
+    const paint = () => { card.classList.toggle("is-shut", !open.has(id)); head.setAttribute("aria-expanded", String(open.has(id))); };
+    const flip = () => { open.has(id) ? open.delete(id) : open.add(id); try { localStorage.setItem(KEY, JSON.stringify([...open])); } catch { /* not remembered */ } paint(); };
+    card.classList.add("is-foldable");
+    head.append(icon("chevronDown", "lv-caret"));
+    head.tabIndex = 0;
+    head.setAttribute("role", "button");
+    head.addEventListener("click", (e) => { if (!e.target.closest("button")) flip(); });
+    head.addEventListener("keydown", (e) => { if (e.target === head && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); flip(); } });
+    paint();
+  });
 }

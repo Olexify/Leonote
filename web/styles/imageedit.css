@@ -32,7 +32,7 @@
 .ie-name { font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ie-sub { display: flex; align-items: center; gap: 7px; font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
 .ie-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: 0.55; }
-.ie-state[data-state="dirty"] { color: var(--accent); }
+.ie-state[data-state="dirty"] { color: var(--accent-text); }
 .ie-state[data-state="error"] { color: var(--danger); }
 .ie-spacer { flex: 1; }
 .ie-group { display: flex; align-items: center; gap: 2px; }
@@ -88,7 +88,7 @@
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .ie-tool:hover, .ie-size:hover { background: var(--hover); color: var(--text); }
-.ie-tool.is-on { background: var(--accent-wash); color: var(--accent); }
+.ie-tool.is-on { background: var(--accent-wash); color: var(--accent-text); }
 .ie-size.is-on { background: var(--active); color: var(--text); }
 .ie-size i { display: block; border-radius: 50%; background: currentColor; }
 
@@ -218,7 +218,7 @@
   cursor: pointer;
 }
 .ie-ln-eye:hover, .ie-ln-more:hover { background: var(--active); color: var(--text); }
-.ie-ln.is-active .ie-ln-eye { color: var(--accent); }
+.ie-ln.is-active .ie-ln-eye { color: var(--accent-text); }
 .ie-ln-body { flex: 1; min-width: 0; }
 .ie-ln-top { display: flex; align-items: baseline; gap: 6px; }
 .ie-ln-name { flex: 1; min-width: 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -270,7 +270,7 @@
   transition: background var(--dur-1) var(--ease), color var(--dur-1) var(--ease);
 }
 .ie-preset:hover { background: var(--hover); color: var(--text); }
-.ie-preset.is-on { background: var(--accent-wash); border-color: var(--accent-soft); color: var(--accent); }
+.ie-preset.is-on { background: var(--accent-wash); border-color: var(--accent-soft); color: var(--accent-text); }
 .ie-preset-chip {
   position: relative;
   display: block;
@@ -304,7 +304,7 @@
   cursor: pointer;
 }
 .ie-toggle:hover { background: var(--hover); }
-.ie-toggle.is-on { color: var(--accent); border-color: var(--accent-soft); background: var(--accent-wash); }
+.ie-toggle.is-on { color: var(--accent-text); border-color: var(--accent-soft); background: var(--accent-wash); }
 
 .ie-sliders { display: flex; flex-direction: column; gap: 7px; transition: opacity var(--dur-2) var(--ease); }
 .ie-sliders.is-off { opacity: 0.4; }
@@ -367,7 +367,7 @@
   border-radius: 999px;
   font-size: 11px;
   background: var(--accent-wash);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .iv-edited { position: absolute; left: 16px; bottom: 14px; z-index: 3; background: rgba(224, 168, 74, 0.18); }
 .img-viewer.has-thumbs .iv-edited { bottom: 106px; }
@@ -483,7 +483,7 @@ button.iv-edited:hover { background: rgba(224, 168, 74, 0.3); }
 /* each tool's key, small in its corner */
 .ie-tool { position: relative; }
 .ie-tool::after { content: attr(data-key); position: absolute; right: 2px; bottom: 1px; font-size: 8.5px; font-weight: 600; line-height: 1; color: var(--text-4); pointer-events: none; }
-.ie-tool.is-on::after { color: var(--accent); }
+.ie-tool.is-on::after { color: var(--accent-text); }
 .ie-endbtns { display: flex; align-items: center; gap: 6px; margin-left: 6px; }
 .ie-done:disabled { opacity: .45; filter: grayscale(.6); cursor: default; }
-.ie-btn.is-on { color: var(--accent); background: var(--accent-wash); }
+.ie-btn.is-on { color: var(--accent-text); background: var(--accent-wash); }

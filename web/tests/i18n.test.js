@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { wrapDisplay } from "../../scripts/i18n-ast.mjs";
+import { displayStrings, wrapDisplay } from "../../scripts/i18n-ast.mjs";
 import { isWords } from "../../scripts/i18n-words.mjs";
 
 test("i18n: shown words are wrapped, names the code uses are not", () => {
@@ -94,4 +94,11 @@ test("lang.js on a phone prefers the long-press translation of a right-click tex
   assert.equal(pc("Right-click a note"), "RC");
   const cat = JSON.parse(fs.readFileSync(new URL("../locales/_catalogue.json", import.meta.url), "utf8"));
   assert.ok(cat.filter((s) => /ong-press/.test(s)).length > 50);
+});
+
+test("a default folder keeps its name, the words shown in its place are translated", () => {
+  const texts = (src) => displayStrings(src).map((d) => d.text);
+  assert.deepEqual(texts('open(s.docsFolder || "Docs"); const d = `${s.docsFolder || "Docs"}/a.md`;'), []);
+  assert.deepEqual(texts('h("span", { class: "x", text: dir || "Vault root" })'), ["Vault root"]);
+  assert.ok(texts('toast(`Moved to ${dir || "the vault root"}`)').includes("the vault root"));
 });

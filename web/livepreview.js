@@ -16,6 +16,7 @@ import { confirmDialog } from "./ui.js";
 import { faviconOf } from "./favicons.js";
 import { cssPlain, cssFetches } from "./util.js";
 import { undo as cmUndo } from "@codemirror/commands";
+import { fenceOf, closeWith } from "./fences.js";
 
 /* The bin on a picture's bar moves the picture itself to the trash and takes its link out - asked first
    (it sits close to the other buttons), then said, with Undo for both. A video's bin takes only its link out;
@@ -431,14 +432,14 @@ class HrWidget extends WidgetType {
 // a code block's first line: its language, and a Copy for the code under it
 /** On a code block with no closing fence: a button at the end of its last line that closes it and starts a line after. */
 class CloseFence extends WidgetType {
-  constructor(at, fence) { super(); this.at = at; this.fence = fence; }
-  eq(o) { return o.at === this.at && o.fence === this.fence; }
+  constructor(at, fence, add) { super(); this.at = at; this.fence = fence; this.add = add; }
+  eq(o) { return o.at === this.at && o.add === this.add; }
   toDOM(view) {
     const b = document.createElement("button");
     b.className = "cm-close-fence"; b.type = "button"; b.textContent = "⏎ " + this.fence;
     b.title = "End the code block and write below it (Ctrl+Enter)";
     b.onmousedown = (e) => e.preventDefault();
-    b.onclick = () => { const add = "\n" + this.fence + "\n"; view.dispatch({ changes: { from: this.at, insert: add }, selection: { anchor: this.at + add.length }, scrollIntoView: true }); view.focus(); };
+    b.onclick = () => { view.dispatch({ changes: { from: this.at, insert: this.add }, selection: { anchor: this.at + this.add.length }, scrollIntoView: true }); view.focus(); };
     return b;
   }
   ignoreEvent() { return true; }
@@ -680,6 +681,7 @@ class MediaWidget extends WidgetType {
         opts.playInPlayer ? { label: "Play in the Player", icon: "music", run: () => { const t = player.media.currentTime; player.media.pause(); opts.playInPlayer(path, t); } } : null,
         "sep",
         ...(opts.pictureExtras ? opts.pictureExtras(this.hit.name).slice(0, 3) : []),
+        !audio && opts.shrinkVideo ? { label: "Compress…", icon: "shrink", run: () => opts.shrinkVideo(path, e.clientX, e.clientY) } : null,
         { label: "Copy path", icon: "link", run: () => { navigator.clipboard.writeText(path); if (opts.toast) opts.toast("Path copied", { ms: 1400 }); } },
         "sep",
         { label: "Text beside it, on the right", icon: "columns", checked: wrap._side === "left", run: () => setSide("left") },
@@ -1553,6 +1555,7 @@ function build(view, opts) {
             const first = doc.lineAt(ref.from);
             const last = doc.lineAt(ref.to);
             const hot = touches(ref.from, ref.to);
+            const f = fenceOf(ref.node, doc);
             for (let n = first.number; n <= last.number; n++) {
               const l = doc.line(n);
               if (l.from > to && n > first.number) break;
@@ -1560,18 +1563,19 @@ function build(view, opts) {
               if (n === first.number) cls += " is-first";
               if (n === last.number) cls += " is-last";
               // the code's lines are numbered in the margin (drawn by CSS, so they are never copied or selected)
-              const fence = n === first.number || (n === last.number && /^\s*(```|~~~)\s*$/.test(l.text));
+              const fence = n === first.number || (n === last.number && !!f.close);
               deco.push(Decoration.line({ class: cls, attributes: fence ? {} : { "data-n": String(n - first.number) } }).range(l.from));
             }
-            if (last.number > first.number && !/^\s*(```|~~~)\s*$/.test(last.text) && last.to === ref.to)
-              deco.push(Decoration.widget({ widget: new CloseFence(last.to, (/^\s*(```+|~~~+)/.exec(first.text) || ["", "```"])[1]), side: 1 }).range(last.to));
+            if (last.number > first.number && !f.close && last.to === ref.to)
+              deco.push(Decoration.widget({ widget: new CloseFence(last.to, f.mark, closeWith(f)), side: 1 }).range(last.to));
             if (!hot) {
               const info = ref.node.getChild("CodeInfo");
               const lang = info ? doc.sliceString(info.from, info.to) : "";
-              const closing = /^\s*(```|~~~)\s*$/.test(last.text) && last.number !== first.number;
-              const code = last.number > first.number + (closing ? 1 : 0) ? doc.sliceString(doc.line(first.number + 1).from, closing ? doc.line(last.number - 1).to : last.to) : "";
-              if (first.to > first.from) deco.push(Decoration.replace({ widget: new FenceLabel(lang, code) }).range(first.from, first.to));
-              if (closing && last.to > last.from) deco.push(hide.range(last.from, last.to));
+              const closing = !!f.close && last.number !== first.number;
+              if (first.to > first.from) deco.push(Decoration.replace({ widget: new FenceLabel(lang, f.code()) }).range(first.from, first.to));
+              if (closing) deco.push(hide.range(f.close.from, f.close.to));
+              // a block inside a quote: the code alone, as outside it
+              for (const q of f.quotes) if (q.from > first.to) deco.push(hide.range(q.from, q.to + (doc.sliceString(q.to, q.to + 1) === " " ? 1 : 0)));
             }
             return false;
           }
@@ -1911,10 +1915,8 @@ export function livePreview(opts) {
             while (n && n.name !== "FencedCode") n = n.parent;
             if (n) {
               const doc = view.state.doc;
-              const first = doc.lineAt(n.from), last = doc.lineAt(n.to);
-              const closing = last.number > first.number && /^\s*(```|~~~)\s*$/.test(last.text);
-              const code = last.number > first.number + (closing ? 1 : 0) ? doc.sliceString(doc.line(first.number + 1).from, closing ? doc.line(last.number - 1).to : last.to) : "";
-              const m = /^(\s*(?:```|~~~))\s*(\S*)/.exec(first.text) || ["", "```", ""];
+              const first = doc.lineAt(n.from), code = fenceOf(n, doc).code();
+              const m = /^((?:\s|>|[-*+] |\d+[.)] )*(?:`{3,}|~{3,}))\s*(\S*)/.exec(first.text) || ["", "```", ""];
               e.preventDefault();
               opts.codeMenu(e.clientX, e.clientY, { lang: m[2], code, setLang: (lang) => view.dispatch({ changes: { from: first.from, to: first.to, insert: m[1] + lang } }) });
               return true;
@@ -2087,7 +2089,7 @@ export function livePreview(opts) {
       tr.changes.iterChanges((fa, ta) => { gone.push(...(u.startState.doc.sliceString(fa, ta).match(/!\[\[[^\]\n]+\.(png|jpe?g|gif|webp|svg|bmp|avif|heic|heif)(\|[^\]\n]*)?\]\]|!\[[^\]\n]*\]\([^)\n]+\)/gi) || [])); });
       const n = gone.length;
       const paths = opts.picturePath ? gone.map((t) => { const m = t.match(/^!\[\[([^\]|]+)/) || t.match(/^!\[[^\]]*\]\(([^)]+)\)/); try { return m ? opts.picturePath(decodeURI(m[1].trim())) : null; } catch { return null; } }) : [];
-      if (n) opts.toast(`${n > 1 ? `${n} picture links` : "The picture link"} left the note - the file${n > 1 ? "s stay" : " stays"}`, { ms: 7000, actions: [{ label: "Undo", run: () => { cmUndo(u.view); u.view.focus(); } }, opts.trashFiles ? deleteAction(paths, (p) => opts.trashFiles(p, u.view)) : null] });
+      if (n) opts.toast(n > 1 ? `${n} picture links left the note - the files stay` : "The picture link left the note - the file stays", { ms: 7000, actions: [{ label: "Undo", run: () => { cmUndo(u.view); u.view.focus(); } }, opts.trashFiles ? deleteAction(paths, (p) => opts.trashFiles(p, u.view)) : null] });
     }
   });
   return [caretAfterEmbed, inlineCopy, playerKeys, embedEditing, besideDeclined, rowTyping, besideTyping, imagePicking(opts), plugin, tableField, tableCopy, pictureHeights(opts), pictureGone, EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atoms || Decoration.none), besideHint, besideKeys];

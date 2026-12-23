@@ -39,7 +39,7 @@ test("rank colours: one per rank; the sidebar's level icon and bar wear the them
   for (const [l, i] of [[0, 0], [28, 5], [29, 5], [30, 6], [5000, RANKS.length - 1], [99999, RANKS.length - 1]]) assert.equal(rankColor(l), RANK_COLORS[i], `level ${l}`);
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
-  assert.match(css, /\n\.sb-level-ico \{[^}]*color: var\(--accent\)/, "the chip icon wears the theme colour");
+  assert.match(css, /\n\.sb-level-ico \{[^}]*color: var\(--accent-text\)/, "the chip icon wears the theme colour");
   assert.match(css, /\n\.sb-level-bar > span \{ background: var\(--accent\)/, "the chip bar wears the theme colour");
 });
 

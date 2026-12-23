@@ -15,10 +15,27 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const MAC = typeof navigator !== "undefined" && /Macintosh/i.test(navigator.userAgent || "");
 export const TOUCH = typeof navigator !== "undefined" && /Android|iPhone|iPad/i.test(navigator.userAgent || "")
   || typeof location !== "undefined" && new URLSearchParams(location.search).has("phone");
+/* Leonote's own browser tabs are a computer's: a phone or an iPad (which calls itself a Macintosh, but has a touch
+   screen) opens web addresses in its browser instead. */
+export const WEB_OUTSIDE = TOUCH || MAC && navigator.maxTouchPoints > 1;
 export const touchWords = (s) => TOUCH && s.includes("ight-click") ? s.replace(/(?<!Ctrl[+ ])(R|r)ight-click/g, (_, r) => (r === "R" ? "L" : "l") + "ong-press") : s;
+
+/* A box for a password or a key. Never type=password on a computer: one such box anywhere in the page - Settings
+   is built hidden - makes the browser engine take the page for a sign-in form and hang its "Saved passwords" list
+   under whatever text box comes first (it did, under Home's task box). Drawn as dots, a text box is left alone.
+   A phone keeps the real thing: there it is what stops the keyboard from learning the words. */
+const secretProps = (p) => ({ ...p, type: "text", class: (p.class ? p.class + " " : "") + "pw-secret", autocomplete: "off", autocapitalize: "off", spellcheck: "false", "data-lpignore": "true" });
+export const secretHidden = (i) => i.type === "password" || i.classList.contains("pw-secret");
+/** Show what is typed in such a box, or draw it as dots again. */
+export const showSecret = (i, on = secretHidden(i)) => { if (TOUCH) i.type = on ? "text" : "password"; else i.classList.toggle("pw-secret", !on); };
 
 export function h(tag, props, ...kids) {
   const el = document.createElement(tag);
+  if (tag === "input" && props && props.type === "password" && !TOUCH) {
+    props = secretProps(props);
+    // as in a real password box: what is drawn as dots cannot be copied or dragged out
+    for (const ev of ["copy", "cut", "dragstart"]) el.addEventListener(ev, (e) => { if (secretHidden(el)) e.preventDefault(); });
+  }
   if (props) {
     for (const k in props) {
       const v = props[k];

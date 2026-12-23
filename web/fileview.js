@@ -12,9 +12,6 @@ import { shareMenuItems } from "./imageshare.js";
 import { mountDrawer, drawerMode } from "./folderdrawer.js";
 import { loadVideo, missingPage } from "./videoaddon.js";
 
-// one video re-encode at a time, whatever tab is showing
-let videoJob = null;
-
 export const KIND_ICON = { image: "image", pdf: "fileText", office: "file", text: "fileText", media: "play", archive: "archive", other: "file" };
 
 export function fmtSize(n) {
@@ -200,53 +197,8 @@ export function mountFileView(app, el) {
     }
   }
 
-  async function videoMenu(path, anchor) {
-    const mod = await import("./videopack.js");
-    if (!mod.canPackVideo()) return app.toast("This system can't re-encode video here", { kind: "error" });
-    if (videoJob) return app.toast(`Already compressing ${videoJob.name}`);
-    const replace = !!app.settings.compressReplace;
-    menu(0, 0, [
-      { header: replace ? "Compress and replace the original" : "Compressed copy (the original stays)" },
-      ...Object.entries(mod.VIDEO_PRESETS).map(([k, p]) => ({ label: p.label, icon: "shrink", run: () => packVideoFile(mod, path, k) })),
-      "sep",
-      replaceTick(() => videoMenu(path, anchor)),
-      { header: "Takes about as long as the video plays", plain: true },
-    ], { anchor });
-  }
-
-  async function packVideoFile(mod, path, preset) {
-    const name = path.slice(path.lastIndexOf("/") + 1);
-    const ctl = new AbortController();
-    const bar = h("i", { class: "vp-fill" });
-    const label = h("span", { text: `Compressing ${name}…` });
-    const chip = h("div", { class: "saved-chip vp-chip", role: "status" }, icon("shrink"), label, h("span", { class: "vp-bar" }, bar),
-      h("button", { class: "saved-undo", onclick: () => ctl.abort() }, "Cancel"));
-    document.body.append(chip);
-    requestAnimationFrame(() => chip.classList.add("is-in"));
-    videoJob = { name };
-    const done = () => { videoJob = null; chip.classList.remove("is-in"); setTimeout(() => chip.remove(), 250); };
-    try {
-      const blob = await mod.packVideo(app.host.assetUrl(path), {
-        preset, signal: ctl.signal,
-        onProgress: (p) => { bar.style.width = (p * 100).toFixed(1) + "%"; label.textContent = `Compressing ${name} · ${Math.round(p * 100)}%`; },
-      });
-      const before = (app.vault.files.get(path) || {}).size || 0;
-      if (before && blob.size >= before * 0.95) { done(); return app.toast(`${name} is already compact - the copy wasn't smaller, so nothing was saved`, { ms: 5000 }); }
-      if (app.media) app.media.dispose(path);
-      const out = await settle(path, new Uint8Array(await blob.arrayBuffer()), "webm");
-      if (app.settings.compressReplace) app.openFile(out);
-      done();
-      const pct = before ? ` (−${Math.round((1 - blob.size / before) * 100)}%)` : "";
-      app.toast(`Saved ${fmtSize(Math.max(0, before - blob.size))}${pct} · ${out.slice(out.lastIndexOf("/") + 1)}`, {
-        ms: 9000,
-        action: { label: "Open", run: () => app.openFile(out) },
-      });
-    } catch (e) {
-      done();
-      if (!ctl.signal.aborted) app.toast("Could not compress the video: " + (e && e.message ? e.message : e), { kind: "error" });
-      else app.toast("Compression cancelled", { ms: 1800 });
-    }
-  }
+  // from this tab, the finished file opens in its place once the original is gone
+  const shrinkVideo = (path, anchor) => import("./videoshrink.js").then((m) => m.videoMenu(app, path, { anchor }, { onDone: (out, fate) => { if (fate !== "keep" && current === path) app.openFile(out); } }));
 
   function render(path) {
     close();
@@ -266,7 +218,7 @@ export function mountFileView(app, el) {
       h("div", { class: "fv-meta" }, h("div", { class: "fv-title", text: name, title: `${path}\nDouble-click to rename`, ondblclick: (e) => inlineEdit(e.currentTarget, name, { selectBase: true, className: "fv-title-edit", onCommit: async (v) => { const n = v.trim(); if (n && n !== name && (await confirmRenameExt(name, n))) app.renameFile(path, n); } }) }), subEl),
       h("div", { class: "fv-acts" },
         stateEl,
-        f.kind === "media" && !/\.(mp3|wav|ogg|m4a)$/i.test(path) ? h("button", { class: "btn", title: "Make a smaller copy of this video", onclick: (e) => videoMenu(path, e.currentTarget) }, icon("shrink"), "Compress") : null,
+        f.kind === "media" && !/\.(mp3|wav|ogg|m4a)$/i.test(path) ? h("button", { class: "btn", title: "Make a smaller copy of this video", onclick: (e) => shrinkVideo(path, e.currentTarget) }, icon("shrink"), "Compress") : null,
         f.kind === "image" ? h("button", { class: "btn", title: "Use this picture in a note or on a board - one file, as many places as you like", onclick: (e) => menu(0, 0, [{ header: "One file on disk, wherever you use it" }, ...shareMenuItems(app, path, e.currentTarget)], { anchor: e.currentTarget }) }, icon("send"), "Use elsewhere") : null,
         (() => { const n = app.vault.usedIn ? app.vault.usedIn(path).length : 0; return h("button", { class: "btn" + (n ? "" : " is-quiet"), title: n ? "The notes that show or link this file" : "No note shows or links this file", onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); app.showUsedIn(path, r.left, r.bottom + 4); } }, icon("link"), n ? `Used in ${n}` : "Not used"); })(),
         f.kind === "image" && !/\.svg$/i.test(path) ? h("button", { class: "btn", title: "Draw on it, add layers and filters - the file itself is never changed (E)", onclick: () => app.editImage(path) }, icon("pen"), "Edit") : null,
@@ -323,7 +275,7 @@ export function mountFileView(app, el) {
           const img = h("img", { class: "fv-img", src, alt: name, draggable: false });
           img.addEventListener("click", () => openViewer([{ url: src, name, path: null }], 0, {}));
           const layers = psd.layers.filter((l) => l.pixels && !l.section).length;
-          subEl.textContent = `${psd.width} × ${psd.height} · ${psd.depth}-bit ${psd.mode === 1 ? "greyscale" : "RGB"} · ${layers ? `${layers} layer${layers === 1 ? "" : "s"}` : "no layers"} · Photoshop`;
+          subEl.textContent = `${psd.width} × ${psd.height} · ${psd.mode === 1 ? `${psd.depth}-bit greyscale` : `${psd.depth}-bit RGB`} · ${layers ? `${layers} layer${layers === 1 ? "" : "s"}` : "No layers"} · Photoshop`;
           body.replaceChildren(img);
         }, "image/png");
       }).catch((e) => { if (current === path) body.replaceChildren(h("div", { class: "fv-loading", text: "Could not read it: " + (e && e.message ? e.message : e) })); });

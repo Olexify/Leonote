@@ -98,7 +98,7 @@ function paint(st) {
     // an exercise: its numbers can be changed here (what to do, or once ticked what you did); anything else just says them
     const STEP = { reps: 1, dur: 5, w: 2.5 };
     const nums = it.kind === "move" ? ["reps", "dur", "w"].filter((k) => it[k] > 0).map((k) => dbStep({ value: it[k], unit: k === "reps" ? "reps" : k === "dur" ? "s" : it.unit, step: STEP[k], max: k === "dur" ? 3600 : 999,
-      label: `${it.name}: ${{ reps: "reps", dur: "seconds", w: "weight" }[k]}`, onSet: (v) => send({ cmd: "num", id: it.id, key: k, value: v }) })) : [];
+      label: `${it.name}: ${{ reps: "Reps", dur: "Seconds", w: "Weight" }[k]}`, onSet: (v) => send({ cmd: "num", id: it.id, key: k, value: v }) })) : [];
     const sub = nums.length ? nums : [Object.assign(document.createElement("span"), { className: "db-sub", textContent: it.sub || "" })];
     const row = document.createElement("div");
     row.className = "db-row" + (it.done ? " is-done" : "");

@@ -55,6 +55,27 @@ async function load() {
 }
 
 export const call = (cmd, args) => backend.invoke(cmd, args);
+/** Bytes, or a File of any size, to a command that makes a file of them. A big File goes in pieces, one after the
+    other (clip::land in Rust puts them together), so it is never held in memory whole. `on` hears 0..1. */
+const PIECE = 32 * 1024 * 1024;
+export async function sendFile(cmd, data, headers, on, invoke = backend.invoke, piece = PIECE) {
+  if (!(data instanceof Blob)) return invoke(cmd, data, { headers });
+  const bytes = async (a, b) => new Uint8Array(await data.slice(a, b).arrayBuffer());
+  if (data.size <= piece) return invoke(cmd, await bytes(0, data.size), { headers });
+  const id = crypto.randomUUID();
+  const put = (at, b) => invoke(cmd, b, { headers: { ...headers, "x-part": id, "x-at": String(at), "x-total": String(data.size) } });
+  try {
+    let got;
+    for (let at = 0; at < data.size; at += piece) {
+      got = await put(at, await bytes(at, at + piece));
+      if (on) on(Math.min(1, (at + piece) / data.size));
+    }
+    return got;
+  } catch (e) {
+    await put("stop", new Uint8Array(0)).catch(() => {});
+    throw e;
+  }
+}
 
 export const host = {
   load,
@@ -318,7 +339,7 @@ export const host = {
   linkPicture: (url) => call("link_picture", { url }),
   linkPreview: (url) => call("link_preview", { url, lang: (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"]).slice(0, 4).map((l, i) => (i ? `${l};q=${(1 - i * 0.1).toFixed(1)}` : l)).join(",") }),
   emitTo: (label, ev, payload) => (backend.emitTo ? backend.emitTo(label, ev, payload) : Promise.resolve()),
-  stageExternal: (name, bytes) => backend.invoke("external_stage", bytes, { headers: { "x-name": encodeURIComponent(name) } }),
+  stageExternal: (name, data, on) => sendFile("external_stage", data, { "x-name": encodeURIComponent(name) }, on),
   externalImport: (path, dir, moveIt) => call("external_import", { path, dir, moveIt }),
   externalPutBack: (path, to) => call("external_put_back", { path, to }),
   externalOpenInApp: (path) => call("external_open_in_app", { path }),
@@ -364,6 +385,14 @@ export const host = {
   videoExportStart: (id) => call("video_export_start", { id }),
   videoExportFrame: (id, bytes) => backend.invoke("video_export_frame", bytes, { headers: { "x-id": String(id) } }),
   videoExportEnd: (id, rel) => call("video_export_end", { id, rel }),
+  /** A smaller copy of a vault video, made by ffmpeg as `how` says ({ short, crf, fps, sound, slow }): { path, before, after } or { kept }. `on` hears 0..1. */
+  videoSqueeze: async (rel, how, on, signal) => {
+    const id = Date.now();
+    const off = await backend.listen("video:squeeze", (p) => { if (p && p.id === id) on(p.p); });
+    const stop = () => call("video_squeeze_cancel", { id }).catch(() => {});
+    if (signal) signal.addEventListener("abort", stop, { once: true });
+    try { return await call("video_squeeze", { rel, how, id }); } finally { if (typeof off === "function") off(); if (signal) signal.removeEventListener("abort", stop); }
+  },
   videoExportCancel: (id) => call("video_export_cancel", { id }),
   musicTags: (path, cover) => call("music_tags", { path, cover: !!cover }),
   musicTagsWrite: (path, fields) => call("music_tags_write", { path, fields }),
@@ -376,11 +405,11 @@ export const host = {
   outpostFind: (query, limit) => call("outpost_find", { query, limit }),
   outpostRename: (path, name) => call("outpost_rename", { path, name }),
   outpostMkdir: (dir, name) => call("outpost_mkdir", { dir, name }),
-  outpostImport: (dir, path, bytes) => backend.invoke("outpost_import", bytes, { headers: { "x-dir": encodeURIComponent(dir), "x-path": encodeURIComponent(path) } }),
+  outpostImport: (dir, path, data, on) => sendFile("outpost_import", data, { "x-dir": encodeURIComponent(dir), "x-path": encodeURIComponent(path) }, on),
   outpostTrash: (paths) => call("outpost_trash", { paths }),
   associateFiles: (exts, enable) => call("associate_files", { exts, enable }),
   associateState: (exts) => call("associate_state", { exts }),
-  importFile: (path, bytes) => backend.invoke("file_import", bytes, { headers: { "x-path": encodeURIComponent(path) } }),
+  importFile: (path, data, on) => sendFile("file_import", data, { "x-path": encodeURIComponent(path) }, on),
   // "This PC": an in-memory index of file and folder NAMES under your own
   // folders (src-tauri/src/pcsearch.rs). Contents are never read.
   pcIndexStart: (roots, force) => call("pc_index_start", { roots: roots || [], force: !!force }),

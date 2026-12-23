@@ -471,13 +471,11 @@ pub async fn outpost_import(app: AppHandle, request: tauri::ipc::Request<'_>) ->
     let dir = crate::percent_decode(&head("x-dir").ok_or("missing x-dir")?)?;
     let rel = crate::percent_decode(&head("x-path").ok_or("missing x-path")?)?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected raw bytes".into()) };
-    if bytes.len() > 1024 * 1024 * 1024 { return Err("file is larger than 1 GB".into()); }
     let parts: Vec<&str> = rel.split('/').filter(|x| !x.is_empty()).collect();
     let (name, subs) = parts.split_last().ok_or("no name")?;
     guard_write(&app, Path::new(&dir))?;
     let target = make_subfolders(Path::new(&dir), subs)?;
-    let to = crate::clip::free_name(&target, &clean_name(name)?);
-    std::fs::write(&to, bytes).map_err(|e| format!("{}: {}", to.display(), e))?;
+    let Some(to) = crate::clip::land(request.headers(), bytes, &target, &clean_name(name)?)? else { return Ok(String::new()) };
     Ok(to.to_string_lossy().into_owned())
 }
 

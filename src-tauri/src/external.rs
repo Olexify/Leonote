@@ -251,17 +251,13 @@ pub async fn external_stage(request: tauri::ipc::Request<'_>) -> Result<String, 
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("expected raw bytes".into());
     };
-    if bytes.len() > 1024 * 1024 * 1024 {
-        return Err("file is larger than 1 GB".into());
-    }
     let dir = std::env::temp_dir().join(PARKED);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {}", dir.display(), e))?;
     // Leonote made these itself: adding one to the vault or saving it asks nothing
     crate::grant::grant_dir(&dir);
     sweep_parked(&dir, std::time::SystemTime::now() - std::time::Duration::from_secs(14 * 24 * 3600));
-    let to = crate::clip::free_name(&dir, &name);
+    let Some(to) = crate::clip::land(request.headers(), bytes, &dir, &name)? else { return Ok(String::new()) };
     if let Some(n) = to.file_name() { let _ = std::fs::remove_file(dir.join(EDITED).join(n)); }
-    std::fs::write(&to, bytes).map_err(|e| format!("write {}: {}", name, e))?;
     Ok(to.to_string_lossy().to_string())
 }
 

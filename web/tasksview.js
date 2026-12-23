@@ -48,7 +48,7 @@ export function mountTasks(app, el) {
   const summary = h("div", { class: "vh-sub" });
   const live = h("div", { class: "live-dot", title: `Agents writing to ${app.dataDir && app.dataDir !== "user" && app.dataRoot ? app.dataRoot + "\\log\\*.jsonl" : "~/.leonote/log/*.jsonl"} show up here instantly` }, h("span", { class: "dot" }), "Live");
   const segEls = new Map();
-  const segBar = h("div", { class: "segmented" }, SEGMENTS.map(([id, label, ic]) => {
+  const segBar = h("div", { class: "segmented task-segs" }, SEGMENTS.map(([id, label, ic]) => {
     const count = h("span", { class: "seg-count" });
     const b = h("button", { class: "seg", title: label, onclick: () => setSegment(id) }, icon(ic), h("span", { class: "seg-label", text: label }), count);
     segEls.set(id, { b, count });

@@ -7,7 +7,7 @@
 .wt-addr-ico { width: 13px; height: 13px; opacity: .5; flex: none; }
 .wt-addr { flex: 1; min-width: 0; height: 100%; background: none; color: var(--text); font-size: 13px; }
 .wt-star { width: 24px; height: 24px; }
-.wt-star.is-on { color: var(--accent); }
+.wt-star.is-on { color: var(--accent-text); }
 .wt-star.is-on .ico svg { fill: currentColor; }
 .wt-slot { flex: 1; min-height: 0; position: relative; background: var(--bg); }
 .wt-slot[hidden] { display: none; }
@@ -56,11 +56,11 @@
 .wt-marks-back { text-align: center; }
 .wt-marks-back .wt-link { display: inline-flex; align-items: center; gap: 5px; color: var(--text-4); font-size: 12px; }
 .wt-marks-back .wt-link .ico { width: 13px; height: 13px; }
-.wt-act .ico { width: 19px; height: 19px; color: var(--accent); }
+.wt-act .ico { width: 19px; height: 19px; color: var(--accent-text); }
 .wt-sec { min-width: 0; }
 .wt-sec + .wt-sec { margin-top: 16px; }
 .wt-sec-head { display: flex; align-items: center; justify-content: space-between; margin: 0 4px 7px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-4); }
-.wt-link { color: var(--accent); font-size: 12px; margin: 6px 10px 0; }
+.wt-link { color: var(--accent-text); font-size: 12px; margin: 6px 10px 0; }
 .wt-sec-head .wt-link { margin: 0; text-transform: none; letter-spacing: 0; }
 .wt-link:hover { text-decoration: underline; }
 .wt-sites { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
@@ -68,7 +68,7 @@
 .wt-site:hover { background: var(--surface-2); color: var(--text); }
 .wt-site > span:not(.wt-fav) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-fav { width: 26px; height: 26px; border-radius: 7px; object-fit: contain; }
-.wt-fav.is-letter { display: grid; place-items: center; background: var(--accent-wash); color: var(--accent); font-weight: 700; font-size: 13px; }
+.wt-fav.is-letter { display: grid; place-items: center; background: var(--accent-wash); color: var(--accent-text); font-weight: 700; font-size: 13px; }
 .wt-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; align-items: stretch; }
 .wt-cols > .wt-sec { display: flex; flex-direction: column; }
 .wt-cols > .wt-sec > .wt-rows { flex: 1; }
@@ -86,11 +86,11 @@
 @keyframes wt-purr { 50% { transform: rotate(10deg) scale(1.2); } }
 .wt-lib-find { width: 240px; height: 28px; padding: 0 10px; border-radius: 8px; background: var(--bg-2); color: var(--text); font-size: 13px; box-shadow: inset 0 0 0 1px var(--line); }
 .wt-lib-open { text-align: left; }
-.wt-lib-open:hover .trash-name { color: var(--accent); }
+.wt-lib-open:hover .trash-name { color: var(--accent-text); }
 .wt-engines { display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; margin-top: -10px; }
 .wt-engine { height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px; color: var(--text-3); background: color-mix(in srgb, var(--surface-2) 60%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
 .wt-engine:hover { color: var(--text); background: var(--surface-2); }
-.wt-engine.is-on { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.wt-engine.is-on { color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-soft); }
 .wt-engine.is-more { color: var(--text-4); }
 .wt-act-where { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; color: var(--text-4); margin-top: -3px; }
 
@@ -199,7 +199,7 @@
 
 /* the strip on an add-on's store page */
 .wt-storebar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: color-mix(in srgb, var(--accent) 12%, var(--surface-2)); border-bottom: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); font-size: 13px; color: var(--text); }
-.wt-storebar > .ico { width: 16px; height: 16px; color: var(--accent); flex: none; }
+.wt-storebar > .ico { width: 16px; height: 16px; color: var(--accent-text); flex: none; }
 .wt-storebar-text { flex: 1; min-width: 0; }
 
 /* the history: days and sites as headings, a time on each row */

@@ -82,7 +82,7 @@ export const TEMPLATES = [
   },
   {
     id: "week", name: "Week plan", note: "a column for each day", icon: "calendar",
-    build: (k) => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((d, i) => frame(k, i * 250, 0, 230, 560, d)),
+    build: (k) => Array.from({ length: 7 }, (_, i) => frame(k, i * 250, 0, 230, 560, new Date(2024, 0, 1 + i).toLocaleDateString(undefined, { weekday: "long" }))),
   },
   {
     id: "proscons", name: "Pros and cons", note: "two sides and a verdict", icon: "columns",

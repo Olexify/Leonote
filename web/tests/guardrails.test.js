@@ -63,7 +63,7 @@ test("no new place where page text becomes markup or code, unlooked-at", () => {
 
 // Where Rust starts another program, file by file: each with its arguments kept apart (no shell line built
 // from text), the program named by Leonote or allowed by the user (grant.rs).
-const RUNS = { "ai.rs": 1, "backup.rs": 2, "external.rs": 7, "jev.rs": 2, "officeconv.rs": 2, "phone.rs": 7, "project.rs": 1, "trashbin.rs": 1, "videoai.rs": 1, "videoexport.rs": 8 };
+const RUNS = { "ai.rs": 1, "backup.rs": 2, "external.rs": 7, "jev.rs": 2, "officeconv.rs": 2, "phone.rs": 7, "project.rs": 1, "trashbin.rs": 1, "videoai.rs": 1, "videoexport.rs": 8, "videosqueeze.rs": 6 };
 
 test("no new place that starts a program, unlooked-at; certificates are always checked", () => {
   for (const f of fs.readdirSync(path.join(root, "src-tauri/src")).filter((x) => x.endsWith(".rs") && !x.endsWith("_tests.rs"))) {

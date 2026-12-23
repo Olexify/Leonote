@@ -1,16 +1,16 @@
 # Leonote privacy policy
 
-Last updated: 12 December 2026
+Last updated: 23 December 2026
 
-This is the whole policy for the Leonote desktop app, the Leonote Android app (a preview) and the leonote.app
-website. It replaces the version of 20 November 2026.
+This is the whole policy for the Leonote desktop app, the Leonote app for iPhone and iPad, the Leonote Android app (a preview) and the leonote.app
+website. It replaces the version of 19 December 2026.
 
 ## Summary
 
 - The Leonote app has no accounts, no servers that hold your data, no analytics, no telemetry, no crash reports of
   its own and no licence checks. Your notes, tasks and settings stay on your computer. It contacts the developer's
   own sites only for the two small things listed below: leonote.app for the version check, olexify.dev for the
-  donation goal (not in the Microsoft Store package or the Google Play app).
+  donation goal (not in the Microsoft Store package, the Google Play app or the iPhone and iPad app).
 - Leonote goes online only for features you use: opening a link or a video, an AI or speech service you add
   your own key for, a Google calendar you connect, a tool, add-on or plugin you install. Each is listed below, with what
   it sends and when.
@@ -66,7 +66,7 @@ as any internet request does.
 | **Plugin search and plugins** (Settings › Plugins) | GitHub (raw.githubusercontent.com for the list and a plugin's description; api.github.com for the Community tab and a plugin's latest release; github.com for its download) | A download request. The Community tab asks for every plugin with the topic leonote-plugin; what you type in the search box is not sent | The list loads only when you open the store, and the Community tab only when you open it, once you have allowed unchecked plugins. A Community plugin's details load when you open its card. Favourites are a note in your vault and are not sent. A plugin downloads only when you click Install or Update. Nothing is checked or updated by itself. |
 | **A plugin you allowed to reach the internet** | Only the hosts it names, which you allowed when you installed it | Whatever the plugin puts in its request, which may include anything it may read: notes you allowed it, never private ones, even when AI has full access. That host's own terms apply. Plugins are made by other people, and the developer does not receive any of this. | When the plugin asks. A plugin without that permission may still be able to send what it can read, so install only plugins you trust. |
 | **Optional tools** (FFmpeg, whisper.cpp and its model) | winget (Windows) or Homebrew (macOS, Linux) when it is on the computer, else their makers' download sites (GitHub, Hugging Face) | A download request | Only when you click to install one |
-| **The donation goal** (Settings › About) | olexify.dev (the developer's site, hosted by Cloudflare) | Your IP address, to read the current donation goal | When you open the About card in Settings, at most every 6 hours; never in the Microsoft Store package or the Google Play app. The Support window sends nothing. |
+| **The donation goal** (Settings › About) | olexify.dev (the developer's site, hosted by Cloudflare) | Your IP address, to read the current donation goal | When you open the About card in Settings, at most every 6 hours; never in the Microsoft Store package, the Google Play app or the iPhone and iPad app. The Support window sends nothing. |
 
 ### Your keys and sign-ins
 
@@ -92,6 +92,17 @@ Leonote can offer to keep that sign-in; the details stay in memory until you ans
 
 `leonote-rs.exe --mcp` lets an AI program on your computer read and write your notes and tasks, following each
 note's AI access setting. It talks only to that program on this computer and opens no network port.
+
+### On an iPhone or iPad
+
+Where this policy says "your computer" about your notes, keys and backups, on an iPhone or iPad it means that device.
+
+- **Updates** come from Apple's App Store. This copy makes no version check of its own and does not update itself.
+- **Your notes** are kept in the app's own storage on the device. The developer does not receive them. Leonote does not exclude them from your device's backups, so if you back the device up to iCloud or to a computer, they can be part of that backup, under Apple's terms. Deleting the app removes them from the device, so make a Leonote backup first.
+- **API keys and the lasting Google sign-in** are encrypted with a key kept in the iOS Keychain. That Keychain item is readable only while the device is unlocked, and it is not moved to another device.
+- **The built-in browser, browser add-ons and optional tools** described above do not work in the iPhone and iPad app.
+- **Donations:** the app has no donation buttons, donation links or goal.
+- **Apple's reports:** if you have chosen on your device to share analytics with app developers, Apple may give the developer crash reports and usage and install figures through App Store Connect. Leonote does not add your notes to them.
 
 ### The Microsoft Store version
 
@@ -141,7 +152,7 @@ QR code are part of the app, so showing or copying one sends nothing. Please do 
 sanctions or live in a sanctioned region. A donation buys nothing in Leonote.
 
 The Microsoft Store package offers none of these. Its one button, "Support Leonote", opens olexify.dev in your
-browser, and any donation is made there. The Google Play app has no donation buttons, links or addresses at all.
+browser, and any donation is made there. The Google Play app and the iPhone and iPad app have no donation buttons, links or addresses at all.
 
 If you donate (Patreon, Monobank) or, later, pay for an optional extra, the platform or payment provider handles
 the payment under its own policy. Leonote receives what it needs to deliver, support, refund and keep tax records -

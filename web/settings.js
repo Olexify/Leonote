@@ -2,7 +2,7 @@
 
 import { colorBlock } from "./treestyle.js";
 import { playSound } from "./uisound.js";
-import { h, animateRows, plainError, MAC } from "./util.js";
+import { h, animateRows, plainError, MAC, showSecret, WEB_OUTSIDE } from "./util.js";
 import { icon } from "./icons.js";
 import { LANGS, currentLang, setLang } from "./i18n.js";
 import { openOnboarding } from "./onboarding.js";
@@ -150,8 +150,16 @@ export function mountSettings(app, el) {
     paint();
     return box;
   }
-  const row = (label, hint, control, cls) =>
-    h("div", { class: "set-row" + (cls ? " " + cls : "") }, h("div", { class: "set-label" }, h("div", { text: label }), hint ? h("div", { class: "set-hint", text: hint }) : null), h("div", { class: "set-ctl" }, control));
+  const row = (label, hint, control, cls) => {
+    const name = h("div", { text: label });
+    // a switch, list or row of choices says which setting it is to a screen reader
+    for (const c of [control].flat()) for (const el of c?.matches?.("button.switch, select, input, .segmented") ? [c] : c?.querySelectorAll?.("button.switch, select, input, .segmented") || []) {
+      if (el.hasAttribute("aria-label") || el.closest("label")) continue;
+      el.setAttribute("aria-label", name.textContent);
+      if (el.matches(".segmented")) el.setAttribute("role", "group");
+    }
+    return h("div", { class: "set-row" + (cls ? " " + cls : "") }, h("div", { class: "set-label" }, name, hint ? h("div", { class: "set-hint", text: hint }) : null), h("div", { class: "set-ctl" }, control));
+  };
 
   // `now` lets a setting show what is actually in force rather than what is
   // stored - Animations keeps "auto" on disk so the system preference goes on
@@ -415,7 +423,7 @@ export function mountSettings(app, el) {
         return;
       }
       const i = h("input", { class: "text-input is-wide", type: "password", placeholder, spellcheck: false, value: key });
-      const eye = h("button", { class: "icon-btn", title: "Show or hide the key", onclick: () => { i.type = i.type === "password" ? "text" : "password"; } }, icon("eye"));
+      const eye = h("button", { class: "icon-btn", title: "Show or hide the key", onclick: () => showSecret(i) }, icon("eye"));
       i.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") save(i.value.trim()); });
       box.replaceChildren(
         h("div", { class: "set-btns" }, i, eye,
@@ -826,7 +834,7 @@ export function mountSettings(app, el) {
       row("Pictures beside text stay in their line", "Only the text on a picture's own line runs beside it. Tall pictures then never jump while you scroll.", toggle("floatContain")),
       row("YouTube links show the video", "A YouTube link on its own line shows the video's picture and title, fetched from YouTube when the note opens. Off: a plain play button, and YouTube is asked only when you play.", toggleOn("noteYtPreviews")),
       row("Pasted links get the page's title", "A pasted address becomes a link named after its page. The address shows again while you edit it.", toggle("linkAutoTitle")),
-      row("Links open in", "Right-click a link for the other choice", seg("linkOpen", [["browser", "Your browser"], ["tab", "A Leonote tab"]])),
+      WEB_OUTSIDE ? null : row("Links open in", "Right-click a link for the other choice", seg("linkOpen", [["browser", "Your browser"], ["tab", "A Leonote tab"]])),
       noteIdRow()),
 
     group("Files", null,
@@ -867,10 +875,12 @@ export function mountSettings(app, el) {
       row("…animations go in", "Leave empty for Workplace/Studio/Animations - the same kind of file as a drawing, kept apart for sorting", text("quickAnimationDir", "Workplace/Studio/Animations"))),
 
     group("Daily notes", null,
-      row("Daily notes", phone ? "A yearly note is one file you fill day by day. A note named Daily in the template folder starts each new day." : "Alt+D opens today. A yearly note is one file you fill day by day. A note named Daily in the template folder starts each new day.", seg("dailyMode", [["daily", "Note per day"], ["yearly", "Yearly note"]])),
+      row("Daily notes", phone ? "A yearly note is one file you fill day by day; One endless note keeps every day in a single note. A note named Daily in the template folder starts each new day." : "Alt+D opens today. A yearly note is one file you fill day by day; One endless note keeps every day in a single note. A note named Daily in the template folder starts each new day.", seg("dailyMode", [["daily", "Note per day"], ["yearly", "Yearly note"], ["one", "One endless note"]])),
+      row("Calendar on a day's note", "At the top of the note: this week, the month, yesterday and tomorrow, or the whole year", seg("dailyCal", [["week", "Week"], ["month", "Month"], ["slim", "Slim"], ["year", "Year"], ["off", "Off"]])),
       row("Daily notes folder", "For a note per day (the yearly note has its own file below)", text("dailyFolder", "Diary")),
       row("Yearly note file", "{YYYY} becomes the year, e.g. MyData/MyThoughts/{YYYY}.md", text("yearlyPath", "Diary/{YYYY}.md", true)),
-      row("Day heading", "In the yearly note. {DD} {MM} {YYYY} {ddd} {dddd} - e.g. # {DD}.{MM}.{YYYY}", text("dailyHeading", "# {DD}.{MM}.{YYYY}", true)),
+      row("The endless note", "Every day goes in this note, e.g. MyData/Journal.md", text("onePath", "Diary/Diary.md", true)),
+      row("Day heading", "In the yearly or the endless note. {DD} {MM} {YYYY} {ddd} {dddd} - e.g. # {DD}.{MM}.{YYYY}", text("dailyHeading", "# {DD}.{MM}.{YYYY}", true)),
       row("New days go at the", "Of the yearly note", seg("dailyInsert", [["bottom", "Bottom"], ["top", "Top"]]))),
 
     group("Trash", phone ? "Deleted things go to .trash in your vault, and can be brought back from there." : "Deleted things go to .trash in your vault, and Ctrl+Z brings them back. Shift+Delete deletes for good, after asking twice.",
@@ -918,7 +928,7 @@ export function mountSettings(app, el) {
 
     phone ? null : group("Outposts", "Folders outside your vault, such as a music drive, shown in the sidebar. They stay where they are, and backups leave them out.",
       foldRow("Hooked-up folders", "Also searched by the This PC tab and by the sidebar's file filter",
-        () => { const l = outpostList(app); return l.length ? [h("span", { class: "set-fold-chip", text: String(l.length) }), l.slice(0, 2).map((o) => o.name || o.path).join(", ") + (l.length > 2 ? "…" : "")] : "none yet"; },
+        () => { const l = outpostList(app); return l.length ? [h("span", { class: "set-fold-chip", text: String(l.length) }), l.slice(0, 2).map((o) => o.name || o.path).join(", ") + (l.length > 2 ? "…" : "")] : "None yet"; },
         (repaint) => outpostsPanel(repaint))),
 
     group("Plugins", "Small programs by other people that add to Leonote. Each runs fenced off, with only what you allowed. Leonote does not check them: install what you trust.",
@@ -986,7 +996,7 @@ export function mountSettings(app, el) {
 
     group("Images", "What happens when you paste or drop a picture into a note: it is shrunk to WebP and saved in its media folder.",
       row("Pasted images", null, seg("imageFormat", [["webp", "Compress to WebP"], ["original", "Keep as is"]])),
-      row("Quality", "Lower means smaller files. 80% keeps photos and screenshots looking right; go lower only if size matters more", slider("imageQuality", 10, 100, "%", 5)),
+      row("Quality", "Lower means smaller files. 80% keeps photos and screenshots looking right; go lower only if size matters more", slider("imageQuality", 5, 100, "%", 5)),
       row("Largest size", "Bigger pictures are scaled down to this. 0 keeps their size", slider("imageMaxSide", 0, 4000, "px", 100)),
       row("Pasted picture's width", "How wide a picture is in the note when it lands. 0 is the whole width. Resize any picture later by its corner.", slider("imagePasteWidth", 0, 900, "px", 20)),
       row("Delete on a picture", phone ? "What deleting a picture does with its file: remove only the link, or move the file to the trash too." : "What Delete does with the file: remove only the link, or move the file to the trash too. Shift+Delete always deletes for good, after asking twice.", seg("pictureDelete", [["link", "Remove the link"], ["trash", "Move to trash"]])),
@@ -1130,7 +1140,7 @@ export function mountSettings(app, el) {
         return b;
       })()),
       phone ? null : row("Keep running when closed", "Alt+F4 or closing from the taskbar hides Leonote to the tray, so it reopens instantly. The X button, the tray menu and Ctrl+Q quit.", toggle("closeToTray")),
-      phone ? null : row("Settings file", app.settingsPath || "app.json in your user folder",
+      phone ? null : row("Settings file", !app.settingsPath ? "app.json in your user folder" : app.settingsPath,
         h("button", { class: "btn", onclick: () => app.host.revealSettings().catch((e) => app.toast(String(e), { kind: "error" })) }, icon("reveal"), "Show in Explorer")),
       phone ? null : app.packaged
         ? row("Launch at login", "Windows starts the Microsoft Store Leonote itself: switch it on under Startup apps.", h("button", { class: "btn", onclick: () => app.openUrl("ms-settings:startupapps") }, icon("outside"), "Startup apps"))
@@ -1223,7 +1233,9 @@ export function mountSettings(app, el) {
     ["Sounds", () => !!S.uiSounds, ["Volume"]],
     ["Jev", () => S.jevOn !== false, ["Where it runs", "Key", "Laya's address", "New tasks it files", "Sure enough at", "Notes and the playground"]],
     ["Browser", () => !!S.webHistoryOn, ["One entry per site"]],
-    ["Daily notes", () => (S.dailyMode || "yearly") === "yearly", ["Yearly note file", "Day heading", "New days go at the"]],
+    ["Daily notes", () => (S.dailyMode || "yearly") === "yearly", ["Yearly note file"]],
+    ["Daily notes", () => S.dailyMode === "one", ["The endless note"]],
+    ["Daily notes", () => S.dailyMode !== "daily", ["Day heading", "New days go at the"]],
     ["Daily notes", () => S.dailyMode === "daily", ["Daily notes folder"]],
     ["Where new things go", () => S.newNoteDir === "folder", ["The one folder"]],
     ["Trash", () => S.trashMode !== "bin", ["Keep things in trash for"]],
@@ -1241,15 +1253,19 @@ export function mountSettings(app, el) {
   paintDepends();
   app.bus.on("settings", (k) => { if (k === "uiSounds" || k === "jevOn" || k === "webHistoryOn" || k === "dailyMode" || k === "newNoteDir" || k === "trashMode") paintDepends(); });
   // a long explanation under a setting shows three lines; a click on it shows the rest (and folds it again)
-  // a row of choices too wide for one line: two even rows of equal choices, not three and a stray one
+  // a row of choices too wide for one line: even rows of equal choices, not three and a stray one
   const evenRows = () => {
     for (const sg of el.querySelectorAll(".set-ctl .segmented")) {
       if (!sg.offsetParent) continue;
       sg.classList.remove("is-two");
       const kids = [...sg.children];
       if (kids.length < 3 || kids[kids.length - 1].offsetTop <= kids[0].offsetTop + 4) continue;
-      sg.style.setProperty("--cols", String(Math.ceil(kids.length / 2)));
       sg.classList.add("is-two");
+      // equal columns, as many as every word fits in ("This computer · Whisper" ran over its neighbours)
+      let cols = Math.ceil(kids.length / 2);
+      const fits = () => { sg.style.setProperty("--cols", String(cols)); return kids.every((k) => k.scrollWidth <= k.clientWidth + 1); };
+      while (cols > 1 && !fits()) cols--;
+      if (cols < 2) sg.classList.remove("is-two");
     }
   };
   const markLong = () => {

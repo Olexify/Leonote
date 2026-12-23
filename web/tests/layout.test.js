@@ -356,7 +356,7 @@ test("Fit's '+ Exercise / Block / A program' row wraps whole buttons in a narrow
 
 test("the Workspace room's 'Make a folder a workspace' button grows when its words wrap in a narrow window", () => {
   const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
-  assert.ok(css.includes(".room-first .btn { height: auto; min-height: 30px; padding-block: 5px; text-align: center; }"));
+  assert.ok(css.includes(".room-first .btn { white-space: normal; height: auto; min-height: 30px; padding-block: 5px; text-align: center; }"));
 });
 
 test("the status bar's view-mode buttons shrink with an ellipsis in a narrow window instead of running off its edge", () => {
@@ -464,13 +464,13 @@ test("the Quick new panel (right-click +) keeps its 19 view icons and 'opens whe
 
 test("the calendar's weekday row switches to one-letter names when narrow (Polish 'NIEDZ.' overflowed its column)", () => {
   const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
-  const js = readFileSync(new URL("../calendarview.js", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../calendarview.js", import.meta.url), "utf8").replace(/\r/g, "");
   assert.ok(css.includes(".cal-dow .dow-n { display: none; }") && css.includes("@container (max-width: 420px) { .cal-dow .dow-s { display: none; } .cal-dow .dow-n { display: inline; } }"));
   assert.ok(js.includes('weekday: "narrow"'));
 });
 
 test("the calendar opens on the month and day last looked at (kept on this computer)", () => {
-  const js = readFileSync(new URL("../calendarview.js", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../calendarview.js", import.meta.url), "utf8").replace(/\r/g, "");
   assert.ok(js.includes('const KEEP = "leonote.cal.at"') && /function paintMonth\(\) \{\n\s+remember\(\);/.test(js) && /function paintSel\(keepFound = false\) \{\n\s+remember\(\);/.test(js));
   assert.ok(/let ym = \/\^\\d\{4\}-\\d\\d\$\/\.test\(kept\.ym\)/.test(js), "a damaged value falls back to this month");
 });
@@ -479,4 +479,13 @@ test("the small window hands the break to the desktop card", () => {
   const db = readFileSync(new URL("../deskbreak.js", import.meta.url), "utf8");
   assert.ok(db.includes('if (k === "compact") toSide();') && db.includes("const unseen = S.compact || await"));
   assert.ok(db.includes("if (pop && !S.compact) popClose();"), "a click on the small window leaves the desktop card up");
+});
+
+test("a phone's calendar draws more weeks without moving the scroll place (iOS stops a swipe when it moves)", () => {
+  const css = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8");
+  const js = readFileSync(new URL("../calendarview.js", import.meta.url), "utf8").replace(/\r/g, "");
+  const row = js.match(/const ROW = (\d+)/)[1];
+  assert.ok(css.includes(`.is-phone .cal-scroll .cal-grid { grid-auto-rows: ${row}px; }`), "the script and the style agree on a week's height");
+  const phone = js.slice(js.indexOf("if (fixed) {\n        if (!base"), js.indexOf("let row = 0;"));
+  assert.ok(phone.length > 100 && !/scrollTop\s*[+-]?=[^=]/.test(phone) && js.includes("if (scroller.scrollTop !== keep) scroller.scrollTop = keep;"));
 });

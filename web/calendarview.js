@@ -8,6 +8,7 @@ import { h, dayKey, parseDay, addDays, fmtDay, debounce, motionFull, pressable, 
 import { icon } from "./icons.js";
 import { askDialog } from "./ui.js";
 import * as R from "./recurring.js";
+import { WD } from "./recurview.js";
 import { gridDays } from "./gcal.js";
 import { taskMenu } from "./taskmenu.js";
 import { parseQuickAdd } from "./taskstore.js";
@@ -29,7 +30,7 @@ export function mountCalendar(app, el) {
   const weekStart = () => (app.settings.calWeekStart === 0 ? 0 : 1);
 
   // the title is a button: a year and its months, to jump anywhere in two clicks
-  const title = h("h1", { class: "cal-title", title: "Pick a month or a year", onclick: () => monthPicker() });
+  const title = h("h1", { class: "cal-title", title: "Pick a month or a year", ...pressable(() => monthPicker()), onclick: () => monthPicker() });
   // search: what is on the calendar, by its words, over the years around this one
   const find = h("input", { class: "input cal-find", type: "search", placeholder: "Search the calendar…", spellcheck: false });
   // Ctrl+F to the calendar's search, as in the board, the Player and the PDF reader
@@ -78,6 +79,18 @@ export function mountCalendar(app, el) {
   });
   const BEFORE = 20, WEEKS = 52; // weeks drawn before the month asked for, and in all (more come as it scrolls)
   let from = null; // the first day drawn (a week's start)
+  /* On a phone a swipe runs on by itself, and iOS stops it dead when the page moves the scroll place - which
+     drawing more weeks did, every few months. There every week is the same height, and the weeks not drawn are
+     kept as empty room above and below: other weeks can be drawn without the scroll place moving at all. */
+  const fixed = document.documentElement.classList.contains("is-phone");
+  const ROW = 58, YEARS = 522; // a week's height there (app.css: .is-phone .cal-grid), and weeks of room each way (ten years)
+  let base = null; // the week the room starts at
+  const weeksTo = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 6048e5);
+  const pad = () => {
+    let lead = base ? weeksTo(base, from) : -1;
+    if (lead < 0 || lead > 2 * YEARS) { base = dayKey(addDays(parseDay(from), -7 * YEARS)); lead = YEARS; }
+    grid.style.padding = `${lead * ROW}px 0 ${(2 * YEARS - lead) * ROW}px`;
+  };
   const firstRow = (k) => gridDays(k, weekStart())[0];
   /** The month `k` in view (its first week at the top): drawn around it when it is not drawn yet. */
   const show = (k, smooth = true) => {
@@ -175,6 +188,15 @@ export function mountCalendar(app, el) {
     requestAnimationFrame(() => {
       ticking = false;
       const y0 = scroller.scrollTop + scroller.clientHeight / 3;
+      if (fixed) {
+        if (!base || !scroller.clientHeight) return;
+        const week = Math.floor(y0 / ROW), row = week - weeksTo(base, from);
+        const k = dayKey(addDays(parseDay(base), week * 7 + 3)).slice(0, 7), moved = k !== ym;
+        ym = k;
+        if (row < 12 || row > WEEKS - 20) { from = dayKey(addDays(parseDay(base), (week - BEFORE) * 7)); render(); }
+        else if (moved) paintMonth();
+        return;
+      }
       let row = 0;
       for (let i = 0; i < WEEKS; i++) { const c = grid.children[i * 7]; if (!c || c.offsetTop > y0) break; row = i; }
       const mid = grid.children[row * 7 + 3];
@@ -240,7 +262,7 @@ export function mountCalendar(app, el) {
   function chip(it) {
     const c = h("div", {
       class: "cal-item is-" + it.kind + (it.done ? " is-done" : "") + (it.overdue ? " is-overdue" : ""),
-      title: it.title + (it.time ? " · " + it.time : ""), style: it.color ? { "--c": it.color } : null, draggable: it.kind === "task" || it.kind === "event",
+      title: it.title + (it.time ? " · " + it.time : ""), style: it.color ? { "--c": it.color } : null, draggable: it.kind === "task" || it.kind === "event", ...pressable(() => open(it)),
     }, it.time ? h("span", { class: "cal-time", text: it.time }) : null, h("span", { class: "cal-text", text: it.title }));
     if (it.kind === "task") {
       c.addEventListener("dragstart", (e) => { e.dataTransfer.setData(DRAG, it.t.id); e.dataTransfer.effectAllowed = "move"; });
@@ -330,7 +352,7 @@ export function mountCalendar(app, el) {
       r.addEventListener("contextmenu", (e) => { e.preventDefault(); taskMenu(app, t, r); });
       return r;
     }
-    if (it.kind === "rule") return h("div", { class: "cal-row is-link", ...pressable(() => app.openView("habits")), onclick: () => app.openView("habits") }, icon("repeat"), h("span", { class: "cal-row-text", text: it.title }), it.time ? h("span", { class: "chip is-quiet", text: it.time }) : null, h("span", { class: "chip is-quiet", text: R.describe(it.r) }));
+    if (it.kind === "rule") return h("div", { class: "cal-row is-link", ...pressable(() => app.openView("habits")), onclick: () => app.openView("habits") }, icon("repeat"), h("span", { class: "cal-row-text", text: it.title }), it.time ? h("span", { class: "chip is-quiet", text: it.time }) : null, h("span", { class: "chip is-quiet", text: R.describe(it.r, WD) }));
     if (it.kind === "daily") return h("div", { class: "cal-row is-link", ...pressable(() => app.openDaily(it.day)), onclick: () => app.openDaily(it.day) }, icon("fileText"), h("span", { class: "cal-row-text", text: "Daily note" }), h("span", { class: "chip is-quiet", text: "Open" }));
     if (it.kind === "workout") return h("div", { class: "cal-row is-link", ...pressable(() => open(it)), onclick: () => open(it) }, icon("dumbbell"), h("span", { class: "cal-row-text", text: it.title }), h("span", { class: "chip" + (it.done ? " is-today" : it.overdue ? " is-overdue" : " is-quiet"), text: it.done ? "done" : "planned" }));
     return h("div", { class: "cal-row is-link", title: it.link ? "Open in Google Calendar" : "", ...pressable(() => open(it)), onclick: () => open(it), style: it.color ? { "--c": it.color } : null },
@@ -467,7 +489,8 @@ export function mountCalendar(app, el) {
     const now = dayKey();
     const keep = scroller.scrollTop;
     grid.replaceChildren(...days.map((d) => cell(d, by.get(d), now)));
-    scroller.scrollTop = keep;
+    if (fixed) pad();
+    if (scroller.scrollTop !== keep) scroller.scrollTop = keep;
     paintMonth();
     renderLegend();
     if (find.value.trim()) renderFound(); else renderAgenda(by.get(sel) || []);

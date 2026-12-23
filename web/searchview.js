@@ -341,7 +341,7 @@ export function mountSearch(app, el) {
       b.lastChild.textContent = String(scopeCount(id));
     }
     for (const b of typeBar.children) b.classList.toggle("is-active", state.types.has(b.dataset.t));
-    const name = state.folder || "Vault root";
+    const name = !state.folder ? "Vault root" : state.folder;
     folderBtn.querySelector(".sv-folder-name").textContent = name;
     folderBtn.title = `Searching ${name} - click to change`;
     sortBtn.replaceChildren(icon(state.sort === "mtime" ? "clock" : "list"), state.sort === "mtime" ? "Newest first" : "By path");

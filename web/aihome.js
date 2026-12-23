@@ -258,6 +258,7 @@ export function mountAiHome(app, el) {
   paintPane();
 
   return {
+    tell(text) { setTab("home"); chats.tell(text); },
     // the tab asked for from elsewhere (Home's "How to connect one" opens Settings)
     show() { if (S.aiHomeTab !== tab && TABS.some(([k]) => k === S.aiHomeTab)) tab = S.aiHomeTab; paintTabs(); paintPane(); if (tab === "chat") chatReady.then((c) => c.show()); },
     ask(o) { setTab("chat"); chatReady.then((c) => c.ask(o)); },

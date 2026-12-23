@@ -28,7 +28,7 @@ function jsPackages(metafile, repo) {
     const dir = path.join(repo, "node_modules", name);
     let pkg = {};
     try { pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")); } catch { /* no package.json */ }
-    seen.set(name, { name, version: pkg.version || "", license: typeof pkg.license === "string" ? pkg.license : (pkg.license && pkg.license.type) || "see its licence", dir });
+    seen.set(name, { name, version: pkg.version || "", license: typeof pkg.license === "string" ? pkg.license : (pkg.license && pkg.license.type) || "see its licence", dir, authors: [(pkg.author && pkg.author.name) || pkg.author].filter(Boolean), repo: pkg.homepage || "" });
   }
   return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -90,21 +90,21 @@ export function writeNotices({ metafile, repo, dist }) {
   // a crate that ships no licence file: its authors (cargo's list, else where its source lives) and the standard text
   // of its licence; a crate with neither stops the build, rather than ship it without its notice
   const std = standardTexts(crates);
-  const section = (title, list, rust = false) => {
+  const section = (title, list, standard = false) => {
     lines.push("", "=".repeat(78), title, "=".repeat(78), "");
     for (const p of list) {
       let t = texts(p.dir, p.only), who = "";
-      if (!t.length && rust) {
+      if (!t.length && standard) {
         const id = (spdxIds(p.license) || []).find((x) => std.has(x));
         if (!id) throw new Error(`${p.name} ${p.version} (${p.license}) ships no licence file and no standard text was found for it, so the open-source notices would be incomplete.`);
         t = [std.get(id)];
-        who = `  Copyright the ${p.name} authors: ${p.authors.length ? p.authors.join(", ") : p.repo || "see crates.io"} (no licence file in the crate; standard ${id} text)`;
+        who = `  Copyright the ${p.name} authors: ${p.authors.length ? p.authors.join(", ") : p.repo || "see crates.io"} (no licence file in the package; standard ${id} text)`;
       }
       const keys = t.map((x) => { if (!bodies.has(x)) bodies.set(x, { n: bodies.size + 1, by: [] }); const b = bodies.get(x); b.by.push(`${p.name} ${p.version}`); return `[text ${b.n}]`; });
       lines.push(`${p.name} ${p.version} - ${p.license}${keys.length ? "  " + keys.join(" ") : ""}${who}`);
     }
   };
-  section("JavaScript packages in the app", jsPackages(metafile, repo));
+  section("JavaScript packages in the app", jsPackages(metafile, repo), true);
   section("Fonts and data of the PDF viewer", pdfjsData(repo));
   section("Rust crates in the desktop app", crates, true);
   lines.push("", "=".repeat(78), "Licence texts", "=".repeat(78));

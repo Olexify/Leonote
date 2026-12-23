@@ -10,6 +10,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, indentMore, inden
 // numbered list became an HTML comment; Ctrl+M switched Tab to leaving the editor, with no sign of it
 const EDIT_KEYS = defaultKeymap.filter((b) => b.key !== "Mod-/" && b.key !== "Mod-m" && b.key !== "Ctrl-m");
 import { undoNotes } from "./undonote.js";
+import { fenceOf, closeWith } from "./fences.js";
 // The language and its list commands only - NOT markdown(), which drags in
 // the HTML, CSS and JavaScript parsers (~140 KB, 20% of the bundle) to
 // highlight embedded HTML that notes don't need.
@@ -51,10 +52,10 @@ function leaveCode(v, anywhere) {
   while (n && n.name !== "FencedCode") n = n.parent;
   if (!n) return false;
   const doc = v.state.doc, end = doc.lineAt(n.to), here = doc.lineAt(r.head);
-  const fenced = end.number > doc.lineAt(n.from).number && /^\s*(```|~~~)\s*$/.test(end.text);
-  if (!anywhere && here.number < end.number - (fenced ? 1 : 0)) return false;
+  const f = fenceOf(n, doc);
+  if (!anywhere && here.number < end.number - (f.close ? 1 : 0)) return false;
   if (end.number < doc.lines) { v.dispatch({ selection: { anchor: doc.line(end.number + 1).from }, scrollIntoView: true }); return true; }
-  const add = fenced ? "\n" : "\n```\n";
+  const add = f.close ? "\n" : closeWith(f);
   v.dispatch({ changes: { from: end.to, insert: add }, selection: { anchor: end.to + add.length }, scrollIntoView: true });
   return true;
 }
@@ -904,6 +905,9 @@ export function createEditor(parent, o) {
       const e = cache.get(path);
       return e ? e.state.doc.toString() : null;
     },
+
+    /** The open note's text as CodeMirror holds it (lines at hand, nothing copied). */
+    doc: (path) => (path === cur ? view.state.doc : null),
 
     has: (path) => cache.has(path),
 

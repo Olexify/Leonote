@@ -225,7 +225,7 @@ export function mountAreas(app, el) {
     const title = h("div", { class: "area-title", text: a.title, title: "Double-click to rename" });
     title.addEventListener("dblclick", (e) => { e.stopPropagation(); rename(a, title); });
 
-    const sub = [tasks.length ? `${tasks.length} open` : "no open tasks"];
+    const sub = [tasks.length ? `${tasks.length} open` : "No open tasks"];
     if (steps.length) sub.push(`${stepsDone}/${steps.length} steps`);
     if (week) sub.push(`${week} done this week`);
 

@@ -4,12 +4,14 @@
 // occurrences into real tasks, and renders the list at the bottom of Habits.
 
 import * as R from "./recurring.js";
-import { h, dayKey, localIso, debounce } from "./util.js";
+import { h, dayKey, localIso, debounce, fmtDay } from "./util.js";
+import { dueLabel } from "./tasksview.js";
 import { icon } from "./icons.js";
 import { menu } from "./ui.js";
 import { XP } from "./stats.js";
 
-const WD = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+/** Weekday names in the app's language, Monday first (1 January 2024 was one). */
+export const WD = [1, 2, 3, 4, 5, 6, 7].map((d) => fmtDay(new Date(2024, 0, d), { weekday: "short" }));
 
 export function createRecurring(app, initial) {
   const data = initial && typeof initial === "object" ? initial : { version: 1, rules: [], log: {} };
@@ -172,8 +174,8 @@ function mountList(app, api, container) {
         h("div", { class: "rec-main" },
           h("div", { class: "rec-title", text: r.title }),
           h("div", { class: "rec-meta" },
-            h("span", { class: "chip" }, icon("repeat"), R.describe(r)),
-            h("span", { class: "chip " + dueCls }, icon("calendar"), due ? R.fmtDate(due, today) + (r.time ? " " + r.time : "") : "no more dates"),
+            h("span", { class: "chip" }, icon("repeat"), R.describe(r, WD)),
+            h("span", { class: "chip " + dueCls }, icon("calendar"), due ? dueLabel(due) + (r.time ? " " + r.time : "") : "no more dates"),
             streak ? h("span", { class: "chip is-today" }, icon("flame"), String(streak)) : null,
             rate.total ? h("span", { class: "chip is-quiet", text: `${rate.hits}/${rate.total} recent` }) : null,
             r.mode === "reminder" ? h("span", { class: "chip", text: "Reminder" }) : null,
@@ -231,10 +233,10 @@ function mountList(app, api, container) {
       dom.hidden = k !== "monthly";
       interval.hidden = k === "once";
       intervalUnit.hidden = k === "once";
-      intervalUnit.textContent = { daily: "day(s)", weekly: "week(s)", monthly: "month(s)" }[k] || "";
+      intervalUnit.replaceChildren({ daily: h("span", { text: "day(s)" }), weekly: h("span", { text: "week(s)" }), monthly: h("span", { text: "month(s)" }) }[k] || "");
       const draft = R.normRule(build(), today);
       const next = R.nextOccurrences(draft, today, 3);
-      prev.textContent = next.length ? `${R.describe(draft)} · next: ${next.map((d) => R.fmtDate(d, today)).join(", ")}` : "No upcoming dates";
+      prev.textContent = next.length ? `${R.describe(draft, WD)} · next: ${next.map((d) => dueLabel(d)).join(", ")}` : "No upcoming dates";
     }
     for (const x of [kind, interval, dom, anchor, until]) x.addEventListener("input", preview);
 
@@ -250,7 +252,8 @@ function mountList(app, api, container) {
     formHost.replaceChildren(h("div", { class: "rec-form" },
       row("Title", title),
       row("Repeats", kind, h("span", { class: "rec-preview", text: "every" }), interval, intervalUnit, dayBtns, dom),
-      row("Starts", anchor, h("span", { class: "rec-preview", text: "ends" }), until, h("span", { class: "rec-preview", text: "at" }), time),
+      row("Starts", anchor, h("span", { class: "rec-preview", text: "ends" }), until),
+      row("Time", time),
       row("Then", mode, priority, catchup),
       prev,
       h("div", { class: "rec-form-row" },

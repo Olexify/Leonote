@@ -57,7 +57,13 @@ export function toast(text, { action, actions, ms, kind } = {}) {
   el.addEventListener("focusin", () => clearTimeout(timer));
   el.addEventListener("focusout", () => { timer = setTimeout(close, 1600); });
   el.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } });
+  /** How far along: "43%" after the words. */
+  close.part = (p) => { const t = el.querySelector(".toast-part") || el.querySelector(".toast-text").after(h("span", { class: "toast-part" })) || el.querySelector(".toast-part"); t.textContent = Math.floor(p * 100) + "%"; };
   return close;
+}
+/** The note shown while files are copied in: for many of them, or for one big enough to take a moment. */
+export function copyingNote(files, text, many = 3) {
+  return files.length > many || files.some((f) => f.size > 40 * 1024 * 1024) ? toast(text, { ms: 6 * 3600 * 1000 }) : null;
 }
 
 /**
@@ -204,14 +210,18 @@ export function menu(x, y, items, { anchor } = {}) {
   const onDown = (e) => { if (!el.contains(e.target) && !subs.some((s) => s.el.contains(e.target))) closeMenu(); };
   const onKey = (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    // Tab walks the menu as the arrows do, never what is behind it (a field in the menu keeps its own)
+    const tab = e.key === "Tab" && !e.ctrlKey && !e.altKey && !document.activeElement?.matches(".menu input, .menu select, .menu textarea");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || tab) {
       e.preventDefault();
       e.stopPropagation();
+      if (!buttons.length) return;
+      const down = tab ? !e.shiftKey : e.key === "ArrowDown";
       // within whichever menu has the focus
       const home = document.activeElement && document.activeElement.closest(".menu");
       const list = home && home !== el ? [...home.querySelectorAll(".menu-item")] : buttons;
       const at = list.indexOf(document.activeElement);
-      idx = ((at >= 0 ? at : list === buttons ? idx : -1) + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+      idx = ((at >= 0 ? at : list === buttons ? idx : -1) + (down ? 1 : -1) + list.length) % list.length;
       list[idx].focus();
     }
   };
@@ -249,7 +259,7 @@ export function menu(x, y, items, { anchor } = {}) {
  * multiline), Escape cancels, blur commits.
  */
 export function inlineEdit(target, value, { multiline = false, selectBase = false, className = "", onCommit, onCancel } = {}) {
-  const ed = h(multiline ? "textarea" : "input", { class: "inline-edit " + className, spellcheck: multiline });
+  const ed = h(multiline ? "textarea" : "input", { class: "inline-edit " + className, spellcheck: multiline, "aria-label": "Edit" });
   ed.value = value;
   if (multiline) ed.rows = 1;
   const grow = () => {
@@ -480,13 +490,13 @@ export function kbd(keys) {
 }
 
 /**
- * A small dialog with a few text fields: fields = [{ key, label, value, placeholder }].
+ * A small dialog with a few text fields: fields = [{ key, label, value, placeholder }], or { …, options: [[value, label], …] } to pick from.
  * Resolves { key: value } on OK (Enter), null otherwise.
  */
 export function askDialog(title, fields, { ok = "OK", text } = {}) {
   return new Promise((resolve) => {
     const prev = document.activeElement;
-    const inputs = fields.map((f) => h("input", { class: "dlg-input", type: f.type || "text", value: f.value || "", placeholder: f.placeholder || "", spellcheck: "false" }));
+    const inputs = fields.map((f) => f.options ? h("select", { class: "dlg-input" }, f.options.map(([v, t]) => h("option", { value: v, selected: String(v) === String(f.value) }, t))) : h("input", { class: "dlg-input", type: f.type || "text", value: f.value || "", placeholder: f.placeholder || "", spellcheck: "false" }));
     const done = (v) => {
       back.remove();
       document.removeEventListener("keydown", onKey, true);
@@ -510,7 +520,7 @@ export function askDialog(title, fields, { ok = "OK", text } = {}) {
     // now, and again a frame later: whatever closed before this (a menu) hands
     // the keys back to where they were, and that must not win
     inputs[0].focus();
-    inputs[0].select();
+    if (inputs[0].select) inputs[0].select();
     requestAnimationFrame(() => { back.classList.add("is-in"); if (back.isConnected && !box.contains(document.activeElement)) inputs[0].focus(); });
   });
 }
@@ -569,9 +579,10 @@ function dialogClosed(back) {
   // what had the keys is gone: back to the page, unless something else is still open over it
   else if (!document.querySelector(".dlg-back:not(.pt-dlg-back), .pal-back:not(.is-out)")) window.leonote?.focusMain?.();
 }
+// the open dialog the keys belong to: whatever says it is modal (palettes, Leopaint's sheets and the tour too), the one with the focus first
 function topDialog() {
-  const backs = document.querySelectorAll(".dlg-back:not(.pt-dlg-back)");
-  return backs.length ? backs[backs.length - 1].querySelector(".dlg, [role=dialog], [role=alertdialog]") : null;
+  const boxes = [...document.querySelectorAll(".dlg-back .dlg, [aria-modal=true]")].filter((b) => !b.closest(".pt-dlg-back, .is-out") && b.getClientRects().length);
+  return boxes.findLast((b) => b.contains(document.activeElement)) || boxes[boxes.length - 1] || null;
 }
 /* Enter on a dialog's button is that button's click, whatever the dialog's own keys say Enter means: Cancel cancels.
    This listener is there from the start, so it runs before the one any dialog adds when it opens. */
@@ -605,7 +616,7 @@ export function nameDialogs(root) {
   }
 }
 if (typeof MutationObserver === "function") {
-  const isDlg = (n) => n.classList && n.classList.contains("dlg-back") && !n.classList.contains("pt-dlg-back");
+  const isDlg = (n) => n.classList && !n.matches(".pt-dlg-back, .pal-back") && (n.classList.contains("dlg-back") || !!n.querySelector("[aria-modal=true]")); // the palette looks after its own focus
   const seen = new MutationObserver((list) => {
     for (const r of list) {
       for (const n of r.addedNodes) { if (isDlg(n)) dialogOpened(n); if (n.querySelectorAll) nameDialogs(n); }

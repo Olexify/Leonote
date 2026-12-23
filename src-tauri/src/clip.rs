@@ -82,6 +82,84 @@ pub fn copy_any(from: &Path, to: &Path) -> std::io::Result<u64> {
 // ponytail: an import or restore landing the same name in the same instant as a paste can still collide; they hold state.io, and waiting here would stall every save
 pub static PASTE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// A file the page hands over, put into `dir` under a free name. A small one comes whole; a big one comes in pieces
+/// (`x-part` one id per file, `x-at` where the piece starts, `x-total` the whole size), so neither side ever holds
+/// all of it. Pieces gather in a hidden file beside the place it goes to, and only a complete one gets its name.
+/// None: more is to come. An `x-at` of "stop" throws the gathered pieces away.
+pub fn land(head: &tauri::http::HeaderMap, bytes: &[u8], dir: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    let h = |k: &str| head.get(k).and_then(|v| v.to_str().ok());
+    let Some(id) = h("x-part") else {
+        let _paste = crate::lock(&PASTE);
+        let to = free_name(dir, name);
+        std::fs::write(&to, bytes).map_err(|e| format!("write {}: {}", name, e))?;
+        return Ok(Some(to));
+    };
+    land_piece(id, h("x-at").unwrap_or(""), h("x-total").unwrap_or(""), bytes, dir, name)
+}
+
+fn land_piece(id: &str, at: &str, total: &str, bytes: &[u8], dir: &Path, name: &str) -> Result<Option<PathBuf>, String> {
+    use std::io::Write;
+    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return Err("bad copy id".into()); }
+    let part = dir.join(format!("{PART}{id}.part"));
+    if at == "stop" { let _ = std::fs::remove_file(&part); return Ok(None); }
+    let (at, total): (u64, u64) = (at.parse().map_err(|_| "bad piece")?, total.parse().map_err(|_| "bad piece")?);
+    let fail = |e: std::io::Error| format!("write {}: {}", name, e);
+    let mut f = if at == 0 {
+        sweep_parts(dir);
+        // said before anything is written: a disk filled to the brim would fail the notes' own saves too
+        if crate::sizes::free_on(dir).is_some_and(|free| free < total.saturating_add(100 << 20)) { return Err("there is not enough free space on that disk".into()); }
+        std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(fail)?
+    } else {
+        std::fs::OpenOptions::new().append(true).open(&part).map_err(fail)?
+    };
+    let end = at.saturating_add(bytes.len() as u64);
+    if f.metadata().map_err(fail)?.len() != at || end > total || (bytes.is_empty() && end < total) { return Err("the pieces of the file do not fit together".into()); }
+    f.write_all(bytes).map_err(fail)?;
+    if end < total { return Ok(None); }
+    f.sync_all().map_err(fail)?;
+    drop(f);
+    let _paste = crate::lock(&PASTE);
+    let to = free_name(dir, name);
+    std::fs::rename(&part, &to).map_err(fail)?;
+    Ok(Some(to))
+}
+const PART: &str = ".leonote-copy-";
+/// What a copy cut short (the app closed halfway) left behind: gone the next time a big file comes to that folder.
+fn sweep_parts(dir: &Path) {
+    let day = std::time::Duration::from_secs(24 * 3600);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        if n.starts_with(PART) && n.ends_with(".part") && e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|a| a > day)) { let _ = std::fs::remove_file(e.path()); }
+    }
+}
+
+#[cfg(test)]
+mod land_tests {
+    use super::*;
+    #[test]
+    fn a_big_file_comes_in_pieces_and_shows_only_when_whole() {
+        let dir = std::env::temp_dir().join(format!("leo-land-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.mp4"), b"old").unwrap();
+        let put = |id: &str, at: &str, b: &[u8]| land_piece(id, at, "7", b, &dir, "a.mp4");
+        assert_eq!(put("x1", "0", b"abcd"), Ok(None));
+        assert!(!dir.join("a 2.mp4").exists());
+        // a piece twice, one too many, or an id that is a path: refused
+        assert!(put("x1", "0", b"abcd").is_err() && put("x1", "2", b"cd").is_err() && put("x1", "4", b"efgh").is_err() && put("../x", "0", b"abcd").is_err());
+        assert_eq!(put("x1", "4", b"efg"), Ok(Some(dir.join("a 2.mp4"))));
+        assert_eq!(std::fs::read(dir.join("a 2.mp4")).unwrap(), b"abcdefg");
+        assert_eq!(std::fs::read(dir.join("a.mp4")).unwrap(), b"old");
+        // given up halfway: nothing stays
+        assert_eq!(put("x2", "0", b"ab"), Ok(None));
+        assert_eq!(put("x2", "stop", b""), Ok(None));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        // no room for it: said at once, nothing written
+        assert!(land_piece("x3", "0", &(1u64 << 60).to_string(), b"ab", &dir, "b.mp4").is_err() || !cfg!(windows));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// Copy `sources` into `dir`, never overwriting. Returns the vault-relative
 /// paths created (top-level items) and how many files were copied in total.
 pub fn paste_into(vault: &Path, dir: &Path, sources: &[PathBuf]) -> Result<(Vec<String>, u64), String> {

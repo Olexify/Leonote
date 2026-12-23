@@ -219,7 +219,7 @@ export function plansPanel(app) {
       const state = p.mode === "off" ? "off" : due(p) ? "due" : "";
       return h("div", { class: "bp-row" + (state === "due" ? " is-due" : "") + (p.mode === "off" ? " is-off" : "") },
         icon("archive"),
-        h("div", { class: "bp-main" }, h("div", { class: "bp-name", text: p.name }), h("div", { class: "bp-sub", text: `${what}${p.exts && p.exts.length ? " + ." + p.exts.join(" .") : ""} · every ${p.every} day${p.every === 1 ? "" : "s"} · keeps ${p.keep || 10} · ${p.mode === "auto" ? "by itself" : p.mode === "ask" ? "asks first" : "off"} · ${when}` })),
+        h("div", { class: "bp-main" }, h("div", { class: "bp-name", text: p.name }), h("div", { class: "bp-sub", text: `${what}${p.exts && p.exts.length ? " + ." + p.exts.join(" .") : ""} · every ${p.every} day${p.every === 1 ? "" : "s"} · keeps ${p.keep || 10}` + " · " + (p.mode === "auto" ? "Backs up by itself" : p.mode === "ask" ? "Asks first" : "Off") + " · " + when })),
         h("button", { class: "btn btn-sm", onclick: () => runPlan(app, p) }, "Run now"),
         h("button", { class: "icon-btn", title: "Edit", onclick: async () => { const e = await editPlan(app, p); if (e) save(plans(S).map((x) => (x.id === p.id ? e : x))); } }, icon("edit")),
         h("button", { class: "icon-btn", title: "Remove the plan (backups already made stay)", onclick: async () => { if (await confirmDialog(`Remove the plan “${p.name}”?`, "Backups already made stay where they are.", { ok: "Remove" })) save(plans(S).filter((x) => x.id !== p.id)); } }, icon("trash")));

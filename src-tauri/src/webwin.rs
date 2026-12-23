@@ -166,7 +166,7 @@ pub(crate) fn web_host(app: &AppHandle) -> Result<WebHost, String> {
         None => {
             let window = app.get_window("main").ok_or("The main window is gone")?;
             let b = tauri::webview::WebviewBuilder::new("webhost", WebviewUrl::External("about:blank".parse().unwrap()))
-                .browser_extensions_enabled(true).additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler().data_directory(web_data_dir());
+                .browser_extensions_enabled(true).additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler().general_autofill_enabled(passwords_on()).data_directory(web_data_dir());
             let wv = window.add_child(b, tauri::LogicalPosition::new(0.0, 0.0), tauri::LogicalSize::new(1.0, 1.0)).map_err(|e| e.to_string())?;
             let _ = wv.hide();
             downloads_from_page(app, &wv, "webhost".into()); // a download from here asks too
@@ -414,6 +414,10 @@ const TAB_WEB: &str = "tabweb-";
 /// WebView2 itself, which keeps them in the browser profile, encrypted by
 /// Windows for this user. Off unless the user turns it on (Settings › Browser).
 static PASSWORDS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// What a new web view is made with. The switch belongs to the whole profile and Tauri turns form entries on with
+/// each view it makes: a mini player opened turned them on for Leonote's own window. So a builder says it, unless
+/// passwords_now follows right after.
+fn passwords_on() -> bool { PASSWORDS.load(std::sync::atomic::Ordering::Relaxed) }
 
 #[cfg(windows)]
 pub(crate) fn passwords_in(wv: &tauri::Webview, on: bool) {
@@ -1276,7 +1280,7 @@ pub async fn ext_pop_show(app: AppHandle, url: String, x: f64, y: f64, w: f64, h
     }
     let window = app.get_window("main").ok_or("The main window is gone")?;
     // the zoom set before the page is up does not always hold: set again once it has loaded
-    let builder = tauri::webview::WebviewBuilder::new("extpop", WebviewUrl::External(parsed)).browser_extensions_enabled(true).data_directory(web_data_dir()).additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler().zoom_hotkeys_enabled(true)
+    let builder = tauri::webview::WebviewBuilder::new("extpop", WebviewUrl::External(parsed)).browser_extensions_enabled(true).data_directory(web_data_dir()).additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler().general_autofill_enabled(passwords_on()).zoom_hotkeys_enabled(true)
         .initialization_script_for_all_frames(WHEEL_ZOOM_JS)
         .initialization_script_for_all_frames(POP_GRIP_JS)
         // as in every other web view: never into Leonote's own pages or a file on another computer
@@ -1459,7 +1463,7 @@ pub async fn mini_player(app: AppHandle, open: bool) -> Result<bool, String> {
         return Ok(false);
     }
     let mini = WebviewWindowBuilder::new(&app, "mini", WebviewUrl::App("mini.html".into()))
-        .additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler()
+        .additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler().general_autofill_enabled(false)
         .title("Leonote player")
         .inner_size(400.0, 104.0)
         // from a full card down to a button-sized square: mini.html lays itself out by what it is given
@@ -1499,7 +1503,7 @@ pub async fn yt_mini(app: AppHandle, open: bool) -> Result<bool, String> {
     }
     if !open { return Ok(false); }
     let w = WebviewWindowBuilder::new(&app, "ytmini", WebviewUrl::App("ytmini.html".into()))
-        .additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler()
+        .additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler().general_autofill_enabled(false)
         .title("Leonote video")
         // opens at the least YouTube's player terms allow (356 x 200 of video, the bar above it), not larger
         .inner_size(356.0, 228.0)
@@ -1545,7 +1549,7 @@ pub async fn break_pop(app: AppHandle, open: bool) -> Result<bool, String> {
     if !open { return Ok(false); }
     let (wd, ht) = (320.0, 150.0); // breakpop.js fits the height to what it shows
     let mut b = WebviewWindowBuilder::new(&app, "breakpop", WebviewUrl::App("breakpop.html".into()))
-        .additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler()
+        .additional_browser_args(BROWSER_ARGS).disable_drag_drop_handler().general_autofill_enabled(false)
         .title("Leonote break")
         .inner_size(wd, ht)
         .min_inner_size(240.0, 100.0)

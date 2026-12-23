@@ -166,7 +166,7 @@ export function createJev(app) {
         await app.vault.write(p, note.content.replace(/\s*$/, "") + "\n\n" + add + "\n", {});
       }
       if (doMove && move) { await app.moveNote(p, s.folder); p = (s.folder ? s.folder + "/" : "") + basename(p) + ".md"; }
-      app.toast(`Done${doMove && move ? " · moved to " + (s.folder || "the top") : ""}${doTags && picked.size ? " · " + picked.size + " tag" + (picked.size === 1 ? "" : "s") : ""}`, { ms: 3000 });
+      app.toast(`Done${doMove && move ? " · moved to " + (s.folder || "the vault root") : ""}${doTags && picked.size ? " · " + picked.size + " tag" + (picked.size === 1 ? "" : "s") : ""}`, { ms: 3000 });
     };
     back.append(h("div", { class: "dlg jev-card", role: "dialog", "aria-modal": "true" },
       h("h3", { class: "dlg-title" }, icon("sparkles"), " Jev suggests"),
@@ -196,8 +196,8 @@ export function createJev(app) {
     },
   };
   function playground() {
-    const stateIn = h("textarea", { class: "jev-in", spellcheck: "false" });
-    const qIn = h("textarea", { class: "jev-in is-code", spellcheck: "false" });
+    const stateIn = h("textarea", { class: "jev-in", spellcheck: "false", "aria-label": "State - text, or JSON" });
+    const qIn = h("textarea", { class: "jev-in is-code", spellcheck: "false", "aria-label": "Questions - by name: choice, noul or score" });
     // the last thing asked comes back; the first time, an example
     const last = S.jevPlay || {};
     stateIn.value = last.state ?? EXAMPLE.state;
@@ -213,7 +213,7 @@ export function createJev(app) {
       app.setSetting("jevPlay", { state: stateIn.value, questions: qIn.value });
       try {
         const res = await app.host.jevAsk(b);
-        const parts = [h("div", { class: "jev-meta", text: `${res.model || "jev"} · ${res.latency_ms ?? "?"} ms${res.usage ? ` · ${res.usage.input_tokens ?? "?"} tokens in` : ""}` })];
+        const parts = [h("div", { class: "jev-meta", text: `${res.model || "jev"} · ${res.latency_ms ?? "?"} ms${res.usage ? " · " + `${res.usage.input_tokens ?? "?"} tokens read` : ""}` })];
         for (const [name, a] of Object.entries(res.answers || {})) {
           const head = h("div", { class: "jev-ans-head" }, h("b", { text: name }), h("span", { class: "jev-dim", text: a.type }));
           let body2;

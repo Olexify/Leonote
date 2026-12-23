@@ -2,7 +2,7 @@
 .ai { display: flex; flex-direction: column; height: 100%; min-height: 0; max-width: 796px; margin: 0 auto; width: 100%; container-type: inline-size; }
 .ai-head { display: flex; align-items: center; gap: 10px; padding: 12px 18px 10px; flex-wrap: wrap; }
 .ai-title { display: inline-flex; align-items: center; gap: 7px; font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
-.ai-title .ico { width: 16px; height: 16px; color: var(--accent); }
+.ai-title .ico { width: 16px; height: 16px; color: var(--accent-text); }
 .ai-gap { flex: 1; }
 .ai-privacy { font-size: 11.5px; color: var(--text-4); text-align: center; }
 .ai-privacy.is-local { color: var(--ok); }
@@ -126,7 +126,7 @@
 
 .ai-steps { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .ai-step { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; color: var(--text-3); background: var(--hover); }
-button.ai-step:hover { color: var(--accent); }
+button.ai-step:hover { color: var(--accent-text); }
 .ai-step.is-error { color: var(--danger, #d66); }
 .ai-step .ico { width: 11px; height: 11px; }
 .ai-sent { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; font-size: 11.5px; color: var(--text-3); }
@@ -160,15 +160,36 @@ button.ai-step:hover { color: var(--accent); }
 .aich-box { margin-bottom: 12px; }
 .aich-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 4px 12px; font-size: 12.5px; color: var(--text-3); }
 .aich-preview[hidden] { display: none; }
-.aich-act { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 26px; padding: 2px 10px; border-radius: 8px; color: var(--text-2); background: var(--accent-wash); }
-.aich-act b { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-.aich-act .ico, .aich-reply .ico { flex: none; width: 14px; height: 14px; color: var(--accent); }
-.aich-preview .link-btn { margin-left: auto; }
-.aich-modes { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 24px; }
-.aich-mode { flex: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border-radius: 10px; font-size: 13px; color: var(--text-3); box-shadow: inset 0 0 0 1px var(--line); }
-.aich-mode .ico { width: 14px; height: 14px; }
+.aich-reply .ico { flex: none; width: 14px; height: 14px; color: var(--accent-text); }
+.aich-preview .aich-instead, .aich-reply .link-btn { margin-left: auto; flex: none; }
+/* what it can be: a button for each kind, with what today has of it in the corner */
+.aich-modes { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin-bottom: 24px; }
+.aich-mode { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 8px; min-width: 0; min-height: 62px; padding: 10px; border-radius: 12px; text-align: left; font-size: 12.5px; line-height: 1.2; color: var(--text-2); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.aich-mode > .ico { width: 17px; height: 17px; color: var(--text-3); }
+.aich-name { max-width: 100%; overflow-wrap: anywhere; }
+.aich-count { position: absolute; top: 11px; right: 9px; font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .aich-mode:hover { color: var(--text); background: var(--hover); }
 .aich-mode.is-on { color: var(--accent-text); background: var(--accent-wash); box-shadow: none; }
+.aich-mode.is-on > .ico { color: var(--accent-text); }
+@container (max-width: 640px) { .aich-modes { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+/* what was typed, sorted: a row for each piece, its kind a button (sorter.js) */
+.sort-rows { display: flex; flex-direction: column; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.sort-rows[hidden] { display: none; }
+.sort-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 5px 6px; font-size: 13.5px; }
+.sort-row + .sort-row { border-top: 1px solid var(--line); }
+.sort-kind { flex: none; display: inline-flex; align-items: center; gap: 7px; width: 116px; height: 32px; padding: 0 9px; border-radius: 9px; font-size: 12.5px; font-weight: 500; color: var(--accent-text); background: var(--accent-wash); }
+.sort-kind span:not(.ico) { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sort-kind .ico { flex: none; width: 15px; height: 15px; }
+.sort-kind .sort-more { width: 12px; height: 12px; opacity: .6; }
+.sort-kind:hover .sort-more { opacity: 1; }
+.is-unsure .sort-kind { color: var(--text-2); background: none; outline: 1px dashed var(--line-strong, var(--text-4)); outline-offset: -1px; }
+.sort-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 1px 10px; }
+.sort-text b { min-width: 0; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.sort-text span { font-size: 12.5px; color: var(--text-3); }
+.sort-row .icon-btn { flex: none; }
+.is-phone .aich-hero:has(~ .sort-rows:not([hidden])) { display: none; } /* the rows stay above the keyboard */
+.is-phone .sort-row { min-height: 52px; }
+.is-phone .sort-kind { height: 40px; }
 .aich-feed { display: flex; flex-direction: column; gap: 6px; }
 .aich-feed:not(:empty) { margin-bottom: 24px; }
 .aich-reply { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 4px; font-size: 14px; line-height: 1.5; color: var(--text); }
@@ -177,12 +198,10 @@ button.ai-step:hover { color: var(--accent); }
 .aich-log-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 6px 12px; text-align: left; font-size: 13.5px; border-radius: 12px; }
 .aich-log-open b { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .aich-log-open span:last-child { flex: none; max-width: 60%; font-size: 12.5px; color: var(--text-3); }
-.aich-log-open .ico { flex: none; width: 16px; height: 16px; color: var(--accent); }
+.aich-log-open .ico { flex: none; width: 16px; height: 16px; color: var(--accent-text); }
 .aich-log.is-gone { opacity: .55; }
 .aich-log.is-gone b { text-decoration: line-through; }
 .aich-log.is-error span:last-child { color: var(--danger); }
-.is-phone .aich-modes { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; margin-inline: -18px; padding-inline: 18px; }
-.is-phone .aich-mode { height: 40px; }
 .aich-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 36px; margin-bottom: 6px; font-size: 13px; }
 .aich-list { display: flex; flex-direction: column; margin-bottom: 24px; }
 .aich-row { display: flex; align-items: center; gap: 6px; padding: 0 6px 0 2px; border-radius: 10px; border-bottom: 1px solid var(--line); }

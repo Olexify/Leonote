@@ -2,7 +2,7 @@
 // The timer is wall-clock based (an end timestamp, not a countdown of ticks),
 // so a throttled or sleeping webview can never make it drift.
 
-import { h, dayKey, addDays, clamp } from "./util.js";
+import { h, dayKey, addDays, clamp, pressable } from "./util.js";
 import { icon } from "./icons.js";
 import { fmtDuration, rankOf } from "./stats.js";
 import { levelsSection } from "./levels.js";
@@ -385,16 +385,17 @@ export function mountTimer(app, el) {
     const today = dayKey();
     let week = 0;
     for (let i = 0; i < 7; i++) week += S.focusOn(dayKey(addDays(new Date(), -i)));
-    const stat = (v, l) => h("div", { class: "fstat" }, h("b", { text: v }), h("span", { text: l }));
+    const stat = (v, l, props) => h("div", { class: "fstat", ...props }, h("b", { text: v }), h("span", { text: l }));
+    const correct = async () => {
+      const { askDialog } = await import("./ui.js");
+      const r = await askDialog("Focus today", [{ key: "min", label: "Minutes", value: String(Math.round(S.focusOn(today) / 60)), type: "number" }], { ok: "Set", text: "The minutes of work today. XP for focus changes with it." });
+      if (!r || r.min === "" || !(Number(r.min) >= 0)) return;
+      S.setFocusOn(today, Math.round(Number(r.min) * 60));
+      paintStats(); drawLevels();
+    };
     statsEl.replaceChildren(
       // today's focus can be put right by hand (a count that went wrong); its XP follows
-      Object.assign(stat(fmtDuration(S.focusOn(today)), "focus today"), { title: "Click to correct it", style: "cursor:pointer", onclick: async () => {
-        const { askDialog } = await import("./ui.js");
-        const r = await askDialog("Focus today", [{ key: "min", label: "Minutes", value: String(Math.round(S.focusOn(today) / 60)), type: "number" }], { ok: "Set", text: "The minutes of work today. XP for focus changes with it." });
-        if (!r || r.min === "" || !(Number(r.min) >= 0)) return;
-        S.setFocusOn(today, Math.round(Number(r.min) * 60));
-        paintStats(); drawLevels();
-      } }),
+      stat(fmtDuration(S.focusOn(today)), "focus today", { title: "Click to correct it", style: "cursor:pointer", ...pressable(correct), onclick: correct }),
       stat(fmtDuration(week), "this week"),
       stat(fmtDuration(S.data.pomo_total_work_secs || 0), "all time"),
       stat(String(S.data.tasks_done || 0), "tasks done"),

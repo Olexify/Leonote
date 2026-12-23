@@ -146,7 +146,7 @@ export function vaultPanel(app, anchor) {
         title: r.current ? "You are in this one - click to open its folder" : r.path || "The vault Leonote keeps for you",
         onclick: () => open(r),
       }, icon("folder"), h("span", { class: "vp-name", text: r.name }),
-        h("span", { class: "vp-kind", text: r.exists ? (r.current ? "open" : r.kind) : "missing" })),
+        h("span", { class: "vp-kind", text: !r.exists ? "missing" : r.current ? "In use" : r.kind })),
       r.current ? h("span", { class: "vp-tick" }, icon("check")) : null,
       r.current ? null : h("button", {
         class: "icon-btn vp-eye", title: r.hidden ? "Show it in this list" : "Hide it from this list",

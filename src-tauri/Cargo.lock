@@ -2664,10 +2664,11 @@ dependencies = [
 
 [[package]]
 name = "leonote-rs"
-version = "1.1.3"
+version = "1.1.4"
 dependencies = [
  "age",
  "base64 0.23.1",
+ "chacha20poly1305",
  "chrono",
  "filetime",
  "getrandom 0.2.17",

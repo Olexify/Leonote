@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {
   normalize, groupRange, stripItems, nearestVisible, nextColor, makeGroup, addToNewGroup, addToGroup,
   removeFromGroup, ungroup, dropPlan, applyDrop, groupOnto, groupDropSlot, moveGroup, extractGroup,
-  tabExtras, cleanGroups, saveGroups, mergeIntoSpace, COLORS,
+  tabExtras, cleanGroups, saveGroups, mergeIntoSpace, COLORS, onwardTab,
 } from "../tabgroups.js";
 
 // a strip from a short spec: "P" pinned, "a" loose, "a:g1" in group g1
@@ -217,4 +217,14 @@ test("mergeIntoSpace moves a group into another space's saved tabs", () => {
   // loads into a clean strip
   const loaded = normalize(r.tabs.map((l) => ({ ...l, name: l.path })), cleanGroups(r.groups));
   assert.equal(loaded.groups.length, 1);
+});
+
+test("closing goes on the way you were moving, past folded groups, and turns round at the end", () => {
+  const groups = [{ id: "g1", collapsed: true }];
+  const tabs = strip("a", "b", "x:g1", "c"); // one was just taken out of index 2
+  assert.equal(onwardTab(tabs, groups, 2, 1), 3);
+  assert.equal(onwardTab(tabs, groups, 2, -1), 1);
+  assert.equal(onwardTab(tabs, groups, 4, 1), 3, "nothing to the right: the one to the left");
+  assert.equal(onwardTab(tabs, groups, 0, -1), 0, "nothing to the left: the one to the right");
+  assert.equal(onwardTab([], groups, 0, 1), -1);
 });

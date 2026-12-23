@@ -644,7 +644,7 @@ export function mountPluginStore(app, el) {
     if (t.id && !installedThemes().some((x) => x.id === t.id)) app.setSetting("themesInstalled", [...installedThemes(), t]);
     else if (t.id) app.setSetting("themesInstalled", installedThemes().map((x) => (x.id === t.id ? t : x))); // the list's newer colours
     app.setSetting("themeId", t.id);
-    if (t.id && !t[mode()]) app.toast(`${t.name} has no ${mode()} colours - switch to ${mode() === "dark" ? "light" : "dark"} to see it`, { ms: 5000 });
+    if (t.id && !t[mode()]) app.toast(mode() === "dark" ? `${t.name} has no dark colours - switch to light to see it` : `${t.name} has no light colours - switch to dark to see it`, { ms: 5000 });
     paint();
   }
   function themeCard(t, installed, full) {
@@ -736,7 +736,7 @@ export function mountPluginStore(app, el) {
     list.sort((a, b) => order[markOf(a)] - order[markOf(b)] || (b.stars || 0) - (a.stars || 0));
     body.replaceChildren(...[ // (replaceChildren would show a null as the word "null")
       list.length || own.length ? h("div", { class: "ps-grid" }, ...own, ...cards("found", list, foundCard)) : h("div", { class: "ps-empty", text: all.length ? "Nothing matches" : "The list is empty." }),
-      hidden ? h("div", { class: "ps-hidden" }, icon("lock"), h("span", { text: `${hidden} unchecked plugin${hidden === 1 ? " is" : "s are"} hidden: nobody looked at ${hidden === 1 ? "it" : "them"} for the list.` }), h("button", { class: "btn btn-sm", onclick: allowUnchecked }, "Allow unchecked plugins…")) : null,
+      hidden ? h("div", { class: "ps-hidden" }, icon("lock"), h("span", { text: hidden === 1 ? "1 unchecked plugin is hidden: nobody looked at it for the list." : `${hidden} unchecked plugins are hidden: nobody looked at them for the list.` }), h("button", { class: "btn btn-sm", onclick: allowUnchecked }, "Allow unchecked plugins…")) : null,
       h("div", { class: "ps-foot" },
         h("div", { class: "ps-legend" }, h("div", { class: "ps-h", text: "What the marks mean" }),
           ...[[tag("Verified", "is-good"), "This exact version and file were looked at for the list. A check, not a guarantee."],

@@ -57,6 +57,15 @@ export function nearestVisible(tabs, groups, i) {
   return -1;
 }
 
+/** The tab at `i` was just taken out: the next one the way you were moving (dir 1 right, -1 left), else the nearest
+    one the other way. -1 when none is showing. */
+export function onwardTab(tabs, groups, i, dir) {
+  const scan = (k, d) => { while (k >= 0 && k < tabs.length && isHidden(groups, tabs[k])) k += d; return k >= 0 && k < tabs.length ? k : -1; };
+  const right = () => scan(i, 1), left = () => scan(i - 1, -1);
+  const k = dir > 0 ? right() : left();
+  return k >= 0 ? k : dir > 0 ? left() : right();
+}
+
 /** What the strip draws, in order: loose tabs and group blocks. */
 export function stripItems(tabs, groups) {
   const items = [];

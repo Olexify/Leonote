@@ -52,7 +52,7 @@
    other tabs slide under it. (A minimized tab is the icon-only one.) */
 .tab.is-stuck { container-type: normal; position: sticky; z-index: 3; flex: none; width: 24px !important; min-width: 24px !important; height: 24px; padding: 0; justify-content: center; border-radius: 8px; background: var(--bg-2); box-shadow: inset 0 0 0 1px var(--line), 8px 0 8px -6px rgba(0, 0, 0, .45); }
 .tab.is-stuck.is-active { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--accent-soft), 8px 0 8px -6px rgba(0, 0, 0, .45); }
-.tab.is-stuck > .ico { width: 13px; height: 13px; margin: 0 auto; color: var(--accent); opacity: .95; }
+.tab.is-stuck > .ico { width: 13px; height: 13px; margin: 0 auto; color: var(--accent-text); opacity: .95; }
 .tab.is-stuck.has-color > .ico { color: var(--tc); }
 /* the pin's mark: a small dot at the corner */
 .tab.is-stuck::after { content: ""; position: absolute; top: 2px; right: 2px; width: 4px; height: 4px; border-radius: 50%; background: var(--tc, var(--accent)); }
@@ -66,6 +66,7 @@
 .tab.is-size-l .tab-title { font-size: 14.5px; }
 
 .tab-cust { width: 318px; padding: 12px; display: grid; gap: 10px; }
+.tab-cust .segmented { flex-wrap: wrap; } /* four chip styles in a longer language */
 .tab-cust-head { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
 .tab-cust-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-cust-label { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-4); margin-bottom: -4px; }
@@ -73,10 +74,10 @@
 .tab-cust-icons { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
 .tab-cust-icons button { height: 26px; display: grid; place-items: center; border-radius: 7px; color: var(--text-3); }
 .tab-cust-icons button:hover { background: var(--hover); color: var(--text); }
-.tab-cust-icons button.is-active { background: var(--accent-wash); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.tab-cust-icons button.is-active { background: var(--accent-wash); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-soft); }
 .tab-cust-icons .ico { width: 14px; height: 14px; }
 .tab-cust-toggle { height: 26px; min-width: 32px; padding: 0 9px; border-radius: 7px; color: var(--text-2); box-shadow: inset 0 0 0 1px var(--line); }
-.tab-cust-toggle.is-active { background: var(--accent-wash); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-soft); }
+.tab-cust-toggle.is-active { background: var(--accent-wash); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-soft); }
 .tabs.is-panning, .tabs.is-panning * { cursor: ew-resize !important; }
 
 
@@ -187,7 +188,7 @@
 .tab-peek.is-in { opacity: 1; translate: 0 0; }
 .tab-peek[hidden] { display: none; }
 .tab-peek-head { display: flex; align-items: center; gap: 7px; color: var(--text); font-size: 13px; font-weight: 600; }
-.tab-peek-head .ico { width: 14px; height: 14px; color: var(--accent); flex: none; }
+.tab-peek-head .ico { width: 14px; height: 14px; color: var(--accent-text); flex: none; }
 .tab-peek-title, .tab-peek-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-peek-path { margin-top: 1px; font-size: 11px; color: var(--text-4); direction: rtl; text-align: left; }
 .tab-peek-text { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); max-height: 210px; overflow: hidden; font-size: 12px; line-height: 1.5; color: var(--text-2); -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent); mask-image: linear-gradient(to bottom, #000 78%, transparent); }
@@ -268,7 +269,7 @@
 .tg-chip.is-new { animation: tg-in 0.18s var(--ease); }
 
 /* the + rides over the tabs, so its hover is a solid ground, never see-through; the plus turns a quarter */
-.tabs > .tab-new:hover { background: color-mix(in srgb, var(--text) 10%, var(--bg-2)); color: var(--accent); }
+.tabs > .tab-new:hover { background: color-mix(in srgb, var(--text) 10%, var(--bg-2)); color: var(--accent-text); }
 .tabs > .tab-new .ico { transition: transform .22s var(--ease); }
 .tabs > .tab-new:hover .ico { transform: scale(1.08); }
 .tabs > .tab-new:active .ico { transform: scale(.9); }

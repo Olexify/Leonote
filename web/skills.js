@@ -280,7 +280,7 @@ export function createSkills(app) {
     let inputs = {};
     if (skill.inputs.length) {
       const { askDialog } = await import("./ui.js");
-      const r = await askDialog(skill.name, skill.inputs.map((k) => ({ key: k, label: k })), { ok: "Run", text: skill.description });
+      const r = await askDialog(skill.name, skill.inputs.map((k) => ({ key: k, label: k })), { ok: "Run now", text: skill.description });
       if (!r) return null;
       inputs = r;
     }
@@ -397,7 +397,7 @@ export function createSkills(app) {
     if (allowedMap()[pick.skill.path] !== (await stamp(pick.skill))) { if (!(await confirmOnce(pick.skill))) return; }
     else {
       const { confirmDialog } = await import("./ui.js");
-      if (!(await confirmDialog(`Run “${pick.skill.name}”?`, `${pick.skill.description || ""}\nJev is ${Math.round(pick.sure * 100)}% sure this is the one.`, { ok: "Run", danger: false }))) return;
+      if (!(await confirmDialog(`Run “${pick.skill.name}”?`, `${pick.skill.description || ""}\nJev is ${Math.round(pick.sure * 100)}% sure this is the one.`, { ok: "Run now", danger: false }))) return;
     }
     run(pick.skill, { text: r.text }, { trigger: "asked" });
   }
@@ -429,7 +429,7 @@ export function createSkills(app) {
             h("div", {}, h("div", { class: "sk-name", text: sk.name }), h("div", { class: "sk-sub", text: [sk.description, `${sk.steps.length} step${sk.steps.length === 1 ? "" : "s"}`, sk.trigger !== "manual" ? sk.trigger : ""].filter(Boolean).join(" · ") })),
             h("span", { class: "fit-fill" }),
             h("button", { class: "btn", onclick: () => { close(); app.openNote(sk.path, { newTab: true }); } }, "Open"),
-            h("button", { class: "btn btn-primary", disabled: !!sk.errors.length, onclick: async () => { await runAsking(sk); paint(); } }, icon("play"), "Run")),
+            h("button", { class: "btn btn-primary", disabled: !!sk.errors.length, onclick: async () => { await runAsking(sk); paint(); } }, icon("play"), "Run now")),
           sk.errors.length ? h("div", { class: "sk-err", text: sk.errors.join(" · ") }) : null,
           logEl);
       }) : [h("div", { class: "skl-empty", text: "No skills yet. A skill is a note with type: skill and numbered steps - make one and it shows here." })]));

@@ -4,5 +4,7 @@
 <dict>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Leonote listens only after you tap a microphone button, to turn what you say into text.</string>
 </dict>
 </plist>

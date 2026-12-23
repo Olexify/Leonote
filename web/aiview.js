@@ -661,7 +661,7 @@ export function mountAssistant(app, el, { onChange = null, onProvider = null, on
   provBtn.addEventListener("click", () => {
     const r = provBtn.getBoundingClientRect();
     if (!providers().length) return openSetup();
-    const rows = providers().map((p) => ({ label: isCli(p) ? p.name : `${p.name} · ${p.model || "no model yet"}`, icon: isCli(p) || isLocalBase(p.base) ? "monitor" : "globe", checked: active() && p.id === active().id, run: () => pick(p.id) }));
+    const rows = providers().map((p) => ({ label: isCli(p) ? p.name : `${p.name} · ${p.model || "No model yet"}`, icon: isCli(p) || isLocalBase(p.base) ? "monitor" : "globe", checked: active() && p.id === active().id, run: () => pick(p.id) }));
     menu(r.left, r.bottom + 4, [...rows, rows.length ? "sep" : null, { label: "Providers and keys…", icon: "settings", run: openSetup }]);
   });
 
@@ -820,7 +820,7 @@ export function mountAssistant(app, el, { onChange = null, onProvider = null, on
         { label: "Shorter", icon: "shrink", run: () => send("Give that answer again, much shorter. Keep what matters most.") },
         { label: "More detail", icon: "expand", run: () => send("Go deeper into that answer: more detail, reasons and examples.") },
         { label: "Simpler words", icon: "lightbulb", run: () => send("Say that again in simple everyday words.") }] : []),
-      ...(others.length ? ["sep", { header: "Ask another model" }, ...others.map((p) => ({ label: isCli(p) ? p.name : `${p.name} · ${p.model || "no model yet"}`, icon: isCli(p) || isLocalBase(p.base) ? "monitor" : "globe", run: () => { pick(p.id); again(); } }))] : []),
+      ...(others.length ? ["sep", { header: "Ask another model" }, ...others.map((p) => ({ label: isCli(p) ? p.name : `${p.name} · ${p.model || "No model yet"}`, icon: isCli(p) || isLocalBase(p.base) ? "monitor" : "globe", run: () => { pick(p.id); again(); } }))] : []),
     ]);
   }
   function edit(m) { editing = m; input.value = m.content; grow(); paintChips(); input.focus(); }
@@ -1109,7 +1109,7 @@ export function mountAssistant(app, el, { onChange = null, onProvider = null, on
     projectChanged() { paintChips(); },
     /** This chat's own provider (null: the one in use everywhere). */
     useProvider(id) { chosen = id || null; paint(); },
-    providers: () => providers().map((p) => ({ id: p.id, label: isCli(p) ? p.name : `${p.name} · ${p.model || "no model yet"}`, who: whoOf(p) })),
+    providers: () => providers().map((p) => ({ id: p.id, label: isCli(p) ? p.name : `${p.name} · ${p.model || "No model yet"}`, who: whoOf(p) })),
     /** A thread started in the card beside a note, carried on here. */
     adopt(list) { if (running) stop(); era++; editing = null; drafts.clear(); msgs = (list || []).map((m) => ({ ...m, live: false })); paint(); requestAnimationFrame(() => input.focus()); },
     /** Open with a piece of text picked in the editor, and maybe a ready question. */

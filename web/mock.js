@@ -647,7 +647,7 @@ See [[Welcome]] and https://example.com for more.`.split(/(?<= )/);
     pc_index_cancel: () => { clearInterval(pcTimer); pcTimer = null; return pcState(); },
     pc_drives: () => ["C:\\", "D:\\"],
     // Disk space, gradual: the mock answers at once from its one listing
-    sizes_start: ({ path }) => { const r = api.folder_sizes({ path }); return { result: { ...r, done: true, children: r.children.map((c) => (c.dir ? { ...c, top: [{ path: c.path + "\clip.mp4", size: 9_412_000 }, { path: c.path + "\shot.png", size: 8_412_000 }, { path: c.path + "\song.mp3", size: 2_000_000 }] } : c)) } }; },
+    sizes_start: ({ path }) => { const r = api.folder_sizes({ path }); return { result: { ...r, done: true, children: r.children.map((c) => (c.dir ? { ...c, top: [{ path: c.path + "\\clip.mp4", size: 9_412_000 }, { path: c.path + "\\shot.png", size: 8_412_000 }, { path: c.path + "\\song.mp3", size: 2_000_000 }] } : c)) } }; },
     sizes_poll: () => ({ done: true, children: [], largest: [], total: 0, files: 0 }),
     sizes_stop: () => null,
     drive_space: () => ({ free: 120e9, total: 512e9 }),
@@ -827,6 +827,8 @@ See [[Welcome]] and https://example.com for more.`.split(/(?<= )/);
     dialogOpen: (opts = {}) => (opts.directory ? "D:/Media/Lake sessions" : /computer/i.test(opts.title || "") ? desk + "Meeting notes.md" : null),
     invoke: (cmd, args, opts) => {
       if (!api[cmd]) return Promise.reject(`mock: no command ${cmd}`);
+      // a big file in pieces: the last one makes the file, as in Rust
+      const ph = opts && opts.headers; if (ph && ph["x-part"] && (ph["x-at"] === "stop" || Number(ph["x-at"]) + args.length < Number(ph["x-total"]))) return delay("");
       try { return delay(api[cmd](args || {}, opts || {})); } catch (e) { return Promise.reject(String(e)); }
     },
     listen: (ev, fn) => {

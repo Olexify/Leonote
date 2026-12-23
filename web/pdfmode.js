@@ -372,11 +372,11 @@ export async function openPdf(host, path, { app, onSaved }) {
       for (const m of matchesOnPage(t, q)) hits.push({ page: i, rects: m.rects });
       if (hits.length && hitAt < 0) { hitAt = 0; goToHit(); }
       if (i % 8 === 0 || i === view.pageCount - 1) {
-        findCount.textContent = hits.length ? `${Math.max(1, hitAt + 1)} of ${hits.length}${i < view.pageCount - 1 ? "…" : ""}` : i < view.pageCount - 1 ? "searching…" : "no matches";
+        findCount.textContent = hits.length ? `${Math.max(1, hitAt + 1)} of ${hits.length}${i < view.pageCount - 1 ? "…" : ""}` : i < view.pageCount - 1 ? "searching…" : "No matches";
         paintFinds();
       }
     }
-    findCount.textContent = hits.length ? `${Math.max(1, hitAt + 1)} of ${hits.length}` : "no matches";
+    findCount.textContent = hits.length ? `${Math.max(1, hitAt + 1)} of ${hits.length}` : "No matches";
     paintFinds();
   }
 

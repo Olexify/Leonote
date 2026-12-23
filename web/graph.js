@@ -3,7 +3,7 @@
 // the view. The simulation runs only while the view is visible and the layout
 // is still moving; hover, selection and search changes redraw one frame.
 
-import { h, debounce, basename, dirname, isTyping, naturalCompare, motionFull } from "./util.js";
+import { h, debounce, basename, dirname, isTyping, naturalCompare, motionFull, relTime } from "./util.js";
 import { icon } from "./icons.js";
 import { excerpt } from "./mdparse.js";
 import { fuzzy, highlight } from "./search.js";
@@ -966,10 +966,9 @@ export function mountGraph(app, el, opts = {}) {
     const open = (app.tasks && app.tasks.all ? app.tasks.all : []).filter((t) => !t.done && !t.deleted && /\[\[/.test(t.text || "") &&
       [...String(t.text).matchAll(/\[\[([^\]|#]+)/g)].some((m2) => names.has(basename(m2[1].trim()).toLowerCase()))).length;
     const core = hCore[k] >= 0 ? G.nodes[hCore[k]] : null;
-    const ago = (t) => { const d = Math.round((Date.now() - t) / 864e5); return d < 1 ? "today" : d === 1 ? "yesterday" : d < 60 ? `${d} days ago` : new Date(t).toLocaleDateString(); };
     homeCard.replaceChildren(
       h("div", { class: "gx-hc-title" }, icon("home"), h("span", { text: homeName(k) })),
-      h("div", { class: "gx-hc-row", text: `${`${(ids.length).toLocaleString()} note${ids.length === 1 ? "" : "s"}`}${last ? ` · changed ${ago(last)}` : ""}` }),
+      h("div", { class: "gx-hc-row", text: `${`${(ids.length).toLocaleString()} note${ids.length === 1 ? "" : "s"}`}${last ? ` · changed ${relTime(last)}` : ""}` }),
       h("div", { class: "gx-hc-row", text: open ? `${(open).toLocaleString()} open task${open === 1 ? "" : "s"}` : "No open tasks" }),
       core ? h("button", { class: "gx-hc-core", title: "Open the note it centres on", onclick: () => app.openNote(core.id) }, icon("target"), h("span", { text: core.label })) : "",
       h("div", { class: "gx-btnrow" },
@@ -4892,7 +4891,7 @@ export function mountGraph(app, el, opts = {}) {
     title: "Settings for the cards: the hover cards, or the reading lens while it is on",
     onclick: (e) => { if (lens.settingsOpen()) { lens.closeSettings(); return; } const r = e.currentTarget.getBoundingClientRect(); lens.settings(r.left, r.top - 8, lens.on ? "lens" : "tip"); },
   }, icon("settings"));
-  const helpBtn = h("button", { class: "gx-hud-btn", title: "Mouse and keys", onclick: () => { helpEl.hidden = !helpEl.hidden; helpBtn.classList.toggle("is-on", !helpEl.hidden); } }, icon("keyboard"));
+  const helpBtn = h("button", { class: "gx-hud-btn is-keys", title: "Mouse and keys", onclick: () => { helpEl.hidden = !helpEl.hidden; helpBtn.classList.toggle("is-on", !helpEl.hidden); } }, icon("keyboard"));
   hud.append(fitSelBtn, h("span", { class: "gx-hud-sep" }), lensBtn, viewSetBtn, helpBtn);
   helpEl.append(h("div", { class: "gx-help-title", text: "Mouse and keys" }), ...[
     ["Drag", "Select with a box (Shift adds, Ctrl takes away)"],

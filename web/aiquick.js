@@ -112,7 +112,7 @@ export function openQuick(app) {
     return { id: "log", icon: "check", label: "Write it down", off: !acts.length, tags: acts.map((x) => { const t = actText(x); return [t.label, t.sub].filter(Boolean).join(" · "); }),
       run: async () => {
         const done = await logActs(app, acts), bad = done.find((x) => x.error);
-        app.toast(bad ? bad.error : ["Written down.", await dayLine(app, acts)].filter(Boolean).join(" "), { ms: 8000, action: { label: "Undo", run: async () => { for (const x of done) if (x.undo) await x.undo(); } } });
+        app.toast(bad ? bad.error : `Written down. ${await dayLine(app, acts)}`, { ms: 8000, action: { label: "Undo", run: async () => { for (const x of done) if (x.undo) await x.undo(); } } });
       } };
   }
   const askRow = (t) => (activeProvider(app)
